@@ -1394,7 +1394,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _team_write(self, path):
         """POST /api/teams[/validate|/<name>[/status|/delete]]: a signed admin's change, JSON only, 256 KB at most."""
-        m = re.fullmatch(rf"/api/teams(?:/(validate)|/({TEAM_NAME})(?:/(status|delete|test|test/stop|secret|approve))?)?", path)
+        m = re.fullmatch(rf"/api/teams(?:/(validate)|/({TEAM_NAME})(?:/(status|delete|test|test/stop|secret|approve|restore))?)?", path)
         if not m:
             self._json(404, {"error": "not found"})
             return
@@ -1432,6 +1432,12 @@ class Handler(BaseHTTPRequestHandler):
             self._team_secret(user, name, body)
         elif verb == "delete":
             self._team_ctl(user, ["delete", name])
+        elif verb == "restore":
+            to = str(body.get("to") or "")
+            if not (to.isdigit() and gen.isdigit()):
+                self._json(400, {"error": "send {\"to\": \"<the generation to restore>\", \"generation\": \"<the one you loaded>\"}"})
+            else:
+                self._team_ctl(user, ["restore", name, to, "--generation", gen])
         elif verb == "approve":
             self._team_ctl(user, ["approve", name, *(["--reject"] if body.get("reject") is True else [])])
         elif verb == "status":

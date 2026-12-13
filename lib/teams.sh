@@ -262,6 +262,31 @@ teams_set() {
   rm -f "$held"; return "$rc"
 }
 
+# _teams_old <name> <gen> <file>   Fetch an old generation of the team's record from the bucket, which keeps them.
+_teams_old() {
+  [ -n "$FXA_TEAMS_URI" ] || { echo "ERROR: this host has no team store, so it keeps no old versions" >&2; return 1; }
+  gcloud storage cat "${FXA_TEAMS_URI}/$1.json#$2" > "$3" 2>/dev/null || { echo "ERROR: could not read generation $2 of team $1" >&2; return 1; }
+}
+
+# teams_restore <name> <gen> [<current gen>]   Save the record as it was at <gen>, as a new generation.
+# Only a generation from this team's own audit rows since its create: an earlier team of the same name is another team.
+# The status stays as it is now, and the write follows the same rules as any other (a team admin's platform keys wait).
+teams_restore() {
+  local name="$1" to="$2" tmp="" rc=0
+  [[ "$name" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "${FXA_TEAMS_DIR}/${name}.json" ] || { echo "ERROR: no team record ${name}; run profile sync" >&2; return 1; }
+  [[ "$to" =~ ^[0-9]{1,20}$ ]] || { echo "ERROR: name the generation to restore" >&2; return 1; }
+  [ "$(db_value "SELECT count(*) FROM team_audit WHERE team = $(db_q "$name") AND new_gen = $(db_q "$to")
+        AND id >= (SELECT coalesce(max(id), 0) FROM team_audit WHERE team = $(db_q "$name") AND action = 'create');" 2>/dev/null)" -gt 0 ] 2>/dev/null \
+    || { echo "ERROR: generation ${to} is not a version of team ${name}" >&2; return 1; }
+  tmp="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")" || return 1
+  _teams_old "$name" "$to" "${tmp}.old" \
+    && jq --arg s "$(jq -r '.status // "draft"' "${FXA_TEAMS_DIR}/${name}.json")" '.status = $s' "${tmp}.old" > "$tmp" \
+    && teams_set "$name" "$tmp" "${3:-}" || rc=$?
+  rm -f "$tmp" "${tmp}.old"
+  [ "$rc" = 0 ] && _teams_audit_note restore "$name" "generation ${to}"
+  return "$rc"
+}
+
 # teams_waiting_json <name>   The profile list row of a team that no platform admin approved yet: it loads
 # nothing, so the row comes from what it asks for. Fails for any other team.
 teams_waiting_json() {

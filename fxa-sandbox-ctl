@@ -3695,6 +3695,8 @@ main() {
                        teams_status "$2" "$(case "$1" in (enable) echo active ;; (disable) echo disabled ;; (*) echo draft ;; esac)" ;;
                   delete) [ -n "${2:-}" ] || { echo "usage: profile delete <name>" >&2; return 1; }; teams_delete "$2" ;;
                   approve) [ -n "${2:-}" ] || { echo "usage: profile approve <name> [--reject]" >&2; return 1; }; teams_approve "$2" "${3:-}" ;;
+                  restore) [ -n "${3:-}" ] || { echo "usage: profile restore <name> <generation> [--generation <g>]" >&2; return 1; }
+                       teams_restore "$2" "$3" "$([ "${4:-}" = --generation ] && echo "${5:-}")" ;;
                   sync) teams_sync ;;
                   # reporters.tsv rows into the record's people; the default map is this pipeline's state dir.
                   people-import) [ -n "${2:-}" ] || { echo "usage: profile people-import <name> [<reporters.tsv>]" >&2; return 1; }; teams_people_import "$2" "${3:-}" ;;

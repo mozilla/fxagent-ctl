@@ -60,6 +60,19 @@ check "an approved change to a key a runner reads puts the team in draft for a n
   "$(teams_approve tiny >/dev/null 2>&1; jq -r .status "$R/tiny.json")|$(jq -r '.repos[1].slug' "$R/tiny.json")"
 check "a platform admin's own write needs no approval" "0|[\"api.example.org\"]|null" \
   "$(teams_set tiny "$(edit tiny '.egress = {approved: ["api.example.org"]}')" >/dev/null 2>&1; echo $?)|$(jq -c .egress.approved "$R/tiny.json")|$(jq -c .pending "$R/tiny.json")"
+# Restore: an old generation of this team comes back as a new save, under the same rules.
+OLD="$tmp"; _teams_old() { cp "$OLD/old-$2.json" "$3" 2>/dev/null; }   # not $tmp: teams_restore has a local of that name
+g="$(gen tiny)"; cp "$R/tiny.json" "$tmp/old-$g.json"
+teams_set tiny "$(edit tiny '.label = "Later" | .mcp = ["github"]')" >/dev/null 2>&1
+check "a platform admin's restore puts back every key of that generation, and keeps the status" "0|Four|null|draft|generation $g" \
+  "$(teams_restore tiny "$g" >/dev/null 2>&1; echo $?)|$(jq -r .label "$R/tiny.json")|$(jq -c .mcp "$R/tiny.json")|$(jq -r .status "$R/tiny.json")|$(db_value "SELECT changed FROM team_audit WHERE team = 'tiny' AND action = 'restore';")"
+teams_set tiny "$(edit tiny '.label = "Later" | .mcp = ["github"]')" >/dev/null 2>&1
+check "a team admin's restore puts back the team's keys, and the platform keys wait" "0|Four|[\"github\"]|true" \
+  "$(team teams_restore tiny "$g" >/dev/null 2>&1; echo $?)|$(jq -r .label "$R/tiny.json")|$(jq -c .mcp "$R/tiny.json")|$(jq -c '.pending | has("mcp")' "$R/tiny.json")"
+check "a generation that is not this team's is refused" "1|1" \
+  "$(teams_restore tiny 999 2>&1 | grep -c 'is not a version of team tiny')|$(cp "$tmp/old-$g.json" "$tmp/old-1.json"; teams_create "$(rec other Other)" >/dev/null 2>&1; teams_restore other "$g" 2>&1 | grep -c 'is not a version of team other')"
+teams_approve tiny --reject >/dev/null 2>&1
+
 check "pending takes only platform keys" "1" \
   "$(teams_set tiny "$(edit tiny '.pending = {label: "x"}')" 2>&1 | grep -c 'pending holds only platform keys')"
 check "a pending value must be valid as the live value" "1" \

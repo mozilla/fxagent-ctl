@@ -75,6 +75,10 @@ check("only a platform admin approves: a viewer 403, an admin runs profile appro
       (403, 200, "profile approve rusty", "platform", "profile approve rusty --reject"),
       (call("POST", AP, {}, sig("viewer@example.com", "POST", AP))[0], call("POST", AP, {}, sig(A, "POST", AP))[0], args(), open(f"{tmp}/role").read().split()[-1],
        (call("POST", AP, {"reject": True}, sig(A, "POST", AP)), args())[1]))
+RS = "/api/teams/crew/restore"
+check("a team's admin restores a generation: the ctl gets both generations; one missing is 400",
+      (200, "profile restore crew 5 --generation 7", 400),
+      (call("POST", RS, {"to": "5", "generation": "7"}, sig("crew@example.com", "POST", RS))[0], args(), call("POST", RS, {"to": "5"}, sig("crew@example.com", "POST", RS))[0]))
 open(f"{tmp}/args", "w").close()
 s, b = call("POST", "/api/teams", {"record": rec}, sig(A, "POST", "/api/teams"))
 check("an admin's create runs profile create as that admin, with the record, then removes the file",

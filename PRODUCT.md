@@ -74,7 +74,8 @@ within their budget. Nobody asked the operator for anything, and FxA sessions di
 | **Owner** of a thread | The person who started the thread, or the first allowed person who tagged the bot in it. | Everything in the thread. Only the owner stops, pauses, restarts, diffs, and opens the desktop. |
 | **Teammate** in the thread | Any allowed person in the channel. | Steer by tagging, answer the agent's questions, see status, watch, interrupt, use the PR buttons (Open PR, Push, `!pr`, Mark ready, Fix review, Rebase, Create Jira), and resume a paused session. The channel can limit the steer and PR buttons to the owner. On a team with a member list, only its members steer and ship. Interrupt stays open to every allowed person: it only stops a turn, and the work is kept. The agent knows each line's author, so a teammate cannot pass as the owner. |
 | **Outsider** | Anyone not allowed. | Nothing. Taps and tags are refused. A link card does not unfurl for them. |
-| **Team admin** | An email in `TEAM_ADMINS`. | Creates, edits, tests, enables and disables team records in the dashboard. Sets team secrets. Creates, edits, pauses, runs now, stops and deletes the team's routines in the dashboard. Every write is audited. |
+| **Team admin** | A person the team's record marks as admin. Any signed person who creates a team is its first admin. | Edits, tests, enables, disables and deletes the team's record in the dashboard. Sets who is an admin, who may start the team and who may open a PR. Sets team secrets and memory. Creates, edits, pauses, runs now, stops and deletes the team's routines. Restores an old version of the record. A change to a platform key (repos, stack, runner, egress, MCP, boot, secrets, the Jira project) waits until a platform admin approves it; the approved values stay live. Every write is audited. |
+| **Platform admin** | An email in `TEAM_ADMINS`. | Everything a team admin does, for every team, with no wait. Approves or rejects a team's platform keys in the dashboard, or with `profile approve <team>`. A new team runs nothing until its first approval. |
 | **Jira reporter** | Anyone who can label a ticket. | Puts work in a team's queue with the `ai-fixme` label. |
 | **Reviewer** | People, and Copilot. | Review and merge the agent's PRs. A Copilot review or a failed CI run starts an automatic fix round, at most the team's `pr.review_rounds` (2 by default) for each PR. A team admin's comment starts a round on its own cap, the team's `pr.admin_review_rounds` (10 by default). No round starts while a person still comments: the PR must have no comment from a trusted person for the team's `pr.review_quiet_minutes` (15 by default). At the bot cap, a team admin can give one more round from the Pipeline page. A team admin can also stop a run in Working now: the ticket is then labelled blocked. |
 | **Operator** | Vijay. | Holds the secrets, IAM, the live bot's access, the kill switches and promote. The guards are the operator's. |
@@ -251,8 +252,9 @@ runs only while its file matches the pinned hash.
 | Secret tickets against a private repo | `jira.secret: true`, private work repos only | fxa-private |
 
 **Not possible yet** (phase 3): a stack recipe that is not FxA (`stack.kind: recipe`),
-a team image, and a generic pass skill for a team that is not FxA. Do not
-fake these with prompt text; say that the team needs phase 3.
+and a generic pass skill for a team that is not FxA. Do not
+fake these with prompt text; say that the team needs phase 3. A team image exists
+(`profiles/<team>/image.sh`, as Merino has), but only the operator writes and builds it.
 
 **No Docker on runners.** A team's services run as native processes or system units, never as
 containers. The Docker daemon is root: a user who can use it owns the runner. Container traffic
@@ -337,6 +339,7 @@ that works. It shows no dollar amounts to people; cost is the operator's view.
 | A new Slack message | Edit the existing card. Post only when a person must act. |
 | A new button | Only for the owner's next step. Show it to the owner; tell others privately why they cannot. |
 | An edit to an active team | Text, people, caps, Jira and PR changes keep it active. A change a runner reads (repos, stack, runner, egress, MCP, skills, boot, secrets) needs a draft, a test, then enable. |
+| A team admin's change to a platform key | It waits in the record's `pending` block. The live value stays until a platform admin approves. A new key is a platform key when a wrong value reaches another team's code, data or credentials. |
 | A new connector or egress host | Read-only allowlist first. Never a host that takes data out with no account. |
 | Something the agent could do alone but a person might object to | Ask in the thread, with a recommended option. |
 | An unclear requirement in a ticket | Skip it with one comment that names the decision. Do not guess. |
@@ -396,7 +399,8 @@ Read these before you build in the area. They are the owner's to decide.
 
 - **Phase 3:** teams that are not FxA run well (recipes, images, a generic pass, scoped lessons). It
   waits on a decision about how a team's own stack recipe runs.
-- **Phase 4:** owners who are not admins create teams through requests.
+- **Phase 4 (built):** any signed person creates a team as its first admin. The team is a draft that
+  runs nothing until a platform admin approves its platform keys.
 - **MCP identity for each team**, so a team's connectors use its own login.
 - **Old `PROFILE_OPEN` entries** in the live bot env can start a team whose record is disabled. The
   operator removes them.
