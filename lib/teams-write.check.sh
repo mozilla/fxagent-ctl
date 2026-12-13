@@ -6,7 +6,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 # A fake ctl: logs its args, the actor and the record it was given; exits with $tmp/rc.
 cat > "$tmp/ctl" <<EOF
 #!/bin/bash
-printf '%s\n' "\$*" >> "$tmp/args"; printf '%s\n' "\${FXA_TEAM_ACTOR:-}" >> "$tmp/actor"
+printf '%s\n' "\$*" >> "$tmp/args"; printf '%s\n' "\${FXA_TEAM_ACTOR:-}" >> "$tmp/actor"; printf '%s\n' "\${FXA_TEAM_ROLE:-platform}" >> "$tmp/role"
 for a in "\$@"; do [ -f "\$a" ] && { cat "\$a" > "$tmp/record"; echo "\$a" > "$tmp/recfile"; }; done
 [ "\$2" = test ] && sleep 2
 # validate: a WARN line on stdout, as for a missing GitHub App.
@@ -63,8 +63,19 @@ check("a forged signature: 401", 401, call("POST", "/api/teams", {"record": rec}
 check("a signature older than a minute: 401", 401, call("POST", "/api/teams", {"record": rec}, sig(A, "POST", "/api/teams", time.time() - 120))[0])
 check("a signature for another path: 401", 401, call("POST", "/api/teams/rusty/delete", {}, sig(A, "POST", "/api/teams"))[0])
 check("a signature by another key: 401", 401, call("POST", "/api/teams", {"record": rec}, sig(A, "POST", "/api/teams", key=b"k2"))[0])
-check("a signed user who is not a team admin: 403, and no command runs", (403, ""),
+check("a signed person with no Slack user cannot become a new team's first admin, and no command runs", (400, ""),
       (call("POST", "/api/teams", {"record": rec}, sig("viewer@example.com", "POST", "/api/teams"))[0], args()))
+server.slack_lookup = lambda email: ("U0VIEWER01", None)
+s, b = call("POST", "/api/teams", {"record": rec}, sig("viewer@example.com", "POST", "/api/teams"))
+check("a signed person creates a team as its first admin, and the ctl runs as a team admin",
+      (200, "profile create", "team", [{"email": "viewer@example.com", "slack": "U0VIEWER01", "admin": True}]),
+      (s, args().rsplit(" ", 1)[0], open(f"{tmp}/role").read().split()[-1], json.load(open(f"{tmp}/record")).get("people")))
+AP = "/api/teams/rusty/approve"
+check("only a platform admin approves: a viewer 403, an admin runs profile approve, and a reject passes --reject",
+      (403, 200, "profile approve rusty", "platform", "profile approve rusty --reject"),
+      (call("POST", AP, {}, sig("viewer@example.com", "POST", AP))[0], call("POST", AP, {}, sig(A, "POST", AP))[0], args(), open(f"{tmp}/role").read().split()[-1],
+       (call("POST", AP, {"reject": True}, sig(A, "POST", AP)), args())[1]))
+open(f"{tmp}/args", "w").close()
 s, b = call("POST", "/api/teams", {"record": rec}, sig(A, "POST", "/api/teams"))
 check("an admin's create runs profile create as that admin, with the record, then removes the file",
       (200, "profile create", A, rec, False),
@@ -141,7 +152,7 @@ check("memory: unsigned 401, a non-admin 403, an admin runs memory list for the 
       (401, 403, (200, {"on": True, "entries": []}), "memory list rusty"),
       (call("GET", M)[0], call("GET", M, headers=sig(V, "GET", M))[0], call("GET", M, headers=sig(A, "GET", M)), args()))
 O = "/api/teams/options"
-check("options: unsigned 401, a non-admin 403, an admin gets profile options' JSON, never a team named options", (401, 403, (200, {"skills": ["s"]}), "profile options"),
+check("options: unsigned 401, any signed person gets profile options' JSON, never a team named options", (401, 200, (200, {"skills": ["s"]}), "profile options"),
       (call("GET", O)[0], call("GET", O, headers=sig(V, "GET", O))[0], call("GET", O, headers=sig(A, "GET", O)), args()))
 PQ = "/api/teams/people/pat%20doe"
 check("people: unsigned 401, a non-admin 403, an admin with no store gets an empty list, and a control character is 400", (401, 403, (200, {"at": None, "people": []}), 400),
@@ -222,14 +233,20 @@ check("the test route: unsigned 401, a viewer 403, an admin the log tail, and no
       (call("GET", T)[0], call("GET", T, headers=sig("viewer@example.com", "GET", T))[0], st, (b.get("lines") or [""])[-1], len(open(f"{tmp}/args").read().splitlines())))
 check("a negative or bad Content-Length, and a body that is not an object, get 400 and run nothing", (400, 400, 400, 400, n_ran),
       (raw_len("-1"), raw_len("x"), call("POST", L, raw=b"[1]", headers=sig(A, "POST", L))[0], call("POST", L + "/5", raw=b'"x"', headers=sig(A, "POST", L + "/5"))[0], len(ran())))
-# A team's record admin manages that team's routines, and nothing else.
+# A team's record admin manages that team, and no other team.
 CR, CA = "/api/teams/crew/routines", "crew@example.com"
-check("a record admin: their team's routine list, write and templates pass; another team's routines and the record itself get 403",
-      (200, 200, 200, 403, 403, 403),
+check("a record admin: their team's routines, record, audit and memory pass; another team's routines, record and memory get 403",
+      (200, 200, 200, 403, 200, 200, 200, 200, 403, 403, 403),
       (call("GET", CR, headers=sig(CA, "GET", CR))[0], call("POST", CR, {"routine": R}, sig(CA, "POST", CR))[0],
        call("GET", "/api/routine-templates", headers=sig(CA, "GET", "/api/routine-templates"))[0],
        call("GET", L, headers=sig(CA, "GET", L))[0], call("POST", "/api/teams/crew", {"record": rec, "generation": "7"}, sig(CA, "POST", "/api/teams/crew"))[0],
-       call("GET", "/api/teams/crew", headers=sig(CA, "GET", "/api/teams/crew"))[0]))
+       call("GET", "/api/teams/crew", headers=sig(CA, "GET", "/api/teams/crew"))[0], call("GET", "/api/teams/crew/audit", headers=sig(CA, "GET", "/api/teams/crew/audit"))[0],
+       call("GET", "/api/teams/crew/memory", headers=sig(CA, "GET", "/api/teams/crew/memory"))[0],
+       call("POST", "/api/teams/rusty", {"record": rec, "generation": "7"}, sig(CA, "POST", "/api/teams/rusty"))[0],
+       call("GET", "/api/teams/rusty", headers=sig(CA, "GET", "/api/teams/rusty"))[0], call("GET", "/api/teams/rusty/memory", headers=sig(CA, "GET", "/api/teams/rusty/memory"))[0]))
+check("a record admin's write runs the ctl as a team admin, and a platform admin's does not", ("team", "platform"),
+      ((call("POST", "/api/teams/crew/status", {"status": "disabled"}, sig(CA, "POST", "/api/teams/crew/status")), open(f"{tmp}/role").read().split()[-1])[1],
+       (call("POST", "/api/teams/crew/status", {"status": "disabled"}, sig(A, "POST", "/api/teams/crew/status")), open(f"{tmp}/role").read().split()[-1])[1]))
 CC = "/api/teams/crew/routine-channels"
 check("routine-channels: a record admin sees public channels and the team's own private ones, not another team's; a dashboard admin sees all",
       (["CPUB", "CMINE"], ["CPUB", "CMINE", "COTHER"]),
@@ -237,7 +254,8 @@ check("routine-channels: a record admin sees public channels and the team's own 
 check("/api/team-admin names the teams whose record lists the user", {"user": CA, "admin": False, "teams": ["crew"]},
       call("GET", "/api/team-admin", headers=sig(CA, "GET", "/api/team-admin"))[1])
 os.environ["TEAM_ADMINS"] = ""
-check("no TEAM_ADMINS: nobody may write", 403, call("POST", "/api/teams", {"record": rec}, sig(A, "POST", "/api/teams"))[0])
+check("no TEAM_ADMINS: nobody approves, and nobody who is not the team's admin writes", (403, 403),
+      (call("POST", AP, {}, sig(A, "POST", AP))[0], call("POST", "/api/teams/rusty", {"record": rec, "generation": "7"}, sig(A, "POST", "/api/teams/rusty"))[0]))
 os.environ["TEAM_ADMINS"] = A; os.unlink(f"{tmp}/hmac")
 check("no key on the server: no write, even signed", 401, call("POST", "/api/teams", {"record": rec}, sig(A, "POST", "/api/teams"))[0])
 sys.exit(fail)

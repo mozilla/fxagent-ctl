@@ -3662,6 +3662,7 @@ main() {
                   # A team that does not load is named on stderr, not dropped without a word.
                   list) local n out; for n in $(pipeline_profile_names); do
                           out="$( ( pipeline_load "$n" >/dev/null 2>&1 && pipeline_profile_json ) )" && printf '%s\n' "$out" \
+                            || teams_waiting_json "$n" \
                             || echo "profile list: ${n} does not load (fxa-sandbox-ctl --pipeline ${n} profile show says why)" >&2
                         done | jq -cs . ;;
                   # Every profile: only assignments, and no key that the code never reads (a typo).
@@ -3693,6 +3694,7 @@ main() {
                   enable|disable|draft) [ -n "${2:-}" ] || { echo "usage: profile $1 <name>" >&2; return 1; }
                        teams_status "$2" "$(case "$1" in (enable) echo active ;; (disable) echo disabled ;; (*) echo draft ;; esac)" ;;
                   delete) [ -n "${2:-}" ] || { echo "usage: profile delete <name>" >&2; return 1; }; teams_delete "$2" ;;
+                  approve) [ -n "${2:-}" ] || { echo "usage: profile approve <name> [--reject]" >&2; return 1; }; teams_approve "$2" "${3:-}" ;;
                   sync) teams_sync ;;
                   # reporters.tsv rows into the record's people; the default map is this pipeline's state dir.
                   people-import) [ -n "${2:-}" ] || { echo "usage: profile people-import <name> [<reporters.tsv>]" >&2; return 1; }; teams_people_import "$2" "${3:-}" ;;

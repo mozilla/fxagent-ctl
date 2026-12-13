@@ -71,9 +71,9 @@ check("a viewer who is not that team's admin: 403, and no email in the answer", 
 check("no signed user: 401", 401, call("GET", P)[0])
 check("crew's record admin cannot read another team's people", 403, call("GET", "/api/teams/rusty/people", user="crew@example.com")[0])
 st, b = call("GET", P, user="crew@example.com")
-check("crew's record admin reads one list: its people, then each team admin with no person row, marked admin; it may not change admins",
+check("crew's record admin reads one list: its people, then each team admin with no person row, marked admin; it may change admins",
       (200, {"people": [{"email": "old@example.com", "slack": "U0OLD001", "github": "old-gh"}, {"email": "Crew@example.com", "slack": "U1234567", "admin": True}],
-             "generation": "7", "can_admin": False}), (st, json.loads(b)))
+             "generation": "7", "can_admin": True}), (st, json.loads(b)))
 check("a TEAM_ADMINS email reads them too, and may change admins", (200, True), (lambda r: (r[0], json.loads(r[1])["can_admin"]))(call("GET", P, user="admin@example.com")))
 
 asked.clear()
@@ -95,16 +95,15 @@ check("a bad email, a duplicate, a bad GitHub username or no generation is refus
           {"people": [{"email": "nope"}], "generation": "7"}, {"people": [{"email": "a@example.com"}, {"email": "A@example.com"}], "generation": "7"},
           {"people": [{"email": "a@example.com", "github": "bad name"}], "generation": "7"}, {"people": []})], len(ran())))
 check("a viewer cannot save people", (403, n), (call("POST", P, {"people": [], "generation": "7"}, "viewer@example.com")[0], len(ran())))
-check("the team's own admin cannot add or drop a team admin", ([403, 403], n),
-      ([call("POST", P, body, "crew@example.com")[0] for body in (
-          {"people": [{"email": "crew@example.com", "admin": True}, {"email": "old@example.com", "admin": True}], "generation": "7"},
-          {"people": [{"email": "crew@example.com"}], "generation": "7"})], len(ran())))
+check("the team's own admin adds a team admin: the save goes to the ctl, which keeps the last admin", (200, n + 1),
+      (call("POST", P, {"people": [{"email": "crew@example.com", "admin": True}, {"email": "old@example.com", "admin": True}], "generation": "7"}, "crew@example.com")[0], len(ran())))
+n = len(ran())
 check("a team admin needs a Slack user", (400, n), (call("POST", P, {"people": [{"email": "nouser@example.com", "admin": True}], "generation": "7"}, "admin@example.com")[0], len(ran())))
 st, b = call("POST", P, {"people": [{"email": "crew@example.com", "admin": True}, {"email": "old@example.com", "admin": True}], "generation": "7"}, "admin@example.com")
 saved = json.load(open(f"{tmp}/record"))
 check("a dashboard admin makes a person a team admin: the marks are people roles, and the old admins field is gone",
       (200, ["crew@example.com", "old@example.com"], False), (st, [p["email"] for p in saved["people"] if p.get("admin")], "admins" in saved))
-check("the team's own admin cannot give a person start or pr either", 403,
+check("the team's own admin gives a person start or pr", 200,
       call("POST", P, {"people": [{"email": "crew@example.com", "admin": True}, {"email": "old@example.com", "pr": True}], "generation": "7"}, "crew@example.com")[0])
 del asked[:]
 (rows, notes), _ = server.people_rows([{"email": f"bulk{i}@example.com"} for i in range(60)], [])

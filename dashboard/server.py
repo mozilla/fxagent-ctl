@@ -620,8 +620,15 @@ def signed_user(headers, method, path, key, now):
 
 
 def team_admins():
-    """TEAM_ADMINS from the ctl .env: the emails that may change teams. Empty: nobody."""
+    """TEAM_ADMINS from the ctl .env: the platform admins, who may change every team and approve a team's
+    platform keys. Empty: nobody."""
     return {e.strip().lower() for e in os.environ.get("TEAM_ADMINS", "").split(",") if e.strip()}
+
+
+def actor_env(user):
+    """The ctl's environment for a write by this user. A team's own admin writes as FXA_TEAM_ROLE=team:
+    the ctl then holds a change to a platform key in the record's pending block."""
+    return {"FXA_TEAM_ACTOR": user, **({} if user in team_admins() else {"FXA_TEAM_ROLE": "team"})}
 
 
 _REC_ADMINS = {}  # team -> (when, emails)
@@ -945,6 +952,7 @@ def team_rows(data):
         listed = {t.get("profile") for t in data}
         now = int(time.time())
         teams = [dict(t, access=team_access(t.get("profile"), access, records), test=team_test(t.get("profile"), now),
+                      pending=(records.get(t.get("profile")) or {}).get("pending") or [],
                       **dict(zip(("budget", "budget_error"), team_budget(t.get("profile"), now)))) for t in data]
         teams += [{"profile": d, "load_error": True}
                   for d in sorted(p.parent.name for p in PROFILES_DIR.glob("*/profile.conf")) if d not in listed]
@@ -1106,6 +1114,13 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return user
 
+    def _signed(self, method, path):
+        """The signed user of this request, whoever it is, or None once the refusal is sent."""
+        user = signed_user(self.headers, method, path, read_hmac_key(), int(time.time()))
+        if not user:
+            self._json(401, {"error": "no signed user: open the dashboard through the gateway"})
+        return user
+
     def _team_secret(self, user, name, body):
         """Store a new version of a secret the team's record names. The value goes to the ctl on stdin and
         never comes back, in the answer, a log or the audit row."""
@@ -1114,7 +1129,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": f"send {{\"secret\": \"fxa-team-{name}--...\", \"value\": \"...\"}}"})
             return
         try:
-            proc = ctl_run(["profile", "secret-set", name, sec], timeout=60, env={"FXA_TEAM_ACTOR": user}, input=value)
+            proc = ctl_run(["profile", "secret-set", name, sec], timeout=60, env=actor_env(user), input=value)
         except Exception as exc:
             self._json(503, {"error": type(exc).__name__})
             return
@@ -1130,7 +1145,7 @@ class Handler(BaseHTTPRequestHandler):
                 fd, f = tempfile.mkstemp(suffix=".json")
                 with os.fdopen(fd, "w") as out:
                     json.dump(record, out)
-            proc = ctl_run([cmd, *[f if a is None else a for a in args]], timeout=120, env={"FXA_TEAM_ACTOR": user})
+            proc = ctl_run([cmd, *[f if a is None else a for a in args]], timeout=120, env=actor_env(user))
         except Exception as exc:
             self._json(503, {"error": type(exc).__name__})
             return
@@ -1190,20 +1205,13 @@ class Handler(BaseHTTPRequestHandler):
         rec = team_record.migrate(rec)
         old = rec["people"]
         if method == "GET":
-            self._json(200, {"people": old, "generation": str(rec.get("generation") or ""), "can_admin": user in team_admins()})
+            self._json(200, {"people": old, "generation": str(rec.get("generation") or ""), "can_admin": True})
             return
         got, err = people_rows(body.get("people"), old)
         if err:
             self._json(400, {"error": err})
             return
         rows, notes = got
-
-        def roles(ps):
-            return {(str(p.get("email") or p.get("slack")).lower(), k) for p in ps for k in ("admin", "start", "pr") if p.get(k) is True}
-        # Who is an admin, who may start the team and who may open a PR: the same right as the rest of the record.
-        if roles(rows) != roles(old) and user not in team_admins():
-            self._json(403, {"error": "only a dashboard admin (TEAM_ADMINS) changes the team admins and who may start or open a PR"})
-            return
         lack = [r["email"] for r in rows if not r.get("slack") and any(r.get(k) for k in ("admin", "start", "pr"))]
         if lack:
             self._json(400, {"error": f"a team admin, or a person who may start or open a PR, needs a Slack user, and Slack has none for {', '.join(lack)}"})
@@ -1297,7 +1305,7 @@ class Handler(BaseHTTPRequestHandler):
         """POST /api/teams/<name>/memory[/<id>[/delete]]: a signed admin adds, edits or deletes a team fact.
         The body is {entry, v} (v: the version the admin read; none for an add), JSON only, 64 KB at most."""
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/memory(?:/(mem-[0-9a-f]{{8}})(/delete)?)?", path)
-        user = self._admin("POST", path)
+        user = self._admin("POST", path, team=m.group(1))
         if not user:
             return
         name, mid, delete = m.groups()
@@ -1386,14 +1394,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _team_write(self, path):
         """POST /api/teams[/validate|/<name>[/status|/delete]]: a signed admin's change, JSON only, 256 KB at most."""
-        m = re.fullmatch(rf"/api/teams(?:/(validate)|/({TEAM_NAME})(?:/(status|delete|test|test/stop|secret))?)?", path)
+        m = re.fullmatch(rf"/api/teams(?:/(validate)|/({TEAM_NAME})(?:/(status|delete|test|test/stop|secret|approve))?)?", path)
         if not m:
             self._json(404, {"error": "not found"})
             return
-        user = self._admin("POST", path)
+        validate, name, verb = m.groups()
+        # A team's own admins change it; only a platform admin approves its platform keys. Any signed
+        # person may check a record and create a team: it is a draft that runs nothing until an approval.
+        user = self._admin("POST", path, team=None if verb == "approve" else name) if name else self._signed("POST", path)
         if not user:
             return
-        validate, name, verb = m.groups()
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             self._json(415, {"error": "send JSON"})
             return
@@ -1422,6 +1432,8 @@ class Handler(BaseHTTPRequestHandler):
             self._team_secret(user, name, body)
         elif verb == "delete":
             self._team_ctl(user, ["delete", name])
+        elif verb == "approve":
+            self._team_ctl(user, ["approve", name, *(["--reject"] if body.get("reject") is True else [])])
         elif verb == "status":
             st = {"active": "enable", "disabled": "disable", "draft": "draft"}.get(body.get("status"))
             self._json(400, {"error": "status is active, disabled or draft"}) if not st else self._team_ctl(user, [st, name])
@@ -1430,11 +1442,30 @@ class Handler(BaseHTTPRequestHandler):
         elif validate:
             self._team_ctl(user, ["validate", None], rec, refresh=False)
         elif not name:
-            self._team_ctl(user, ["create", None], rec)
+            self._team_create(user, rec)
         elif not gen.isdigit():
             self._json(400, {"error": "send the generation you edited"})
         else:
             self._team_ctl(user, ["set", name, None, "--generation", gen], rec)
+
+    def _team_create(self, user, rec):
+        """Create a team. A creator who is not a platform admin becomes the team's first admin, so the
+        team has someone who may change it."""
+        if user not in team_admins():
+            people = [dict(p) for p in (rec.get("people") if isinstance(rec.get("people"), list) else []) if isinstance(p, dict)]
+            me = next((p for p in people if str(p.get("email") or "").lower() == user), None)
+            if me is None:
+                me = {"email": user}
+                people.append(me)
+            if not me.get("slack"):
+                slack, why = slack_lookup(user)
+                if not slack:
+                    self._json(400, {"error": f"you become the team's first admin, and that needs your Slack user: {why or 'Slack has none for your email'}"})
+                    return
+                me["slack"] = slack
+            me["admin"] = True
+            rec = {**rec, "people": people}
+        self._team_ctl(user, ["create", None], rec)
 
     def _live(self, since):
         """GET /api/live: the C1 event stream of dashboard/live.py, or one bye when the hub is off or full."""
@@ -1673,21 +1704,21 @@ class Handler(BaseHTTPRequestHandler):
             return
         # What the team forms offer (cap ceilings, skills, boot scripts, connector names): admins only.
         if path == "/api/teams/options":
-            user = self._admin("GET", path)
+            user = self._signed("GET", path)
             if user:
                 self._team_ctl(user, ["options"], read=True)
             return
         # A team's memory: admins only, for reading too, since an entry can name internal code.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/memory", path)
         if m:
-            user = self._admin("GET", path)
+            user = self._admin("GET", path, team=m.group(1))
             if user:
                 self._team_ctl(user, ["list", m.group(1)], read=True, cmd="memory")
             return
         # A team's test, for a page that watches one: its state and log tail. Admins only: the log carries runner text.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/test", path)
         if m:
-            if self._admin("GET", path):
+            if self._admin("GET", path, team=m.group(1)):
                 t = team_test_tail(m.group(1), time.time())
                 self._json(200, t) if t else self._json(404, {"error": f"no team record {m.group(1)}"})
             return
@@ -1701,7 +1732,7 @@ class Handler(BaseHTTPRequestHandler):
         # One team's full record and its audit: admins only, since a record names Slack users.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})(/audit|/secrets)?", path)
         if m:
-            user = self._admin("GET", path)
+            user = self._admin("GET", path, team=m.group(1))
             if user:
                 self._team_ctl(user, [{"/audit": "audit", "/secrets": "secrets"}.get(m.group(2) or "", "get"), m.group(1)], read=True)
             return

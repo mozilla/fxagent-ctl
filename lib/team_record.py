@@ -8,6 +8,8 @@
   team_record.py stamp <record.json> <actor> <at> [<old record>]   the record with created and updated set
   team_record.py index <dir>                       the index of the records in <dir>, for the bot and the dashboard
   team_record.py migrate <record.json>             the record with admins, access.users and pr.users folded into people roles
+  team_record.py hold <record.json> [<old record>] a team admin's record: the platform keys it changes go to pending
+  team_record.py proposed <record.json>            the record with its pending values applied
 
 A record names no host key (state, lock, URIs, credentials): pipeline_load derives those from the name.
 """
@@ -44,7 +46,11 @@ WORKFLOW = re.compile(r"^[A-Za-z0-9._-]{1,60}\.ya?ml$")
 
 KEYS = {"schema", "name", "label", "status", "admins", "access", "repos", "stack", "runner",
         "egress", "mcp", "jira", "pr", "caps", "prompts", "skills", "boot", "secrets", "created", "updated", "people",
-        "release"}
+        "release", "pending"}
+# The platform keys decide what code and data a runner reaches, so a team admin's change to one waits in
+# pending until a platform admin approves it. Every other key is the team's own.
+PLATFORM = ("repos", "stack", "runner", "egress", "mcp", "boot", "secrets")
+JIRA_PLATFORM = ("project", "queue", "secret")
 # A record names code only from this repo, where it is reviewed: skills/<name> on the catalog, and
 # boot/<script>.sh pinned by its SHA-256, so an edit to the script needs a new pin.
 REPO = os.environ.get("FXA_TEAM_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -195,8 +201,19 @@ def check(rec, name=None):
     strs(acc.get("channels", []), "access.channels", CHANNEL, 20)
     strs(acc.get("jira_prefixes", []), "access.jira_prefixes", PROJECT, 5)
 
+    # pending: the platform values a team admin asked for. The record's own values stay live until an approval.
+    pend = rec.get("pending", {})
+    if not isinstance(pend, dict) or set(pend) - set(PLATFORM) - {"jira"} or not pend and "pending" in rec:
+        bad.append("pending holds only platform keys: " + ", ".join(PLATFORM) + ", jira")
+        pend = {}
+    if "jira" in pend and (not isinstance(pend["jira"], dict) or set(pend["jira"]) - set(JIRA_PLATFORM)):
+        bad.append("pending.jira holds only " + ", ".join(JIRA_PLATFORM))
+
     repos = rec.get("repos")
-    if not isinstance(repos, list) or not 1 <= len(repos) <= 8:
+    # A team that no platform admin approved yet has its repos only in pending, and runs nothing.
+    if repos is None and isinstance(pend.get("repos"), list) and rec.get("status", "draft") == "draft":
+        repos = []
+    elif not isinstance(repos, list) or not 1 <= len(repos) <= 8:
         bad.append("repos must list 1 to 8 repos")
         repos = []
     slugs, paths, work, names = set(), set(), set(), set()
@@ -242,7 +259,7 @@ def check(rec, name=None):
         bad.append("stack.repo must be the slug of one of the record's repos")
     elif stack.get("kind") == "fxa" and str(stack.get("repo", "mozilla/fxa")).lower() not in slugs:
         bad.append("stack.kind fxa needs a mozilla/fxa repo row")
-    if stack.get("kind", "none") != "fxa" and not str(rec.get("prompts", {}).get("goal_md", "")).strip():
+    if stack.get("kind", "none") != "fxa" and "stack" not in pend and not str(rec.get("prompts", {}).get("goal_md", "")).strip():
         bad.append("a team without the FxA stack needs prompts.goal_md: FxA's goal names FxA's skills, lint and PR template")
 
     run = obj(rec.get("runner", {}), "runner", {"backend", "android", "desktop_url"})
@@ -401,7 +418,48 @@ def check(rec, name=None):
             st = obj(rec[k], k, {"by", "at"})
             if not EMAIL.fullmatch(str(st.get("by", ""))) or not STAMP.fullmatch(str(st.get("at", ""))):
                 bad.append(f"{k} needs by (an email) and at (a UTC time)")
+    if pend:
+        bad += [f"pending: {b}" for b in check(proposed(rec), name) if b not in bad]
     return bad
+
+
+def platform(rec):
+    out = {k: rec[k] for k in PLATFORM if k in rec}
+    jira = {k: v for k, v in rec["jira"].items() if k in JIRA_PLATFORM} if isinstance(rec.get("jira"), dict) else {}
+    return {**out, **({"jira": jira} if jira else {})}
+
+
+def proposed(rec):
+    """The record as it is after an approval: each pending value in place (null removes the key)."""
+    out = {k: v for k, v in rec.items() if k != "pending"}
+    pend = rec.get("pending")
+    for k, v in (pend.items() if isinstance(pend, dict) else ()):
+        if k == "jira":
+            out["jira"] = {**{a: b for a, b in (out.get("jira") or {}).items() if a not in JIRA_PLATFORM}, **(v if isinstance(v, dict) else {})}
+            if not out["jira"]:
+                del out["jira"]
+        elif v is None:
+            out.pop(k, None)
+        else:
+            out[k] = v
+    return out
+
+
+def hold(new, old=None):
+    """A team admin's write: the team's own keys from new, the platform keys from old, and each platform
+    value that new changes in pending. new is the record the admin wants, with or without a pending block."""
+    new = proposed(new)
+    want, live = platform(new), platform(old or {})
+    out = {k: v for k, v in new.items() if k not in PLATFORM}
+    jira = {**{a: b for a, b in (new.get("jira") or {}).items() if a not in JIRA_PLATFORM}, **live.get("jira", {})}
+    out.pop("jira", None)
+    if jira:
+        out["jira"] = jira
+    out.update({k: live[k] for k in PLATFORM if k in live})
+    pend = {k: want.get(k, {} if k == "jira" else None) for k in PLATFORM + ("jira",) if want.get(k) != live.get(k)}
+    if pend:
+        out["pending"] = pend
+    return out
 
 
 def default_path(slug):
@@ -628,7 +686,8 @@ def index(folder):
                               "admins": [a["slack"] for a in rec.get("admins", [])], "pr_users": rec.get("pr", {}).get("users", []),
                               "review_rounds": rec.get("pr", {}).get("review_rounds", 2),
                               "jira": rec.get("jira", {}).get("project", ""), "queue": rec.get("jira", {}).get("queue") is True,
-                              "secret": rec.get("jira", {}).get("secret") is True}
+                              "secret": rec.get("jira", {}).get("secret") is True,
+                              "pending": sorted(rec.get("pending", {}))}
     return {"schema": 1, "teams": teams}
 
 
@@ -661,7 +720,7 @@ def main(argv):
     if argv[1:] == ["options"]:
         print(json.dumps(options()))
         return 0
-    if len(argv) < 3 or argv[1] not in ("validate", "env", "prompts", "unique", "stamp", "index", "migrate"):
+    if len(argv) < 3 or argv[1] not in ("validate", "env", "prompts", "unique", "stamp", "index", "migrate", "hold", "proposed"):
         sys.exit(__doc__)
     cmd, path = argv[1], argv[2]
     if cmd == "index":
@@ -683,6 +742,18 @@ def main(argv):
         print(json.dumps(stamp(rec, argv[3], argv[4], old), indent=1))
     elif cmd == "migrate":
         print(json.dumps(migrate(rec), indent=1))
+    elif cmd == "proposed":
+        print(json.dumps(proposed(rec), indent=1))
+    elif cmd == "hold":
+        old = load(argv[3]) if len(argv) > 3 else None
+        # A team with no admin has nobody who may change it but a platform admin.
+        if not effective(proposed(rec))["admins"]:
+            print(f"{os.path.basename(path)}: a team needs at least one team admin", file=sys.stderr)
+            return 1
+        print(json.dumps(hold(rec, old), indent=1))
+    elif cmd == "env" and "repos" not in rec:
+        print(f"{os.path.basename(path)}: team {rec['name']} waits for a platform admin's approval, so it runs nothing yet", file=sys.stderr)
+        return 1
     elif cmd == "env":
         for k, v in env(rec):
             print(f"{k}\t{v}")

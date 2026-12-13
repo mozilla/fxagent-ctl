@@ -207,8 +207,29 @@ _teams_write() {
   return 0
 }
 
+# _teams_held <file> [<old record>]   For a team admin (FXA_TEAM_ROLE=team, set by the dashboard): check the
+# record as written, live checks too, then set _TEAMS_HELD to a copy whose platform changes are in pending.
+# Not on stdout: the checks print their WARN lines there.
+_teams_held() {
+  _TEAMS_HELD=""
+  teams_validate "$1" || return 1
+  _TEAMS_HELD="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")" || return 1
+  _TEAMS_PY hold "$@" > "$_TEAMS_HELD" || { rm -f "$_TEAMS_HELD"; return 1; }
+}
+
 # teams_create <file>   A new team. Refused when the name is a built-in team or already has a record.
 teams_create() {
+  [ "${FXA_TEAM_ROLE:-}" = team ] || { _teams_create "$@"; return; }
+  local name="" held="" rc=0
+  name="$(jq -r '.name // empty' "$1" 2>/dev/null)"
+  # profiles/<name>/ holds code that runs as root on the team's runners: only a platform admin gives a team that name.
+  [ -z "$name" ] || [ ! -e "${SANDBOX_ROOT}/profiles/${name}" ] || { echo "ERROR: the name ${name} is taken: choose another name" >&2; return 1; }
+  _teams_held "$1" || return 1; held="$_TEAMS_HELD"
+  FXA_TEAMS_LIVE=0 _teams_create "$held" || rc=$?
+  rm -f "$held"; return "$rc"
+}
+
+_teams_create() {
   local f="$1" name tmp rc
   name="$(jq -r '.name // empty' "$f" 2>/dev/null)"
   [[ "$name" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "ERROR: the record needs a name" >&2; return 1; }
@@ -233,6 +254,44 @@ teams_create() {
 # teams_set <name> <file> [<gen>]   Replace a team's record. <gen> defaults to the cached one, so an
 # edit of a stale copy fails instead of undoing someone else's change.
 teams_set() {
+  [ "${FXA_TEAM_ROLE:-}" = team ] || { _teams_set "$@"; return; }
+  local held="" rc=0
+  [ -f "${FXA_TEAMS_DIR}/$1.json" ] || { echo "ERROR: no team $1 here; run profile sync, or profile create" >&2; return 1; }
+  _teams_held "$2" "${FXA_TEAMS_DIR}/$1.json" || return 1; held="$_TEAMS_HELD"
+  FXA_TEAMS_LIVE=0 _teams_set "$1" "$held" "${3:-}" || rc=$?
+  rm -f "$held"; return "$rc"
+}
+
+# teams_waiting_json <name>   The profile list row of a team that no platform admin approved yet: it loads
+# nothing, so the row comes from what it asks for. Fails for any other team.
+teams_waiting_json() {
+  jq -ce 'select(.repos == null and (.pending.repos | type) == "array")
+    | {profile: .name, label: (.label // .name), read_only: false, mcp: (.pending.mcp // []), defaults: [], waits: true,
+       android: false, secret: false, private: true,
+       repos: [.pending.repos[] | {slug, role, write: false, why: "waits for a platform admin"}]}' "${FXA_TEAMS_DIR}/$1.json" 2>/dev/null
+}
+
+# teams_approve <name> [--reject]   A platform admin puts the team's pending values in place, or drops them.
+# An approved change to a key a runner reads puts an active team in draft, for a new test.
+teams_approve() {
+  local name="$1" how="${2:-}" rec="${FXA_TEAMS_DIR}/$1.json" tmp="" keys="" rc=0
+  [ "${FXA_TEAM_ROLE:-}" != team ] || { echo "ERROR: only a platform admin approves a team's pending changes" >&2; return 1; }
+  [ -f "$rec" ] || { echo "ERROR: no team ${name} here; run profile sync" >&2; return 1; }
+  keys="$(jq -r '.pending // {} | keys | join(",")' "$rec")"
+  [ -n "$keys" ] || { echo "team ${name} has no change that waits for approval"; return 0; }
+  tmp="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")" || return 1
+  if [ "$how" = --reject ]; then jq 'del(.pending)' "$rec" > "$tmp"; else _TEAMS_PY proposed "$rec" > "$tmp"; fi || { rm -f "$tmp"; return 1; }
+  if [ "$name" != fxa ] && [ "$(jq -r '.status // "draft"' "$rec")" = active ] && [ -n "$(_teams_runner_keys "$rec" "$tmp")" ]; then
+    jq '.status = "draft"' "$tmp" > "${tmp}.d" && mv -f "${tmp}.d" "$tmp"
+    echo "team ${name} is now a draft: run profile test ${name}, then enable it"
+  fi
+  _teams_set "$name" "$tmp" "${3:-}" || rc=$?
+  rm -f "$tmp"
+  [ "$rc" = 0 ] && _teams_audit_note "$([ "$how" = --reject ] && echo reject || echo approve)" "$name" "$keys"
+  return "$rc"
+}
+
+_teams_set() {
   local name="$1" f="$2" gen="${3:-}" tmp rc
   [ "$(jq -r '.name // empty' "$f" 2>/dev/null)" = "$name" ] || { echo "ERROR: the record's name is not ${name}; a team cannot be renamed" >&2; return 1; }
   # A non-active FxA record stops every FxA routine; the dashboard saves runner keys with status draft.
@@ -301,7 +360,7 @@ _teams_runner_keys() {
   jq -nr --slurpfile a "$1" --slurpfile b "$2" 'def host: if (.repos | type) == "array" then .repos |= map(if type == "object" then del(.commits) else . end) else . end;
     ($a[0] | host) as $o | ($b[0] | host) as $n
     | [(($o | keys) + ($n | keys)) | unique[]
-       | select(IN("schema", "name", "label", "status", "admins", "access", "jira", "pr", "caps", "prompts", "people", "release", "created", "updated") | not)
+       | select(IN("schema", "name", "label", "status", "admins", "access", "jira", "pr", "caps", "prompts", "people", "release", "created", "updated", "pending") | not)
        | select($o[.] != $n[.])] | join(" ")'
 }
 
@@ -336,6 +395,7 @@ teams_test() {
   [[ "$name" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "${FXA_TEAMS_DIR}/${name}.json" ] || { echo "ERROR: no team record ${name}; run profile sync" >&2; return 1; }
   gen="$(cat "${FXA_TEAMS_DIR}/${name}.gen" 2>/dev/null || true)"
   [[ "$gen" =~ ^[0-9]+$ ]] || { echo "ERROR: no generation for team ${name}; run profile sync" >&2; return 1; }
+  jq -e '.repos' "${FXA_TEAMS_DIR}/${name}.json" >/dev/null 2>&1 || { echo "ERROR: team ${name} waits for a platform admin's approval; a test boots a runner, so it comes after" >&2; return 1; }
   key="agent-tst$(head -c 48 /dev/urandom | base64 | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-5)"   # a bounded read: with SIGPIPE ignored, tr on an endless stream never stops
   f="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")"
   echo 'This is a test boot of the team. Reply with the one word: ready. Change nothing and run nothing.' > "$f"
