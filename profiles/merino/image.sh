@@ -8,9 +8,11 @@ step() { echo "== $(date -u +%T) $*"; }
 as_agent() { sudo -u agent -H bash -c "source /etc/agent-env.sh && cd $S && $1" < /dev/null; }
 
 step "remove what only the FxA stack uses"
-# MySQL and the emulators stay: the runner's boot starts them.
-rm -rf /home/agent/fxa /home/agent/firefox /home/agent/fxa-strapi /home/agent/ecosystem-platform \
-  /home/agent/.mozbuild /home/agent/.yarn /home/agent/.nx /home/agent/.npm
+# MySQL and the emulators stay: the runner's boot starts them. A core base has none of this.
+if [ "$(cat /etc/agent-image-kind 2>/dev/null)" != core ]; then
+  rm -rf /home/agent/fxa /home/agent/firefox /home/agent/fxa-strapi /home/agent/ecosystem-platform \
+    /home/agent/.mozbuild /home/agent/.yarn /home/agent/.nx /home/agent/.npm
+fi
 df -h / | tail -1
 
 step "Docker (rootless)"

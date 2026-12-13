@@ -18,7 +18,7 @@ runs node node --version
 runs claude claude --version
 runs codex codex --version
 # Firefox loads GTK for --version too, so this also proves its libraries are there.
-runs "firefox nightly" as_agent "$OPT/firefox-nightly/firefox" --headless --version
+[ "${AGENT_IMAGE_KIND:-fxa}" = core ] || runs "firefox nightly" as_agent "$OPT/firefox-nightly/firefox" --headless --version
 for b in "$PW"/firefox-*/firefox/firefox "$PW"/chromium-*/chrome-linux/chrome; do
   [ -x "$b" ] && runs "playwright ${b#"$PW"/}" as_agent "$b" --version
 done
@@ -26,7 +26,7 @@ done
 cpu spanner-emulator "$OPT/spanner-emulator/gateway_main"
 cpu fake-gcs "$OPT/fake-gcs/fake-gcs-server"
 # FxA's Sync server: its build only warns, so a missing one fails here.
-[ -e "$OPT/syncserver/syncserver" ] || { echo "FAIL syncserver: $OPT/syncserver/syncserver is missing"; fail=1; }
+[ "${AGENT_IMAGE_KIND:-fxa}" = core ] || [ -e "$OPT/syncserver/syncserver" ] || { echo "FAIL syncserver: $OPT/syncserver/syncserver is missing"; fail=1; }
 cpu syncserver "$OPT/syncserver/syncserver"
 [ "$fail" = 0 ] || echo "==> ERROR: a runner tool does not run on this image"
 exit "$fail"

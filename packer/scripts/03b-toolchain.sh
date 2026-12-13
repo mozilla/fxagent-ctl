@@ -178,6 +178,8 @@ echo "codex $(cx)"
 [ "$(cx)" = "$CODEX_VERSION" ] || { echo "ERROR: codex is '$(cx)', not ${CODEX_VERSION}" >&2; exit 1; }
 npm -v > /dev/null || { echo "ERROR: npm does not run" >&2; exit 1; }
 
+# A core image stops here: Nightly, the storage tools and the Sync server (it needs MySQL) are FxA's.
+[ "${AGENT_IMAGE_KIND:-fxa}" != core ] || exit 0
 nightly
 echo "nightly $(sed -n 's/^Version=//p' "$NIGHTLY/application.ini" | head -1)"
 sync_tools

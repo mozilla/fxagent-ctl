@@ -104,6 +104,8 @@ COMMANDS:
   stop --all                   Stop and remove all agents
   image build                  Build the golden VM image (one-time setup)
   image build --team <team>    Build a team's own image: the golden image plus profiles/<team>/image.sh
+  image build --core           Build the core image (family agent-core): no FxA stack. With
+                               FXA_CORE_IMAGE_TEAMS=<team>, image build --team <team> builds on it.
   image status                 Check if the golden image exists
   secrets <worktree>           Copy per-developer secrets (.env, key.json, ...)
                                from the main FxA repo into a worktree. Auto-run

@@ -317,6 +317,7 @@ cp .env.example .env
 | `FXA_GCE_ZONE` | Default zone for runners and the image build (default: `us-central1-a`). |
 | `FXA_GCE_ZONES` | Zones tried in order on a stockout, same region (default: `us-central1-a b c f`). Each runner remembers its zone. |
 | `FXA_GCE_MACHINE_TYPE` | Runner shape (default: `c4a-standard-4`). |
+| `FXA_CORE_IMAGE_TEAMS` | Teams, comma-separated, that use the core image (`image build --core`, family `agent-core`, no FxA stack). `image build --team <team>` then builds family `fxa-dev-<team>-core` on it, and a listed team with no FxA stack boots from that family. Unset by default: every team image builds on `fxa-dev-base`. |
 | `FXA_GCE_MAX_RUN_SECONDS` | Runner lifetime; GCE deletes it at this age (default: `5400`). |
 | `GITHUB_APP_ID`, `GITHUB_APP_PEM`, `GITHUB_APP_INSTALLATION_ID` | GitHub App identity for commits and PRs. When all three are set, `finish` commits, pushes, and opens the PR as the App. |
 
@@ -378,6 +379,7 @@ macOS Host (32GB RAM)
 | `stop <name>` | Stop and remove an agent |
 | `stop --all` | Stop all agents |
 | `image build` | Build the golden VM image |
+| `image build --core` | Build the core image: no FxA stack |
 | `image status` | Check golden image status |
 | `status` | Show system status |
 | `reap` | Remove leftover host state for agents whose VM is gone |

@@ -17,6 +17,10 @@ export NODE_OPTIONS="--dns-result-order=ipv4first"
 # The firewall drops the agent user's packets to the metadata server, so a Google client that probes for default credentials hangs. Say the server is absent, and name a project so nothing looks one up.
 export METADATA_SERVER_DETECTION=none
 export GOOGLE_CLOUD_PROJECT=demo-fxa
+AGENTENV
+# A core image (AGENT_IMAGE_KIND=core) has no FxA stack: its boot reads this marker, and the FxA env stays out.
+[ "${AGENT_IMAGE_KIND:-fxa}" != core ] || echo core > /etc/agent-image-kind
+[ "${AGENT_IMAGE_KIND:-fxa}" = core ] || cat >> /etc/agent-env.sh <<'AGENTENV'
 
 # As CI sets it, so a spec that passes here passes there:
 # every request resolves to this location, and no city is shown.
@@ -164,6 +168,9 @@ if mount -t virtiofs com.apple.virtio-fs.automount /mnt/shared 2>/dev/null; then
 else
   log "WARN: VirtioFS mount failed (shared dirs unavailable)"
 fi
+
+# No marker means an FxA image: every image built before the marker is one.
+if [ "$(cat /etc/agent-image-kind 2>/dev/null)" = core ]; then log "Infrastructure ready (core image: no FxA services)."; exit 0; fi
 
 # ── Detect VM IP and configure FxA service URLs ──
 VM_IP=$(hostname -I | awk '{print $1}')

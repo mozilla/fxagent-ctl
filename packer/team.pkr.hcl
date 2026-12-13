@@ -17,6 +17,11 @@ variable "base" {
   type    = string
   default = "fxa-dev-base"
 }
+# The image family; empty means fxa-dev-<team>. A build on the core base takes its own family, so the live runners keep theirs.
+variable "family" {
+  type    = string
+  default = ""
+}
 variable "disk_size_gb" {
   type    = number
   default = 50
@@ -30,8 +35,8 @@ source "googlecompute" "team" {
   source_image_project_id = [var.project]
   disk_type               = var.disk_type
   disk_size               = var.disk_size_gb
-  image_name              = "fxa-dev-${var.team}-${formatdate("YYYYMMDD-hhmm", timestamp())}"
-  image_family            = "fxa-dev-${var.team}"
+  image_name              = "${var.family != "" ? var.family : "fxa-dev-${var.team}"}-${formatdate("YYYYMMDD-hhmm", timestamp())}"
+  image_family            = var.family != "" ? var.family : "fxa-dev-${var.team}"
   ssh_username            = "packer"
   network                 = "fxa-sandbox"
   subnetwork              = "fxa-sandbox"

@@ -401,6 +401,8 @@ EOF2
           [[ "${FXA_SESSION_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && echo "echo FXA_SESSION_BASE_SHA=${FXA_SESSION_BASE_SHA} >> fxa-agent-bot/.env.devhost"
           # FXA_FC_HOST=<ip> vm.sh dev: the dev bot's sessions run as Firecracker slots on that host.
           [[ "${FXA_FC_HOST:-}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && echo "echo FXA_FC_HOST=${FXA_FC_HOST} >> fxa-agent-bot/.env.devhost"
+          # FXA_CORE_IMAGE_TEAMS=<team>,<team> vm.sh dev: the dev bot boots those teams from their core-based image.
+          [[ "${FXA_CORE_IMAGE_TEAMS:-}" =~ ^[a-z0-9,-]+$ ]] && echo "echo FXA_CORE_IMAGE_TEAMS=${FXA_CORE_IMAGE_TEAMS} >> fxa-agent-bot/.env.devhost"
           # The dev controller's Jira calls go to the fake Jira, because the
           # dev bot shares live's .env and Jira login. FXA_DEV_REAL_JIRA=1 vm.sh dev writes to the real Jira.
           [ "${FXA_DEV_REAL_JIRA:-}" = 1 ] || echo 'printf "FXA_FAKE_JIRA=1\nFAKE_JIRA_DIR=%s\n" "$D/fake-jira" >> fxa-agent-bot/.env.devhost'

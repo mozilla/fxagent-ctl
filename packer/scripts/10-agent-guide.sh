@@ -13,6 +13,8 @@ fi
 install -m 0644 /tmp/vm-agent-guide.md /etc/vm-agent-guide.md
 rm -f /tmp/vm-agent-guide.md
 echo "==> Full VM agent guide installed at /etc/vm-agent-guide.md"
+# The quick reference below describes the FxA stack, which a core image does not have.
+[ "${AGENT_IMAGE_KIND:-fxa}" != core ] || exit 0
 
 cat > /etc/vm-agent-context.md <<'VMCONTEXT'
 # Sandbox VM — Quick Reference

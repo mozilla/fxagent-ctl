@@ -167,6 +167,8 @@ pipeline_load() {
   # A team with profiles/<team>/image.sh runs on its own image.
   if [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-$name}/image.sh" ]; then
     _pipe_runner_save FXA_GCE_IMAGE FXA_TEAM_IMAGE; export FXA_GCE_IMAGE="fxa-dev-${PIPE_PROFILE:-$name}" FXA_TEAM_IMAGE=1
+    # FXA_CORE_IMAGE_TEAMS: a listed team boots its image built on the core base. Only with no FxA stack: that image has none.
+    case ",${FXA_CORE_IMAGE_TEAMS:-}," in *",${PIPE_PROFILE:-$name},"*) [ "${PIPE_NO_STACK:-}" != 1 ] || FXA_GCE_IMAGE="${FXA_GCE_IMAGE}-core" ;; esac
   fi
   # PIPE_REPOS: one row per repo. The first work row is the session's repo; the old single values
   # come from the rows. Every work row goes in PIPE_WORK_ROWS: what a stack may pick.

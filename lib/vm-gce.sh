@@ -99,7 +99,8 @@ _gce_zone_order() {
 
 vm_image_list()   { _gce compute images list --filter "family=${FXA_GCE_IMAGE}" --format 'value(name,creationTimestamp)'; }
 vm_image_exists() { _gce compute images describe-from-family "$FXA_GCE_IMAGE" >/dev/null 2>&1; }
-# vm_image_build [--android | --team <team>]   Build the base image, the Android image, or a team's image.
+# vm_image_build [--android | --core | --team <team>]   Build the base image, the Android image, the core image
+#   (no FxA stack), or a team's image.
 vm_image_build() {
   local pkr=fxa-dev.pkr.hcl
   # The family is FXA_GCE_IMAGE, so a test build does not reach the live runners.
@@ -112,6 +113,10 @@ vm_image_build() {
     [[ "${2:-}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "${SANDBOX_ROOT}/profiles/$2/image.sh" ] \
       || { echo "ERROR: image build --team needs a team with profiles/<team>/image.sh" >&2; return 1; }
     pkr=team.pkr.hcl extra=(-var "team=$2" -var "disk_size_gb=${FXA_GCE_DISK_GB:-50}")
+    # FXA_CORE_IMAGE_TEAMS=<team>,<team>: a listed team builds on the core image, in its own family, so the live one stays.
+    case ",${FXA_CORE_IMAGE_TEAMS:-}," in *",$2,"*) extra+=(-var base=agent-core -var "family=fxa-dev-$2-core") ;; esac
+  elif [ "${1:-}" = --core ]; then
+    pkr=core.pkr.hcl extra=()
   fi
   command -v packer &>/dev/null || { echo "ERROR: Packer not installed. Run: brew install hashicorp/tap/packer" >&2; return 1; }
   # Pipeline mode: the stricter rules, for the rare launch that cannot send its own guide.
