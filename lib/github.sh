@@ -1054,7 +1054,7 @@ pr_card() {
   local url="${1:-}"
   [[ "$url" =~ ^https://github\.com/${PIPE_REPO_SLUG:-mozilla/fxa}/pull/[0-9]+/?$ ]] || { echo null; return 0; }
   gh pr view "${url%/}" --json number,title,url,state,isDraft,author,reviewDecision,latestReviews,statusCheckRollup,additions,deletions,changedFiles,updatedAt,headRefName,body 2>/dev/null \
-    | jq -c '
+    | jq -c --arg proj "FXA${PIPE_JIRA_PROJECT:+|${PIPE_JIRA_PROJECT}}" '
       [.statusCheckRollup[]? | {name: (.name // .context), r: (.conclusion // .state // "")}] as $c
       | ($c | map(select(.r | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED")))) as $bad
       | ($c | map(select(.r | IN("", "PENDING", "EXPECTED", "IN_PROGRESS", "QUEUED")))) as $run
@@ -1065,7 +1065,7 @@ pr_card() {
          ci: (if ($c | length) == 0 then "none" elif ($bad | length) > 0 then "fail" elif ($run | length) > 0 then "running" else "pass" end),
          checks: ($c | length), failed: ($bad | length), running: ($run | length), failing: [$bad[].name][0:3],
          additions, deletions, files: .changedFiles, updated: .updatedAt,
-         jira: ([.title, .headRefName, .body] | map(. // "") | join(" ") | [scan("(?<![A-Za-z0-9-])FXA-[0-9]+")] | first // null)}' 2>/dev/null \
+         jira: ([.title, .headRefName, .body] | map(. // "") | join(" ") | [scan("(?<![A-Za-z0-9-])(?:" + $proj + ")-[0-9]+")] | first // null)}' 2>/dev/null \
     || echo null
 }
 

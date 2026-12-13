@@ -1513,6 +1513,8 @@ session_media() {
 # A request about how something looks needs the stack; starting it at boot
 # saves the agent the few minutes fxa-start takes.
 _session_wants_stack() {
+  # A team with no FxA stack has nothing to start.
+  [ "${PIPE_NO_STACK:-}" = 1 ] && return 1
   # An Android run pairs against the stack, whatever the request says.
   [ "${FXA_ANDROID:-}" = 1 ] && return 0
   # profile test: a team's stack must come up, though its prompt asks for nothing.
@@ -1613,7 +1615,7 @@ session_pr_status() {
   fi
   [ -n "$url" ] || { echo null; return 0; }
   gh pr view "$url" --json state,reviewDecision,statusCheckRollup,latestReviews,isDraft,mergeable,title,body,headRefName,headRefOid,reviewRequests 2>/dev/null \
-    | jq -c --arg url "$url" --arg infra "${PIPE_INFRA_CHECKS:-extract=Bad credentials}" '
+    | jq -c --arg url "$url" --arg infra "${PIPE_INFRA_CHECKS:-$([ "${PIPE_PROFILE:-fxa}" != fxa ] || echo 'extract=Bad credentials')}" --arg proj "FXA${PIPE_JIRA_PROJECT:+|${PIPE_JIRA_PROJECT}}" '
       ($infra | split(",") | map(split("=")[0])) as $inf
       | [.statusCheckRollup[]? | {name: (.name // .context),
           done: (if .status then .status == "COMPLETED" else ((.state // "") | IN("PENDING", "EXPECTED") | not) end),
@@ -1621,7 +1623,7 @@ session_pr_status() {
           link: (.detailsUrl // .targetUrl // "")}] as $c
       | {url: $url, state, review: .reviewDecision, draft: (.isDraft == true), mergeable, head: .headRefOid,
          requested: [.reviewRequests[]? | .login // .name // empty],
-         jira: ([.title, .headRefName, .body] | map(. // "") | join(" ") | [scan("(?<![A-Za-z0-9-])FXA-[0-9]+")] | first // null),
+         jira: ([.title, .headRefName, .body] | map(. // "") | join(" ") | [scan("(?<![A-Za-z0-9-])(?:" + $proj + ")-[0-9]+")] | first // null),
          ci: (if ($c | length) == 0 then "none" elif any($c[]; .bad) then "fail" elif all($c[]; .done) then "pass" else "running" end),
          failing: [$c[] | select(.bad) | .name], infra: [$c[] | select(.bad) | .name | select(IN($inf[]))],
          links: [$c[] | select(.bad and (.name | IN($inf[]) | not)) | .link | select(startswith("https://"))],
@@ -1695,7 +1697,7 @@ session_pr_ready() {
 # key; a PR that names a ticket already prints that one and creates nothing.
 # --routine: a routine run's PR, for tracking: the agent-routine label, and a Closes line, so the merge closes it.
 session_create_jira() {
-  local url pr title body key desc site="${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}" project
+  local url pr title body key desc site="${FXA_JIRA_SITE_URL:-${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}}" project
   local rname="" label=agent-session from="an agent session" link
   [ "${2:-}" != --routine ] || { rname="${3:-}"; label=agent-routine from="the routine \"${3:-}\""; }
   project="$(_session_jira_project)" || return 1

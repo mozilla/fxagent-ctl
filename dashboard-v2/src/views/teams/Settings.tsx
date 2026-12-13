@@ -17,6 +17,7 @@ import {
 const FIREFOX_READ = 'Firefox: read; a change comes back as a diff, never a push';
 
 function RunsOn({ t }: { t: J }) {
+  if (t.fxa_stack === false) return <Kv label="Every runner" value="a runner on GCE, with no FxA stack. The team's repos are cloned at boot, and its setup commands get the sandbox ready." />;
   if (t.android) return <Kv label="Every runner" value={`the fxa-dev-android image on GCE (nested KVM): FxA, Firefox with an artifact build, Fenix, an emulator and Nightly. ${FIREFOX_READ}`} />;
   return (
     <>
