@@ -736,6 +736,7 @@ def index(folder):
                               "jira": rec.get("jira", {}).get("project", ""), "queue": rec.get("jira", {}).get("queue") is True,
                               "secret": rec.get("jira", {}).get("secret") is True,
                               "site": rec.get("jira", {}).get("site", ""),
+                              "fxa_stack": rec.get("stack", {}).get("kind") == "fxa",
                               "repos": [r["slug"] for r in rec.get("repos", []) if isinstance(r, dict) and r.get("slug")],
                               "pending": sorted(rec.get("pending", {}))}
     return {"schema": 1, "teams": teams}

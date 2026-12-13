@@ -146,8 +146,8 @@ short summary: the cause, the files you will change, and how you will verify."
 the files you will change, and how you will verify with this team's own checks
 (your CLAUDE.md names them)."
     vline="- Verify with the checks that your CLAUDE.md names for this team's repo. After a
-  fix, and before you end the turn, run them again. This runner has no FxA stack,
-  so the FxA test plan, verify and stack skills do not apply here."
+  fix, and before you end the turn, run them again. Use /team-verify when you have
+  that skill."
   fi
   cat <<EOF
 You are pairing with ${who} through a Slack thread. Their message, and
