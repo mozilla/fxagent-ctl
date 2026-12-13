@@ -273,6 +273,8 @@ dev_fn_script() {
 # dev_stop_bots   Stop every dev bot, not only the one in bot.pid: two deploys at once can leave a second one, and Slack gives it half the events.
 dev_stop_bots() {
   local p='--env-file=.env.devhost src/app.js' i
+  # A fake session's watch loop outlives its bot until it has a line to print, and many of them slow the host.
+  pkill -f -- "$HOME/dev/fxa-sandbox-ctl/skills/fxa-ctl-dev/fake-ctl.sh" || true
   pkill -f -- "$p" || return 0
   for i in 1 2 3 4 5; do pgrep -f -- "$p" >/dev/null || return 0; sleep 1; done
   pkill -9 -f -- "$p"; return 0
