@@ -401,9 +401,11 @@ _teams_probe_script() {
     if [ "$r" = work ]; then [ -z "$work" ] || continue; work=1; fi
     echo "r 'repo ${s} is checked out at ${p}' 'git -C ${p} rev-parse --verify HEAD'"
   done
-  if [ -n "${PIPE_BOOT_SCRIPT:-}" ] || [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/boot.sh" ]; then
-    echo "wait_for 120 '[ -f /run/fxa-profile/ready ] || [ -f /run/fxa-profile/failed ]'; r 'the boot script finished ready' '[ -f /run/fxa-profile/ready ]'"
+  if [ -n "${PIPE_BOOT_SCRIPT:-}" ] || [ -n "${PIPE_SETUP_TOOLS:-}${PIPE_SETUP_INSTALL:-}${PIPE_SETUP_QUALITY:-}" ] || [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-}/boot.sh" ]; then
+    echo "wait_for 360 '[ -f /run/fxa-profile/ready ] || [ -f /run/fxa-profile/failed ]'; r 'the boot script finished ready' '[ -f /run/fxa-profile/ready ]'"
   fi
+  # The recipe's quality command, as the team's own test: what the team's work needs, past the boot.
+  [ -z "${PIPE_SETUP_QUALITY:-}" ] || echo "r 'the quality command of the setup passes' 'source /etc/agent-env.sh; cd /workspace && timeout 900 bash /etc/fxa-team-setup/quality'"
   [ -n "${PIPE_STACK_DIR:-}" ] && echo "wait_for 84 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'; r 'the FxA stack answers on :9000' 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'"
   # The team's own test (profiles/<team>/test.sh): what the team's work needs, past the boot.
   local t="${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-}/test.sh"

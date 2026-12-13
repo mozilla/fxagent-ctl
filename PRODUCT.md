@@ -225,6 +225,7 @@ read-only text. FxA always asks fxa-devs for review.
 | `repos` | Up to 8 repos, each with a role: `work` (writable, ships), `dep` (runs beside it), `data`, `ref` (read-only). Each has a path and a base branch. |
 | `stack` | `fxa` (the FxA stack runs in the runner) or `none`. A team without the FxA stack must bring its own goal. `stack.repo` names the row the stack runs from, for a private fork of FxA. |
 | `runner` | The backend (`gce` or `firecracker`), the Android emulator, a desktop URL. |
+| `setup` | For a team without the FxA stack: how its sandbox gets ready. `tools` are names from `tools/` of this repo (uv, moon, rust, rootless docker), which run as root at boot. `install`, `services.up` and `down`, `run.command`, `run.health` and `verify.quality`, `unit` and `integration` are one command line each. They run on the runner as agent, under the firewall. The `team-verify` skill runs them, and `profile test` runs `verify.quality`. |
 | `egress` | The extra hosts the agent may reach. Hosts that take data out with no account (paste sites, tunnels, request catchers) are refused, even for an admin. |
 | `mcp` | Which connectors the team's sessions get. |
 | `jira` | The team's project and whether the pipeline works its queue. With `jira.usage: false`, the comment on a merged ticket has no agent time, tokens or cost (for a project whose comments sync to a public place). With `jira.secret: true`, the team takes only the project's secret tickets (a security level or a secret label). Its work repos must be private, as GitHub confirms, and it cannot be open or list Jira prefixes. `jira.board` and `jira.sprint` put a merged ticket into the board's active sprint whose name matches. `jira.done_status` is the status a merged ticket gets (default Done). |
@@ -251,10 +252,11 @@ runs only while its file matches the pinned hash.
 | A private repo | The App installed on it; a full clone with a read-only token; code stays out of public channels, the watch page and shared memory | (live test pending) |
 | Secret tickets against a private repo | `jira.secret: true`, private work repos only | fxa-private |
 
-**Not possible yet** (phase 3): a stack recipe that is not FxA (`stack.kind: recipe`),
-and a generic pass skill for a team that is not FxA. Do not
-fake these with prompt text; say that the team needs phase 3. A team image exists
-(`profiles/<team>/image.sh`, as Merino has), but only the operator writes and builds it.
+**Not possible yet** (phase 3): a generic pass skill for a team that is not FxA. Do not
+fake it with prompt text; say that the team needs phase 3. A team image exists
+(`profiles/<team>/image.sh`, as Merino has), but only the operator writes and builds it:
+a team with a `setup` and no image installs its tools at each boot, which is slower.
+A tool that `tools/` does not have needs a reviewed change to this repo.
 
 **No Docker on runners.** A team's services run as native processes or system units, never as
 containers. The Docker daemon is root: a user who can use it owns the runner. Container traffic

@@ -351,6 +351,46 @@ _runner_git_tokens_drop() {
   _RUNNER_GIT_TOKENS=""
 }
 
+# _setup_boot_script   The root boot script of a team with a setup recipe (PIPE_SETUP_*): each tool of tools/, then the
+# team's install command as agent. The team's commands go to /etc/fxa-team-setup/ as data, base64 all the way.
+_setup_boot_script() {
+  local ws="${PIPE_WORKSPACE:-}" t="" k="" v=""
+  [[ "$ws" =~ ^/home/agent/[a-z0-9-]+$ ]] || { echo "ERROR: PIPE_WORKSPACE is not a plain path." >&2; return 1; }
+  cat <<'HEAD'
+#!/bin/bash
+set -uo pipefail
+R=/run/fxa-profile D=/etc/fxa-team-setup
+install -d -m 755 -o root -g root "$R" "$D"; rm -f "$R/ready" "$R/failed" "$D"/*
+die() { echo "$(date -u +%T) FAILED: $*"; echo "$*" > "$R/failed"; chmod 644 "$R/failed"; exit 1; }
+t0=$(date +%s)
+HEAD
+  printf 'export SETUP_REPO=%s\n[ -d "$SETUP_REPO/.git" ] || die "no checkout at $SETUP_REPO"\n' "$ws"
+  for k in INSTALL UP DOWN RUN HEALTH QUALITY UNIT INTEGRATION; do
+    v="PIPE_SETUP_${k}"; v="${!v:-}"; [ -n "$v" ] || continue
+    printf 'echo %s | base64 -d > "$D/%s"\n' "$(printf '%s\n' "$v" | base64 | tr -d '\n')" "$(tr '[:upper:]' '[:lower:]' <<< "$k")"
+  done
+  for t in ${PIPE_SETUP_TOOLS:-}; do
+    [[ "$t" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] && [ -f "${SANDBOX_ROOT}/tools/${t}.sh" ] || { echo "ERROR: no tool ${t} in tools/" >&2; return 1; }
+    printf 'echo "$(date -u +%%T) tool %s"; echo %s | base64 -d | bash || die "the tool %s did not install (see /var/log/profile-boot.log)"\n' \
+      "$t" "$(base64 < "${SANDBOX_ROOT}/tools/${t}.sh" | tr -d '\n')" "$t"
+  done
+  cat <<'TAIL'
+chmod 644 "$D"/* 2>/dev/null
+if [ -f "$D/install" ]; then
+  echo "$(date -u +%T) install: $(cat "$D/install")"
+  sudo -u agent -H bash -c "cd $SETUP_REPO && source /etc/agent-env.sh && timeout 1800 bash $D/install" < /dev/null > /var/log/team-install.log 2>&1 \
+    || die "the install command failed (see /var/log/team-install.log)"
+fi
+echo "ready after $(( $(date +%s) - t0 ))s" > "$R/ready"; chmod 644 "$R/ready"
+echo "$(date -u +%T) ready"
+TAIL
+}
+
+# _setup_has   True for a team whose record has a setup recipe.
+_setup_has() {
+  [ -n "${PIPE_SETUP_TOOLS:-}${PIPE_SETUP_INSTALL:-}${PIPE_SETUP_UP:-}${PIPE_SETUP_RUN:-}${PIPE_SETUP_QUALITY:-}${PIPE_SETUP_UNIT:-}${PIPE_SETUP_INTEGRATION:-}" ]
+}
+
 # _gce_profile_boot <name>   Ship the profile's boot.sh and start it as root, detached:
 # it sets up the profile's stack while the agent reads code. Nothing for a profile without one.
 _gce_profile_boot() {
@@ -363,8 +403,12 @@ _gce_profile_boot() {
     [[ "$PIPE_BOOT_SCRIPT" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] && [ -n "$got" ] && [ "$got" = "${PIPE_BOOT_SHA256:-}" ] \
       || { echo "ERROR: boot/${PIPE_BOOT_SCRIPT}.sh is not the version team ${PIPE_PROFILE} pinned; it did not run" >&2; return 1; }
   fi
-  [ -n "$f" ] && [ -f "$f" ] || return 0
-  b64="$(base64 < "$f" | tr -d '\n')"
+  # A setup recipe in the record is the team's boot: it replaces a boot.sh of the team's folder.
+  if _setup_has; then b64="$(_setup_boot_script | base64 | tr -d '\n')"; [ -n "$b64" ] || return 1
+  else
+    [ -n "$f" ] && [ -f "$f" ] || return 0
+    b64="$(base64 < "$f" | tr -d '\n')"
+  fi
   echo "Setting up the ${PIPE_PROFILE} stack in the background..."
   # exec setsid -f: nothing holds the ssh session open. A trailing "&" leaves a subshell that does, and the boot waits on it.
   vm_exec "$name" sudo bash -c "echo '${b64}' | base64 -d > /usr/local/sbin/profile-boot && chmod 755 /usr/local/sbin/profile-boot && umask 022 && exec setsid -f /usr/local/sbin/profile-boot > /var/log/profile-boot.log 2>&1 < /dev/null"
@@ -894,6 +938,8 @@ _setup_claude_config() {
       [ -d "${SANDBOX_ROOT}/agents" ] && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" agents 2>/dev/null
       [ -n "${PIPE_PROFILE:-}" ] && [ -d "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/skills" ] \
         && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}" skills 2>/dev/null
+      # A team with a setup recipe gets the skill that runs the recipe's verify commands.
+      _setup_has && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" skills/team-verify 2>/dev/null
       # The runner's own hooks, which its settings.json names.
       COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" hooks/fxa-bash-guard.sh hooks/fxa-steer.sh hooks/fxa-clock.sh 2>/dev/null
       local ssh_key="${LOG_DIR}/ssh/${name}/id_ed25519"

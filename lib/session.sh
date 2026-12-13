@@ -1525,7 +1525,7 @@ The FxA stack is starting in the background (log: /workspace/.fxa-auto-stack-sta
 Before you use it, wait until curl -sf http://localhost:9000/__heartbeat__ succeeds.'
 # A team's boot.sh sets up its stack while the agent reads code; the note stops the agent from polling its log.
 _session_has_boot() {
-  [ -n "${PIPE_BOOT_SCRIPT:-}" ] || [ -n "$(android_overlay boot.sh)" ] \
+  [ -n "${PIPE_BOOT_SCRIPT:-}" ] || _setup_has || [ -n "$(android_overlay boot.sh)" ] \
     || { [ -n "${PIPE_PROFILE:-}" ] && [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/boot.sh" ]; }
 }
 _SESSION_BOOT_NOTE='

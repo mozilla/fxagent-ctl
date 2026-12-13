@@ -46,16 +46,23 @@ WORKFLOW = re.compile(r"^[A-Za-z0-9._-]{1,60}\.ya?ml$")
 
 KEYS = {"schema", "name", "label", "status", "admins", "access", "repos", "stack", "runner",
         "egress", "mcp", "jira", "pr", "caps", "prompts", "skills", "boot", "secrets", "created", "updated", "people",
-        "release", "pending"}
+        "release", "pending", "setup"}
 # The platform keys decide what code and data a runner reaches, so a team admin's change to one waits in
 # pending until a platform admin approves it. Every other key is the team's own.
-PLATFORM = ("repos", "stack", "runner", "egress", "mcp", "boot", "secrets")
+PLATFORM = ("repos", "stack", "runner", "egress", "mcp", "boot", "secrets", "setup")
 JIRA_PLATFORM = ("project", "queue", "secret")
 # A record names code only from this repo, where it is reviewed: skills/<name> on the catalog, and
 # boot/<script>.sh pinned by its SHA-256, so an edit to the script needs a new pin.
 REPO = os.environ.get("FXA_TEAM_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
+# setup: how a team that is not FxA gets its sandbox ready. Tools are names of tools/<name>.sh of this repo, which
+# run as root. Each command is one line that runs on the runner as agent, under the firewall, and never on the host.
+COMMAND = re.compile(r"^[\x20-\x7e]{1,200}$")
+HEALTH = re.compile(r"^http://localhost:[0-9]{2,5}/[A-Za-z0-9._/-]{0,80}$")
+SETUP_ENV = (("install", None, "PIPE_SETUP_INSTALL"), ("services", "up", "PIPE_SETUP_UP"), ("services", "down", "PIPE_SETUP_DOWN"),
+             ("run", "command", "PIPE_SETUP_RUN"), ("run", "health", "PIPE_SETUP_HEALTH"), ("verify", "quality", "PIPE_SETUP_QUALITY"),
+             ("verify", "unit", "PIPE_SETUP_UNIT"), ("verify", "integration", "PIPE_SETUP_INTEGRATION"))
 PROMPTS = {"claude_md": ("CLAUDE.md", 8192), "guide_md": ("guide.md", 16384), "goal_md": ("goal.md", 2560)}
 # The goal is the team's steps plus a shared tail, and Claude refuses a /goal that is too long.
 # A team's state dir is ~/.claude/state/<name>, so a name the host uses there would give a team the
@@ -70,6 +77,11 @@ EGRESS_DENY = ("pastebin.com", "paste.ee", "hastebin.com", "termbin.com", "ix.io
                "transfer.sh", "file.io", "0x0.st", "tmpfiles.org", "gofile.io", "wetransfer.com",
                "ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com", "serveo.net", "localhost.run",
                "webhook.site", "requestbin.com", "pipedream.net", "beeceptor.com", "requestcatcher.com", "interact.sh", "oast.fun")
+
+
+def tools():
+    d = os.path.join(REPO, "tools")
+    return {f[:-3] for f in os.listdir(d) if f.endswith(".sh") and SCRIPT.fullmatch(f[:-3])} if os.path.isdir(d) else set()
 
 
 def catalog():
@@ -390,6 +402,19 @@ def check(rec, name=None):
         elif file_sha(path) != pin:
             bad.append(f"boot/{sc}.sh changed since it was pinned: review it, then pin {file_sha(path)}")
 
+    if "setup" in rec:
+        su = obj(rec["setup"], "setup", {"tools", "install", "services", "run", "verify"})
+        for k in sorted(set(strs(su.get("tools", []), "setup.tools", SCRIPT, 10)) - tools()):
+            bad.append(f"tool {k!r} is not in tools/ of this repo")
+        parts = {"services": obj(su.get("services", {}), "setup.services", {"up", "down"}), "run": obj(su.get("run", {}), "setup.run", {"command", "health"}),
+                 "verify": obj(su.get("verify", {}), "setup.verify", {"quality", "unit", "integration"})}
+        for a, b, _ in SETUP_ENV:
+            v = su.get(a) if b is None else parts[a].get(b)
+            if v is not None and (not isinstance(v, str) or not (HEALTH if b == "health" else COMMAND).fullmatch(v)):
+                bad.append(f"setup.{a}{'.' + b if b else ''} must be " + ("http://localhost:<port>/<path>" if b == "health" else "one line of at most 200 printable ASCII characters"))
+        if stack.get("kind") == "fxa":
+            bad.append("setup is for a team without the FxA stack: the FxA stack sets itself up")
+
     # Secrets are names in Secret Manager, never values, and only the team's own: fxa-team-<name>--<what>.
     # The -- is not allowed in a team name, so team pay cannot name a secret of team pay-x.
     sec = obj(rec.get("secrets", {}), "secrets", {"jira", "runtime"})
@@ -593,6 +618,13 @@ def env(rec):
     yield "PIPE_REVIEW_QUIET_S", str(pr.get("review_quiet_minutes", 15) * 60)
     if rec.get("skills"):
         yield "PIPE_TEAM_SKILLS", " ".join(rec["skills"])
+    su = rec.get("setup", {})
+    if su.get("tools"):
+        yield "PIPE_SETUP_TOOLS", " ".join(su["tools"])
+    for a, b, key in SETUP_ENV:
+        v = su.get(a) if b is None else su.get(a, {}).get(b)
+        if v:
+            yield key, v
     if rec.get("boot"):
         yield "PIPE_BOOT_SCRIPT", rec["boot"]["script"]
         yield "PIPE_BOOT_SHA256", rec["boot"]["sha256"]
@@ -713,7 +745,7 @@ def options():
             if f.endswith(".sh") and SCRIPT.fullmatch(f[:-3])] if os.path.isdir(bdir) else []
     return {"caps": {"usd_per_day": ceiling("TEAM_CAP_USD_PER_DAY", 200), "usd_per_month": ceiling("TEAM_CAP_USD_PER_MONTH", 3000),
                      "launches_per_day": ceiling("TEAM_CAP_LAUNCHES_PER_DAY", 40), "runners": ceiling("TEAM_CAP_RUNNERS", 8)},
-            "skills": sorted(catalog()), "connectors": conns, "boot": boot, "egress_deny": list(EGRESS_DENY)}
+            "skills": sorted(catalog()), "tools": sorted(tools()), "connectors": conns, "boot": boot, "egress_deny": list(EGRESS_DENY)}
 
 
 def main(argv):
