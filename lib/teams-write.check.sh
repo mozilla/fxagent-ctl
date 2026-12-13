@@ -6,7 +6,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 # A fake ctl: logs its args, the actor and the record it was given; exits with $tmp/rc.
 cat > "$tmp/ctl" <<EOF
 #!/bin/bash
-printf '%s\n' "\$*" >> "$tmp/args"; printf '%s\n' "\${FXA_TEAM_ACTOR:-}" >> "$tmp/actor"; printf '%s\n' "\${FXA_TEAM_ROLE:-platform}" >> "$tmp/role"
+printf '%s\n' "\$*" >> "$tmp/args"; printf '%s\n' "\${FXA_TEAM_ACTOR:-}" >> "$tmp/actor"; printf '%s %s\n' "\${FXA_TEAM_ROLE:-platform}" "\$*" >> "$tmp/role"
 for a in "\$@"; do [ -f "\$a" ] && { cat "\$a" > "$tmp/record"; echo "\$a" > "$tmp/recfile"; }; done
 [ "\$2" = test ] && sleep 2
 # validate: a WARN line on stdout, as for a missing GitHub App.
@@ -55,6 +55,8 @@ def call(method, path, body=None, headers=None, raw=None):
     return st, json.loads(b or b"null")
 # The last command a route ran; the teams list refresh that follows a write runs in the background, so skip it.
 def args(): return ([l for l in open(f"{tmp}/args").read().splitlines() if l != "profile list"] or [""])[-1] if os.path.exists(f"{tmp}/args") else ""
+# The role of the last call of one command: a "profile list" from a refresh can land after it.
+def role(cmd): return ([l.split()[0] for l in open(f"{tmp}/role").read().splitlines() if f" {cmd}" in l] or [""])[-1]
 rec = {"schema": 1, "name": "rusty", "repos": [{"slug": "a/b", "role": "work"}]}
 A = "admin@example.com"
 
@@ -69,11 +71,11 @@ server.slack_lookup = lambda email: ("U0VIEWER01", None)
 s, b = call("POST", "/api/teams", {"record": rec}, sig("viewer@example.com", "POST", "/api/teams"))
 check("a signed person creates a team as its first admin, and the ctl runs as a team admin",
       (200, "profile create", "team", [{"email": "viewer@example.com", "slack": "U0VIEWER01", "admin": True}]),
-      (s, args().rsplit(" ", 1)[0], open(f"{tmp}/role").read().split()[-1], json.load(open(f"{tmp}/record")).get("people")))
+      (s, args().rsplit(" ", 1)[0], role("profile create"), json.load(open(f"{tmp}/record")).get("people")))
 AP = "/api/teams/rusty/approve"
 check("only a platform admin approves: a viewer 403, an admin runs profile approve, and a reject passes --reject",
       (403, 200, "profile approve rusty", "platform", "profile approve rusty --reject"),
-      (call("POST", AP, {}, sig("viewer@example.com", "POST", AP))[0], call("POST", AP, {}, sig(A, "POST", AP))[0], args(), open(f"{tmp}/role").read().split()[-1],
+      (call("POST", AP, {}, sig("viewer@example.com", "POST", AP))[0], call("POST", AP, {}, sig(A, "POST", AP))[0], args(), role("profile approve"),
        (call("POST", AP, {"reject": True}, sig(A, "POST", AP)), args())[1]))
 RS = "/api/teams/crew/restore"
 check("a team's admin restores a generation: the ctl gets both generations; one missing is 400",
@@ -249,8 +251,8 @@ check("a record admin: their team's routines, record, audit and memory pass; ano
        call("POST", "/api/teams/rusty", {"record": rec, "generation": "7"}, sig(CA, "POST", "/api/teams/rusty"))[0],
        call("GET", "/api/teams/rusty", headers=sig(CA, "GET", "/api/teams/rusty"))[0], call("GET", "/api/teams/rusty/memory", headers=sig(CA, "GET", "/api/teams/rusty/memory"))[0]))
 check("a record admin's write runs the ctl as a team admin, and a platform admin's does not", ("team", "platform"),
-      ((call("POST", "/api/teams/crew/status", {"status": "disabled"}, sig(CA, "POST", "/api/teams/crew/status")), open(f"{tmp}/role").read().split()[-1])[1],
-       (call("POST", "/api/teams/crew/status", {"status": "disabled"}, sig(A, "POST", "/api/teams/crew/status")), open(f"{tmp}/role").read().split()[-1])[1]))
+      ((call("POST", "/api/teams/crew/status", {"status": "disabled"}, sig(CA, "POST", "/api/teams/crew/status")), role("profile disable"))[1],
+       (call("POST", "/api/teams/crew/status", {"status": "disabled"}, sig(A, "POST", "/api/teams/crew/status")), role("profile disable"))[1]))
 CC = "/api/teams/crew/routine-channels"
 check("routine-channels: a record admin sees public channels and the team's own private ones, not another team's; a dashboard admin sees all",
       (["CPUB", "CMINE"], ["CPUB", "CMINE", "COTHER"]),
