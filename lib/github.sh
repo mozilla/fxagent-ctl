@@ -416,12 +416,15 @@ gh_feedback() {
   now="$(date +%s)"
   # A person still reviewing holds every new comment, bots' too, so one round takes the whole review.
   out="$(printf '%s\n' "$all" | jq --argjson seen "$seen_json" --arg pr "$pr" --argjson now "$now" --argjson q "${PIPE_REVIEW_QUIET_S:-${_FXA_REVIEW_QUIET_S:-900}}" '
-    [.[] | select(.id as $i | ($seen | index($i)) == null)] as $new
-    | ([$new[] | select(.trusted) | select(.author | test("\\[bot\\]$|^Copilot$") | not) | select(.created != null)] | max_by(.created)) as $last
+    [.[] | select(.id as $i | ($seen | index($i)) == null)] as $unseen
+    | [$unseen[] | select(.trusted)] as $new
+    # A comment from outside the repo never reaches an agent: only its id and author leave the host.
+    | [$unseen[] | select(.trusted | not) | {id, author}] as $lo
+    | ([$new[] | select(.author | test("\\[bot\\]$|^Copilot$") | not) | select(.created != null)] | max_by(.created)) as $last
     | (if $last then ($now - ($last.created | fromdateiso8601)) else null end) as $age
     | if $age != null and $age < $q
-      then {pr: ($pr|tonumber), comments: [], waiting: {author: $last.author, seconds_ago: $age, seconds_left: ($q - $age)}}
-      else {pr: ($pr|tonumber), comments: $new} end')" || return 1
+      then {pr: ($pr|tonumber), comments: [], left_out: $lo, waiting: {author: $last.author, seconds_ago: $age, seconds_left: ($q - $age)}}
+      else {pr: ($pr|tonumber), comments: $new, left_out: $lo} end')" || return 1
   # The window's end on disk, so the snapshot shows the hold without a GitHub read.
   left="$(printf '%s' "$out" | jq -r '.waiting.seconds_left // empty')"
   if [ -n "$left" ]; then echo "$((now + left))" > "${PIPE_STATE_DIR}/${key}.feedback-waiting"; else rm -f "${PIPE_STATE_DIR}/${key}.feedback-waiting"; fi

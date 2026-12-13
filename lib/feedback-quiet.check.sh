@@ -40,8 +40,11 @@ fb="$(BOT_AGO=10 gh_feedback FXA-QUIET1)"
 check "a fresh bot comment alone never holds" "3|null" "$(jq -r '[.comments[].id] | join(" ")' <<<"$fb")|$(jq -c '.waiting' <<<"$fb")"
 check "the team's window comes from PIPE_REVIEW_QUIET_S" "2|null" \
   "$(PIPE_REVIEW_QUIET_S=30 HUMAN_AGO=60 BOT_AGO=3000 gh_feedback FXA-QUIET1 | jq -r '"\(.comments | length)|\(.waiting)"')"
-check "a fresh comment from an untrusted outsider does not hold" "1 3 5|null" \
-  "$(OUTSIDER_AGO=10 HUMAN_AGO=1000 BOT_AGO=3000 gh_feedback FXA-QUIET1 | jq -r '"\([.comments[].id] | sort | join(" "))|\(.waiting)"')"
+check "a fresh comment from an untrusted outsider does not hold, and is left out with no body" "1 3|null|[{\"id\":\"5\",\"author\":\"outsider\"}]" \
+  "$(OUTSIDER_AGO=10 HUMAN_AGO=1000 BOT_AGO=3000 gh_feedback FXA-QUIET1 | jq -r '"\([.comments[].id] | sort | join(" "))|\(.waiting)|\(.left_out | tojson)"')"
+check "the bundle names the outsider and never copies the comment" "1|0" \
+  "$(out="$(OUTSIDER_AGO=10 HUMAN_AGO=1000 BOT_AGO=3000 cmd_feedback_bundle FXA-QUIET1 2>/dev/null)"; f="$(sed -n 's/^bundle: //p' <<<"$out")"; [ -f "$f" ] || f=/tmp/feedback/fxa-FXA-QUIET1-bundle.md
+     echo "$(grep -c '^left out, from people outside the repo: 1 comment(s) by outsider$' "$f")|$(grep -c '^## \[5\]' "$f")")"
 HUMAN_AGO=1000 BOT_AGO=3000 gh_feedback FXA-QUIET1 ack 3 >/dev/null
 check "ack with ids acks only those, so a comment that came during the launch stays" "1" \
   "$(HUMAN_AGO=1000 BOT_AGO=3000 gh_feedback FXA-QUIET1 | jq -r '[.comments[].id] | join(" ")')"

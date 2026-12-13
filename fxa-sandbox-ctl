@@ -2108,6 +2108,7 @@ cmd_feedback_bundle() {
   {
     echo "# ${key} review feedback bundle, PR #${pr}, branch ${br}, rounds used $(gh_feedback "$key" rounds 2>/dev/null)"
     echo "unhandled comments: ${n}"
+    printf '%s' "$fb" | jq -r '(.left_out // []) | select(length > 0) | "left out, from people outside the repo: \(length) comment(s) by \([.[].author | select(test("^[A-Za-z0-9-]+(\\[bot\\])?$"))] | unique | join(", "))"'
     local i=0 id author assoc trusted path line body lo hi ref rp rl nonce url
     nonce="$(openssl rand -hex 6)"
     while [ "$i" -lt "$n" ]; do

@@ -34,7 +34,7 @@ gh() {
 }
 got="$(gh_feedback FXA-1 | jq -r '[.comments[] | "\(.id)=\(.trusted)"] | join(" ")')"
 check "a member with write access is trusted, inline and in the conversation" "yes" "$(grep -q '1=true' <<<"$got" && grep -q 'i9=true' <<<"$got" && echo yes)"
-check "a reader is not trusted" "yes" "$(grep -q '2=false' <<<"$got" && echo yes)"
+check "a reader is not trusted: the comment is left out" "no|2" "$(grep -q '2=' <<<"$got" && echo yes || echo no)|$(gh_feedback FXA-1 | jq -r '[.left_out[].id] | join(" ")')"
 check "Copilot stays trusted" "yes" "$(grep -q '3=true' <<<"$got" && echo yes)"
 check "CodeRabbit is trusted like Copilot" "yes" "$(grep -q '6=true' <<<"$got" && echo yes)"
 check "a resolved thread is left out" "no" "$(grep -q '4=' <<<"$got" && echo yes || echo no)"
@@ -48,7 +48,7 @@ echo '{"admins":[{"slack":"U1","email":"Admin.A@example.com"},{"slack":"U2","ema
 printf '# name\tlogin\temail\nAdmin A\tmember-a\tadmin.a@example.com\nOutsider\toutsider\tout@example.com\nBad\tx;y\tnologin@example.com\n' > "$tmp/reporters.tsv"
 check "an admin's email maps to a login, case aside; an unmapped admin and a bad login give none" "member-a" "$(gh_admin_logins | paste -sd' ' -)"
 fb="$(gh_feedback FXA-1)"
-check "an admin's comments are marked admin; a stranger's, Copilot's and CodeRabbit's are not" "1 5 i9 r20|2 3 6" \
+check "an admin's comments are marked admin; Copilot's and CodeRabbit's are not, and a stranger's is left out" "1 5 i9 r20|3 6" \
   "$(jq -r '[.comments[] | select(.admin) | .id] | join(" ")' <<<"$fb")|$(jq -r '[.comments[] | select(.admin | not) | .id] | join(" ")' <<<"$fb")"
 rm -f "$tmp/reporters.tsv"
 check "with no reporters.tsv nobody is an admin" "0" "$(gh_feedback FXA-1 | jq '[.comments[] | select(.admin)] | length')"
