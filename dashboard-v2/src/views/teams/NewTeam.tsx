@@ -9,7 +9,7 @@ import { clearBad, createTeam, editNew, useTs } from './state';
 const STACKS = [['none', 'No FxA stack', 'The agent works in the repo with its own tools.'], ['fxa', 'Runs the FxA stack', 'The agent boots the FxA services to test its change.']];
 
 export function NewTeam() {
-  const admin = useApp((s) => s.viewer.admin), d = useTs((s) => s.newt), bad = useTs((s) => s.bad);
+  const user = useApp((s) => s.viewer.user), admin = useApp((s) => s.viewer.admin), d = useTs((s) => s.newt), bad = useTs((s) => s.bad);
   // A failed create puts the focus on the first field it marks.
   useEffect(() => {
     if (!bad) return;
@@ -17,14 +17,14 @@ export function NewTeam() {
     clearBad();
   }, [bad]);
   const head = <><a className="hint" href="#teams">← All teams</a><h2 className="th" id="team-h" tabIndex={-1}>New team</h2></>;
-  if (!admin) return <div className="tpage">{head}<p className="tsub">Only a team admin can create a team.</p></div>;
+  if (!user) return <div className="tpage">{head}<p className="tsub">Open the dashboard through the gateway to create a team.</p></div>;
   const e = d.errs;
   const aria = (k: string) => (e[k] ? { 'aria-invalid': true, 'aria-describedby': `nt-${k}-err` } : {});
   const err = (k: string) => (e[k] ? <p className="unknown" id={`nt-${k}-err`}>{e[k]}</p> : null);
   return (
     <div className="tpage">
       {head}
-      <p className="tsub">A team is a repo that the agent works on. It starts as a draft, and it turns on after a test passes.</p>
+      <p className="tsub">A team is a repo that the agent works on. It starts as a draft, and it turns on after {admin ? 'a test passes' : "a platform admin's approval and a test"}.</p>
       <div className="rtcols">
         <Card>
           <div className="stack">
@@ -65,7 +65,7 @@ export function NewTeam() {
         <Card>
           <div className="stack">
             <h3>Before you create it</h3>
-            <p className="readback" data-readback>{newTeamReadback(d)}</p>
+            <p className="readback" data-readback>{newTeamReadback(d, !admin)}</p>
             <div className="row">
               <button type="button" disabled={d.busy} onClick={() => void createTeam()}>{d.busy ? 'Creating…' : 'Create draft'}</button>
               <a className="btn" href="#teams">Cancel</a>

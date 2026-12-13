@@ -5,7 +5,7 @@ import { ago, days, jiraHref, plainMd, plural, prUrl, usd } from '../../format';
 import { beltCount, boardItems, beltGroups } from '../../model';
 import { LANE_ST, type J } from '../../model/base';
 import { SNAP, hasChecks, jiraSite, laneTitle, openPrCounts, pipe, teamRepo } from '../../model/pipeline';
-import { rtAdmin } from '../../model/teams';
+import { teamAdmin } from '../../model/teams';
 import { postJson } from '../../live/api';
 import { badPipeLink, sessTabOf } from '../../router';
 import { MODEL, useParts } from '../../app/store';
@@ -248,13 +248,13 @@ function BeltDetails({ r, jh, ph }: { r: J; jh: string; ph: string }) {
   const s = useParts<State>(MODEL), t = r.t, i = r.item ?? {}, k = (s.feeds.stats?.data as J)?.tickets?.[t.key], a = t.agent || {}, lim = SNAP(s)?.limits?.attempts ?? 2;
   const stats = !!s.feeds.stats?.data;
   const team = pipe(s).keyTeam[t.key] || s.prefs.pipeTeam || 'fxa', cap = SNAP(s)?.limits?.feedback_rounds ?? 2;
-  const give = i.column === 'blocked' && i.kind === 'rounds' && rtAdmin(s, team);
+  const give = i.column === 'blocked' && i.kind === 'rounds' && teamAdmin(s, team);
   // Every Working now row, not only a live agent: a run that still boots or stalled is the one to stop.
-  const stop = r.group === 'working' && rtAdmin(s, team);
+  const stop = r.group === 'working' && teamAdmin(s, team);
   // A skipped or blocked ticket; a review row (belt) has an open PR that its rounds own.
-  const launch = i.column === 'blocked' && !i.belt && rtAdmin(s, team);
+  const launch = i.column === 'blocked' && !i.belt && teamAdmin(s, team);
   // A failed run: a fault in Working now, or a block a relaunch fixes. Its panel says why and relaunches it.
-  const failed = rtAdmin(s, team) && ((r.group === 'working' && i.kind === 'fault') || (i.column === 'blocked' && RELAUNCH_KINDS.has(i.kind)));
+  const failed = teamAdmin(s, team) && ((r.group === 'working' && i.kind === 'fault') || (i.column === 'blocked' && RELAUNCH_KINDS.has(i.kind)));
   const [busy, setBusy] = useState(false), [said, setSaid] = useState<[string, boolean] | null>(null);
   const [arm, setArm] = useState(false), [stopping, setStopping] = useState(false);
   const [larm, setLarm] = useState(false), [launching, setLaunching] = useState(false);

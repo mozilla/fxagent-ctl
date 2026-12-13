@@ -19,6 +19,8 @@ const COLS: Col[] = [
   { k: 'problem', label: 'Problems', key: (t) => teamProblem(t)?.text ?? '' },
 ];
 
+// A team with a platform change that waits for a platform admin; waits: no approval yet at all.
+const waiting = (t: J) => !!t.waits || (t.pending ?? []).length > 0;
 function status(t: J): [string, 'ok' | 'warn' | 'bad' | undefined] {
   return t.load_error ? ['did not load', 'bad'] : teamDraftOf(t) ? [t.access.status, t.access.status === 'disabled' ? 'warn' : undefined] : ['active', 'ok'];
 }
@@ -31,6 +33,7 @@ const Row = memo(function Row({ t, n, known }: { t: J; n: number[]; known: boole
       <td><a href={`#teams/${t.profile}`} className="tname">{t.load_error ? t.profile : teamName(t)}</a></td>
       <td>
         <Tag label={st} tone={tone} />
+        {waiting(t) && <> <Tag label="waits for approval" tone="warn" title={t.waits ? 'A platform admin approves its setup before it can run' : `A platform admin approves its change to ${t.pending.join(', ')}`} /></>}
         {t.read_only && <> <Tag label="read-only" title="This team gets diffs only, never a PR" /></>}
         {t.access?.open === 'built-in' && <> <Tag label="built in" title="Built into the bot: the operator changes it in the repo" /></>}
       </td>
@@ -43,7 +46,7 @@ const Row = memo(function Row({ t, n, known }: { t: J; n: number[]; known: boole
 }, (a, b) => a.t === b.t && a.known === b.known && a.n.join() === b.n.join());
 
 export function AllTeams() {
-  const a = useApp(allTeams), admin = useApp((s) => s.viewer.admin), rows = useApp((s) => STATS(s)?.rows ?? null);
+  const a = useApp(allTeams), admin = useApp((s) => s.viewer.admin), user = useApp((s) => s.viewer.user), mine = useApp((s) => s.viewer.teams), rows = useApp((s) => STATS(s)?.rows ?? null);
   const err = useApp((s) => s.feeds.teams?.error ?? null), age = useApp((s) => s.feeds.teams?.ageSeconds ?? null);
   // The teams feed keeps the rows only, so the top-level issues come from one read of /api/teams.
   const [issues, setIssues] = useState<J[]>([]);
@@ -52,13 +55,15 @@ export function AllTeams() {
   }, []);
   const [sort, setSort] = useState<{ k: string; dir: 1 | -1 } | null>(null);
   const col = COLS.find((c) => c.k === sort?.k);
-  const ts = col && sort ? [...a.ts].sort((x, y) => (col.key(x) < col.key(y) ? -1 : col.key(x) > col.key(y) ? 1 : 0) * sort.dir) : a.ts;
+  // With no sort picked, a platform admin sees first the teams that wait for an approval.
+  const ts = col && sort ? [...a.ts].sort((x, y) => (col.key(x) < col.key(y) ? -1 : col.key(x) > col.key(y) ? 1 : 0) * sort.dir)
+    : admin ? [...a.ts].sort((x, y) => Number(waiting(y)) - Number(waiting(x))) : a.ts;
   const days = teamDaysBy(rows);
   return (
     <div className="tpage">
       <div className="thead-row">
         <h2 className="th" id="team-h" tabIndex={-1}>All teams</h2>
-        {admin && <a className="btn" href="#teams/new">New team</a>}
+        {user && <a className="btn" href="#teams/new">New team</a>}
       </div>
       {err && <p className="unknown">last refresh failed: {err}; showing data from {age == null ? 'an earlier read' : ago(Math.round(age))}</p>}
       {issues.map((i, n) => <div key={n} className="alert warn"><span className="mono">{i.key}</span><span className="what">{i.text}</span></div>)}
@@ -68,13 +73,13 @@ export function AllTeams() {
         <StatTile label="Needs attention" value={a.needs} sub={a.needs ? 'see Problems below' : 'none'} tone={a.needs ? 'warn' : undefined} />
         <div title="active record teams only"><StatTile label="Tests" value={a.rec ? `${a.passed} of ${a.rec}` : '—'} sub="teams with a test that passed it" /></div>
       </div>
-      {admin && a.drafts.map((t) => (
+      {a.drafts.filter((t) => admin || mine.includes(t.profile)).map((t) => (
         <Card key={t.profile} href={`#teams/${t.profile}/settings`} className="tdraft">
           <span className="who">
             <span className="row"><span className="nm">{teamName(t)}</span><Tag label={t.access.status} tone={t.access.status === 'disabled' ? 'warn' : undefined} /></span>
-            <span className="says">{t.access.status === 'disabled' ? 'Off. Test it to turn it on again.' : 'Next: test and activate it.'}</span>
+            <span className="says">{t.waits ? (admin ? 'Next: approve its setup.' : "It waits for a platform admin's approval.") : t.access.status === 'disabled' ? 'Off. Test it to turn it on again.' : 'Next: test and activate it.'}</span>
           </span>
-          <Tag label="1 step left" tone="warn" />
+          <Tag label={t.waits ? 'waits for approval' : '1 step left'} tone="warn" />
         </Card>
       ))}
       <Card>

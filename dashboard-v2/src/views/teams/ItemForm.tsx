@@ -1,10 +1,11 @@
 // One item's form of a record team. Save posts the whole record with only this item replaced.
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { J } from '../../model/base';
+import { useApp } from '../../store';
 import { Tag } from '../../ui';
-import { GOAL_MAX, list0, teamApply, teamCap, teamPatch, teamRetest, textSize } from './lib';
+import { GOAL_MAX, ITEM_KEYS, list0, teamApply, teamCap, teamLiveAfter, teamPatch, teamRetest, textSize } from './lib';
 import { Info, Said } from './parts';
-import { checkRepos, closeForm, editForm, type Form, personLabel, saveForm, searchPeople, useTs } from './state';
+import { checkRepos, closeForm, editForm, type Form, saveForm, searchPeople, useTs } from './state';
 
 const Field = ({ k, label, hint, info, children }: { k: string; label: ReactNode; hint?: ReactNode; info?: ReactNode; children: ReactNode }) => (
   <div className="field">
@@ -44,7 +45,9 @@ export function SlackSearch({ target, have, onAdd }: { target: string; have: str
 }
 
 export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
-  const opts = useTs((s) => s.opts), chans = useTs((s) => (s.chans && s.chans.team === t.profile ? s.chans.channels : null)) ?? [], names = useTs((s) => s.names);
+  const opts = useTs((s) => s.opts), chans = useTs((s) => (s.chans && s.chans.team === t.profile ? s.chans.channels : null)) ?? [];
+  // rec is the record the form edits; stored is the record as saved, with the live platform values.
+  const admin = useApp((s) => s.viewer.admin), stored = useTs((s) => (s.rec && s.rec.name === t.profile ? s.rec.rec : null)) ?? rec;
   const box = useRef<HTMLDivElement>(null);
   // The focus goes to the form's first input when it opens.
   useEffect(() => {
@@ -52,10 +55,11 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
   }, [f.item]);
   const d = f.d, set = (k: string) => (e: { target: { value: string } }) => editForm((x) => ({ ...x, [k]: val(e) }));
   const check = (k: string) => (e: { target: { checked: boolean } }) => editForm((x) => ({ ...x, [k]: e.target.checked }));
-  const active = rec.status === 'active', retest = active && teamRetest(rec, teamApply(rec, teamPatch(f, rec, t.profile, opts)));
+  const active = rec.status === 'active', retest = active && teamRetest(stored, teamLiveAfter(stored, teamApply(rec, teamPatch(f, rec, t.profile, opts)), admin));
   const O = opts ?? {}, wait = O.loading ? <p className="hint">Loading the choices…</p> : O.err ? <p className="unknown">The choices did not load: {O.err}</p> : null;
   const save = (
     <>
+      {!admin && ITEM_KEYS[f.item] && <p className="hint">A change here waits for a platform admin's approval. The live value stays until then.</p>}
       {retest && <div className="alert warn"><span className="what wrap">This change needs a new test. Nobody can start the team while the test runs, up to 20 minutes. It turns on again when the test passes.</span></div>}
       <div className="row">
         <button type="button" disabled={f.busy} onClick={() => void saveForm()}>{f.busy ? 'Saving…' : retest ? 'Save and test again' : 'Save'}</button>
@@ -227,21 +231,28 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
         </Field>
       );
       break;
-    case 'admins':
+    case 'prompts':
       body = (
         <>
-          <p className="hint">Team admins get the team's alerts, and in Slack they can use every control in the team's threads, as the owner can. Dashboard rights come from TEAM_ADMINS on the host.</p>
-          {d.admins.map((a: J, i: number) => (
-            <div key={i} className="fields2">
-              <Field k={`a${i}s`} label="Slack member ID" hint={personLabel(names, a.slack) !== a.slack ? personLabel(names, a.slack) : ''}>
-                <input id={`tf-a${i}s`} className="input mono" value={a.slack} placeholder="U0123ABCD" onChange={setIn('admins', i, 'slack')} />
-              </Field>
-              <Field k={`a${i}e`} label="Email"><input id={`tf-a${i}e`} className="input" value={a.email} onChange={setIn('admins', i, 'email')} /></Field>
-              {pop('admins', i)}
-            </div>
-          ))}
-          <SlackSearch target="admins" have={d.admins.map((a: J) => a.slack)} onAdd={(p) => editForm((x) => ({ ...x, admins: [...x.admins, { slack: p.id, email: p.email ?? '' }] }))} />
+          <Field k="claude_md" label={<>CLAUDE.md {opt(`· optional, ${textSize(d.claude_md, 8192)}`)}</>} hint="The rules that the agent follows in every session of the team.">
+            <textarea id="tf-claude_md" className="input mono" rows={8} value={d.claude_md} onChange={set('claude_md')} />
+          </Field>
+          <Field k="guide_md" label={<>Guide {opt(`· optional, ${textSize(d.guide_md, 16384)}`)}</>} hint="How to work in the team's repos: the build, the tests, the layout.">
+            <textarea id="tf-guide_md" className="input mono" rows={8} value={d.guide_md} onChange={set('guide_md')} />
+          </Field>
         </>
+      );
+      break;
+    case 'release':
+      body = (
+        <div className="fields2">
+          <Field k="workflow" label={<>Release workflow {opt('· empty for none')}</>} hint="A workflow file of the work repo, such as release-stage.yml. A team admin's tap on a release card starts it.">
+            <input id="tf-workflow" className="input mono" value={d.workflow} placeholder="release-stage.yml" onChange={set('workflow')} />
+          </Field>
+          <Field k="smoke_workflow" label={<>Smoke test workflow {opt('· optional, needs a release workflow')}</>}>
+            <input id="tf-smoke_workflow" className="input mono" value={d.smoke_workflow} placeholder="smoke-stage.yml" onChange={set('smoke_workflow')} />
+          </Field>
+        </div>
       );
       break;
     case 'runner': {
@@ -369,6 +380,10 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
             <input id="tf-labels" className="input mono" value={d.labels} placeholder="coderabbit" onChange={set('labels')} />
           </Field>
           <p className="hint">Who can open a PR from Slack: tick Can open PRs in the People section. Nobody ticked: anyone who can steer the session. Team admins always can.</p>
+          <span className="tlab">
+            <label><input type="checkbox" checked={d.title_key} onChange={check('title_key')} /> Put the ticket's key first in the PR title</label>
+            <Info>The title reads "[KEY-1] fix(x): ...". Use it for a repo whose PR template asks for the key.</Info>
+          </span>
           <span className="tlab">
             <label><input type="checkbox" checked={d.squash} onChange={check('squash')} /> Keep the PR as one commit after a rebase on main</label>
             <Info>When a PR conflicts with main, the agent fixes the conflict. On: the PR becomes one commit on the new main. Off: the PR gets a "Merge main into" commit. A PR with a person's commits always gets the merge commit.</Info>

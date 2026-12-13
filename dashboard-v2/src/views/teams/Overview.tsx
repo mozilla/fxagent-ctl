@@ -4,7 +4,7 @@ import { usd } from '../../format';
 import { ERRS, type J, LIVE_SESSION, SS, STATS, TEAM_ADMIN } from '../../model/base';
 import { teamRepo } from '../../model/pipeline';
 import { convTitle, isFix, ownerName, sessHeads, sessHref, sessRoutine, sessTabOf } from '../../model/sessions';
-import { rtSum, teamErrs, teamUse } from '../../model/teams';
+import { rtSum, teamAdmin, teamErrs, teamUse } from '../../model/teams';
 import { format, HOME } from '../../router';
 import { setPref, store, useApp } from '../../store';
 import type { Store } from '../../store/types';
@@ -18,13 +18,13 @@ const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 
 const rowT = (r: J) => r.t0 ?? (r.ms ?? Date.parse(r.at)) / 1000;
 
 function Banner({ t }: { t: J }) {
-  const admin = useApp((s) => s.viewer.admin), b = teamBanner(t, admin, useApp((s) => rtSum(s, t.profile)));
+  const admin = useApp((s) => teamAdmin(s, t.profile)), b = teamBanner(t, admin, useApp((s) => rtSum(s, t.profile)));
   if (!b) return null;
   return (
     <div className="tbanner" role="alert">
       <div>
         <b>{b.head}</b>{b.more > 0 && <span className="na"> and {b.more} more</span>}
-        <div>{b.why}{!admin && b.act ? ' A team admin can fix this. Ask the operator.' : ''}</div>
+        <div>{b.why}{!admin && b.act ? ' A team admin can fix this.' : ''}</div>
       </div>
       {admin && b.act && <a className="btn" href={b.act[0]} onClick={b.act[2] ? () => useTs.setState({ tact: t.profile }) : undefined}>{b.act[1]}</a>}
     </div>

@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarList } from '../../../charts';
 import { postJson } from '../../../live/api';
 import type { J } from '../../../model/base';
-import { teamName } from '../../../model/teams';
+import { teamAdmin, teamName } from '../../../model/teams';
 import { readMemory, store, useApp } from '../../../store';
 import { Card, EmptyBox, Tag } from '../../../ui';
 import { Field, INPUT, Opt, bad, focusLater } from '../routines/parts';
@@ -31,9 +31,8 @@ export const memMatch = (e: J, q: string) => !q || [e.text, e.why, e.kind, e.sco
 const memWhere = (sc: string) => (sc === 'team' ? 'Team' : sc);
 
 export function MemoryTab({ team }: { team: J }) {
-  const admin = useApp((s) => !!s.viewer.admin);
-  // The server lets only a TEAM_ADMINS admin read team memory, so a team record admin sees this text.
-  if (!admin) return <Card><p className="m-0 text-sub">Only a dashboard admin (TEAM_ADMINS) can see and change team memory. A team record admin cannot.</p></Card>;
+  const admin = useApp((s) => teamAdmin(s, team.profile));
+  if (!admin) return <Card><p className="m-0 text-sub">Only a team admin can see and change team memory.</p></Card>;
   return <Memory key={team.profile} team={team} />;
 }
 export default MemoryTab;

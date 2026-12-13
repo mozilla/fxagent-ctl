@@ -11,7 +11,13 @@ export const GOAL_MAX = 2560;
 // The keys a runner reads, a copy of the server's list: on an active team a change to one needs a new test.
 export const RUNNER_KEYS = ['repos', 'stack', 'runner', 'egress', 'mcp', 'skills', 'boot', 'secrets'];
 // FxA stays active, so the operator changes the keys a runner reads with the CLI.
-export const FXA_RO = ['repos', 'goal', 'tools', 'skills', 'runner', 'egress', 'boot', 'secrets'];
+export const FXA_RO = ['repos', 'goal', 'prompts', 'tools', 'skills', 'runner', 'egress', 'boot', 'secrets'];
+// The platform keys, a copy of the server's list: a team admin's change to one waits for a platform admin.
+export const PLATFORM = ['repos', 'stack', 'runner', 'egress', 'mcp', 'boot', 'secrets', 'setup'];
+const JIRA_PLATFORM = ['project', 'queue', 'secret'];
+// The platform keys that each item form changes.
+export const ITEM_KEYS: Record<string, string[]> = { repos: ['repos'], runner: ['stack', 'runner'], egress: ['egress'], tools: ['mcp'], boot: ['boot'], secrets: ['secrets'], jira: ['jira'] };
+const PEND_LABEL: Record<string, string> = { repos: 'Repos', stack: 'Stack', runner: 'Runner', egress: 'Network', mcp: 'Tools', boot: 'Boot script', secrets: 'Secret names', setup: 'Setup commands', jira: 'Jira queue' };
 
 const now = () => Date.now() / 1000;
 // "5 min ago" for an epoch in seconds, and whole minutes since one.
@@ -179,7 +185,8 @@ export function teamItemDraft(item: string, rec: J): J {
     goal: () => ({ goal: rec.prompts?.goal_md ?? '' }),
     access: () => ({ open: !!a.open, chans: [...(a.channels ?? [])], other: '', prefixes: (a.jira_prefixes ?? []).join(', ') }),
     name: () => ({ label: rec.label ?? '' }),
-    admins: () => ({ admins: (rec.admins ?? []).map((x: J) => ({ slack: x.slack ?? '', email: x.email ?? '' })) }),
+    prompts: () => ({ claude_md: rec.prompts?.claude_md ?? '', guide_md: rec.prompts?.guide_md ?? '' }),
+    release: () => ({ workflow: rec.release?.workflow ?? '', smoke_workflow: rec.release?.smoke_workflow ?? '' }),
     runner: () => ({ kind: rec.stack?.kind ?? 'none', srepo: rec.stack?.repo ?? (rec.repos ?? []).find((r: J) => r.slug.toLowerCase() === 'mozilla/fxa')?.slug ?? (rec.repos ?? [])[0]?.slug ?? '',
       backend: rec.runner?.backend ?? 'gce', android: !!rec.runner?.android, desktop_url: rec.runner?.desktop_url ?? '' }),
     egress: () => ({ approved: (rec.egress?.approved ?? []).join('\n'), requested: [...(rec.egress?.requested ?? [])] }),
@@ -193,7 +200,7 @@ export function teamItemDraft(item: string, rec: J): J {
     caps: () => ({ usd_per_day: c.usd_per_day ?? '', usd_per_month: c.usd_per_month ?? '', runners: c.runners ?? '' }),
     pr: () => ({ open: p.open !== false, reviewers: (p.reviewers ?? []).join(', '), labels: (p.labels ?? []).join(', '),
       infra: (p.infra_checks ?? []).join(', '), review_rounds: p.review_rounds ?? '', admin_review_rounds: p.admin_review_rounds ?? '', review_quiet_minutes: p.review_quiet_minutes ?? '',
-      squash: p.squash_rebase === true, rerun: p.rerun_infra !== false }),
+      squash: p.squash_rebase === true, rerun: p.rerun_infra !== false, title_key: p.title_key === true }),
   };
   return d[item]?.() ?? {};
 }
@@ -207,6 +214,30 @@ export function teamApply(rec: J, patch: J): J {
   }
   return out;
 }
+const pick = (o: J | undefined, keys: string[], keep: boolean) => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => keys.includes(k) === keep));
+// A copy of the server's proposed(): the record with each pending value in place, and no pending key.
+export function teamProposed(rec: J): J {
+  const { pending, ...out } = rec;
+  for (const [k, v] of Object.entries((pending ?? {}) as J)) {
+    if (k === 'jira') out.jira = { ...pick(out.jira, JIRA_PLATFORM, false), ...(v as J) };
+    else if (v == null) delete out[k];
+    else out[k] = v;
+  }
+  if (out.jira && !Object.keys(out.jira).length) delete out.jira;
+  return out;
+}
+// A value of a platform key in a few words.
+const pendText = (v: unknown): string => v == null || v === '' ? 'not set'
+  : Array.isArray(v) ? v.map((x) => (x?.slug ? `${x.slug} (${x.role})` : x?.secret ? `${x.secret} at ${x.path}` : pendText(x))).join(', ') || 'none'
+  : typeof v === 'object' ? Object.entries(v as J).map(([a, b]) => `${a}: ${pendText(b)}`).join('; ') || 'not set' : String(v);
+// The platform changes that wait for a platform admin: the live value and the value the team asked for.
+export function teamPending(rec: J): { k: string; label: string; live: string; asked: string }[] {
+  return Object.entries((rec.pending ?? {}) as J).map(([k, v]) => ({ k, label: PEND_LABEL[k] ?? k,
+    live: pendText(k === 'jira' ? pick(rec.jira, JIRA_PLATFORM, true) : rec[k]), asked: pendText(v) }));
+}
+// The record that is live after a save: a team admin's platform keys stay as stored until an approval.
+export const teamLiveAfter = (stored: J, sent: J, platformAdmin: boolean): J =>
+  platformAdmin ? sent : { ...sent, ...Object.fromEntries(PLATFORM.map((k) => [k, stored[k]])) };
 // A repo's commits mode is read on the host only, so it needs no new test.
 const runnerView = (r: J, k: string) => (k === 'repos' && Array.isArray(r[k]) ? r[k].map((x: J) => ({ ...x, commits: undefined })) : r[k]);
 export const teamRetest = (a: J, b: J) => RUNNER_KEYS.some((k) => JSON.stringify(runnerView(a, k)) !== JSON.stringify(runnerView(b, k)));
@@ -238,7 +269,12 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
     case 'tools': return { mcp: d.dflt ? undefined : list(d.mcp) };
     case 'caps': return { caps: caps({ usd_per_day: num(d.usd_per_day), usd_per_month: num(d.usd_per_month), runners: num(d.runners) }) };
     case 'name': return { label: d.label.trim() || undefined };
-    case 'admins': return { admins: many(d.admins.map((x: J) => ({ slack: x.slack.trim(), email: x.email.trim() })).filter((x: J) => x.slack || x.email)) };
+    case 'prompts': {
+      // An empty text removes its key; the goal has its own form and stays as it is.
+      const { goal_md, ...rest } = rec.prompts ?? {};
+      return { prompts: some({ ...drop({ ...rest, claude_md: d.claude_md, guide_md: d.guide_md }), ...(goal_md === undefined ? {} : { goal_md }) }) };
+    }
+    case 'release': return { release: d.workflow.trim() ? drop({ workflow: d.workflow.trim(), smoke_workflow: d.smoke_workflow.trim() }) : undefined };
     case 'runner': {
       const st = d.kind === 'fxa' ? { kind: 'fxa', ...(d.srepo && (d.srepo.toLowerCase() !== 'mozilla/fxa' || rec.stack?.repo) ? { repo: d.srepo } : {}) } : rec.stack ? { kind: 'none' } : undefined;
       return { stack: st, runner: some(drop({ backend: d.backend !== 'gce' || rec.runner?.backend ? d.backend : undefined, android: d.android || undefined, desktop_url: d.desktop_url.trim() || undefined })) };
@@ -254,7 +290,7 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
       // A label can hold a space and a rule has no comma, so both split on commas only.
       labels: many(commas(d.labels)), infra_checks: many(commas(d.infra)), review_rounds: num(d.review_rounds),
       admin_review_rounds: num(d.admin_review_rounds), review_quiet_minutes: num(d.review_quiet_minutes),
-      squash_rebase: d.squash || undefined, rerun_infra: d.rerun ? undefined : false }) };
+      squash_rebase: d.squash || undefined, rerun_infra: d.rerun ? undefined : false, title_key: d.title_key || undefined }) };
   }
   return {};
 }
@@ -278,11 +314,12 @@ export function newTeamCheck(d: NewTeam): Record<string, string> {
 export function newTeamErrs(text: unknown): { errs: Record<string, string>; summary: string } {
   const errs: Record<string, string> = {}, other: string[] = [];
   for (const l of String(text || '').split('\n').map((x) => x.replace(/^ERROR: /, '').replace(/^\S+\.json: /, '').trim()).filter(Boolean)) {
-    const k = /^name\b|team name|reserved|already exists/.test(l) ? 'name' : /^repos/.test(l) ? 'repo' : /^stack/.test(l) ? 'stack' : /goal_md|^prompts/.test(l) ? 'goal' : '';
+    const k = /^name\b|team name|reserved|already exists|is taken/.test(l) ? 'name' : /^repos/.test(l) ? 'repo' : /^stack/.test(l) ? 'stack' : /goal_md|^prompts/.test(l) ? 'goal' : '';
     if (k) errs[k] ??= l;
     else other.push(l);
   }
   return { errs, summary: other.join(' ') || (Object.keys(errs).length ? 'Check the marked fields.' : '') };
 }
-export const newTeamReadback = (d: NewTeam) =>
-  `Creates ${d.name ? teamCap(d.name) : 'a team'} as a draft, on ${d.repo || 'its work repo'}, with ${d.stack === 'fxa' ? 'the FxA stack' : d.stack === 'none' ? 'no FxA stack' : 'a stack you pick'}. Next, you test it, and it turns on when the test passes.`;
+// approve: the creator is not a platform admin, so the draft waits for one.
+export const newTeamReadback = (d: NewTeam, approve = false) =>
+  `Creates ${d.name ? teamCap(d.name) : 'a team'} as a draft, on ${d.repo || 'its work repo'}, with ${d.stack === 'fxa' ? 'the FxA stack' : d.stack === 'none' ? 'no FxA stack' : 'a stack you pick'}. ${approve ? 'You become its first team admin. Next, a platform admin approves it. Then you test it' : 'Next, you test it'}, and it turns on when the test passes.`;

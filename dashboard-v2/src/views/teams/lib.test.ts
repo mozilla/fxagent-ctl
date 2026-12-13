@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { budgetOf, newTeamCheck, runPr, newTeamErrs, newTeamRecord, teamApply, teamBanner, teamDays, teamDaysBy, teamItemDraft, teamPatch, teamRetest, teamTestState, textSize } from './lib';
+import { teamAdmin } from '../../model/teams';
+import type { Store } from '../../store/types';
+import { budgetOf, newTeamCheck, newTeamReadback, runPr, newTeamErrs, newTeamRecord, teamApply, teamBanner, teamDays, teamDaysBy, teamItemDraft, teamLiveAfter, teamPatch, teamPending, teamProposed, teamRetest, teamTestState, textSize } from './lib';
 
 const rec = { name: 'example', status: 'active', repos: [{ slug: 'example/app', role: 'work' }], caps: { launches_per_day: 40, usd_per_day: 5 },
   access: { open: false, users: ['UEXAMPLE1'], channels: [], jira_prefixes: [] }, jira: { project: 'EX', queue: true, board: '7' }, prompts: { goal_md: 'Example work.' } };
@@ -53,6 +55,58 @@ test('a change to a key that a runner reads needs a new test; the goal does not'
   expect(teamRetest(rec, save('goal', (d) => { d.goal = 'New.'; }))).toBe(false);
 });
 
+test('who may change a team: a platform admin, or an admin that the team record names', () => {
+  const as = (admin: boolean, teams: string[]) => ({ viewer: { user: 'user@example.com', admin, teams } }) as unknown as Store;
+  expect(teamAdmin(as(true, []), 'example')).toBe(true);
+  expect(teamAdmin(as(false, ['example']), 'example')).toBe(true);
+  expect(teamAdmin(as(false, ['other']), 'example')).toBe(false);
+});
+
+test('the proposed view puts each pending value in place: null removes a key, and jira keeps the keys of the team', () => {
+  const held = { ...rec, mcp: ['jira'], pending: { repos: [{ slug: 'example/new', role: 'work' }], mcp: null, jira: { project: 'NEW' } } };
+  const p = teamProposed(held);
+  expect(p).not.toHaveProperty('pending');
+  expect(p).not.toHaveProperty('mcp');
+  expect(p.repos).toEqual([{ slug: 'example/new', role: 'work' }]);
+  expect(p.jira).toEqual({ board: '7', project: 'NEW' });
+  expect(held.jira).toEqual(rec.jira);
+  // A team with no approval yet has its repos only in pending.
+  expect(teamProposed({ name: 'new-one', status: 'draft', pending: { repos: [{ slug: 'example/new', role: 'work' }] } }).repos).toHaveLength(1);
+  expect(teamProposed(rec)).toEqual(rec);
+  expect(teamProposed({ ...rec, jira: { project: 'EX' }, pending: { jira: {} } })).not.toHaveProperty('jira');
+});
+
+test('the pending rows name the live value and the asked value in plain words', () => {
+  const rows = teamPending({ ...rec, pending: { repos: [{ slug: 'example/new', role: 'work' }], mcp: null, jira: { project: 'NEW', queue: true }, stack: { kind: 'fxa' } } });
+  expect(rows).toEqual([
+    { k: 'repos', label: 'Repos', live: 'example/app (work)', asked: 'example/new (work)' },
+    { k: 'mcp', label: 'Tools', live: 'not set', asked: 'not set' },
+    { k: 'jira', label: 'Jira queue', live: 'project: EX; queue: true', asked: 'project: NEW; queue: true' },
+    { k: 'stack', label: 'Stack', live: 'not set', asked: 'kind: fxa' },
+  ]);
+  expect(teamPending(rec)).toEqual([]);
+});
+
+test("a team admin's platform change needs no new test, since it waits; a change to the skills does", () => {
+  const repos = save('repos', (d) => { d.repos = [{ slug: 'example/other', role: 'work' }]; });
+  expect(teamRetest(rec, teamLiveAfter(rec, repos, true))).toBe(true);
+  expect(teamRetest(rec, teamLiveAfter(rec, repos, false))).toBe(false);
+  expect(teamRetest(rec, teamLiveAfter(rec, save('skills', (d) => { d.skills = ['fxa-verify']; }), false))).toBe(true);
+});
+
+test('the instructions, the release and the PR title key: each form saves its keys, and an empty input removes its key', () => {
+  expect(save('prompts', (d) => { d.claude_md = 'Rules.'; }).prompts).toEqual({ goal_md: 'Example work.', claude_md: 'Rules.' });
+  const r = { ...rec, prompts: { goal_md: '', claude_md: 'Old.', guide_md: 'Guide.' }, release: { workflow: 'release-stage.yml', smoke_workflow: 'smoke.yml' }, pr: { title_key: true } };
+  const on = (item: string, edit: (d: Record<string, unknown>) => void) => { const d = teamItemDraft(item, r); edit(d); return teamApply(r, teamPatch({ item, d }, r, 'example')); };
+  expect(on('prompts', (d) => { d.claude_md = ''; }).prompts).toEqual({ goal_md: '', guide_md: 'Guide.' });
+  expect(on('release', (d) => { d.smoke_workflow = ''; }).release).toEqual({ workflow: 'release-stage.yml' });
+  expect(on('release', (d) => { d.workflow = ' '; })).not.toHaveProperty('release');
+  expect(save('release', (d) => { d.workflow = 'release-stage.yml'; }).release).toEqual({ workflow: 'release-stage.yml' });
+  expect(teamItemDraft('pr', r).title_key).toBe(true);
+  expect(on('pr', (d) => { d.title_key = false; }).pr).not.toHaveProperty('title_key');
+  expect(save('pr', (d) => { d.title_key = true; }).pr).toMatchObject({ title_key: true });
+});
+
 test('the test state: running and failed win, a pass needs the tested generation or an active team', () => {
   expect(teamTestState({ test: null })).toBe('none');
   expect(teamTestState({ test: { result: 'running' } })).toBe('running');
@@ -66,6 +120,10 @@ test('New team: the client rules, the record, and the server lines mapped to the
   expect(newTeamRecord({ name: 'new-one', repo: 'example/new', stack: 'fxa', goal: 'x' }).repos).toEqual([{ slug: 'example/new', role: 'work', default: true }, { slug: 'mozilla/fxa', role: 'dep' }]);
   expect(newTeamErrs('ERROR: new-one.json: repos[0]: no such repo\nERROR: something else')).toEqual({ errs: { repo: 'repos[0]: no such repo' }, summary: 'something else' });
   expect(newTeamErrs('ERROR: name is reserved').errs).toEqual({ name: 'name is reserved' });
+  expect(newTeamErrs('ERROR: the name relay is taken: choose another name').errs).toEqual({ name: 'the name relay is taken: choose another name' });
+  const d = { name: 'new-one', repo: 'example/new', stack: 'none', goal: 'x' };
+  expect(newTeamReadback(d)).toContain('Next, you test it, and it turns on');
+  expect(newTeamReadback(d, true)).toContain('a platform admin approves it');
 });
 
 test('the budget tones, the banner order with "and N more", the 30 days, and the byte count', () => {

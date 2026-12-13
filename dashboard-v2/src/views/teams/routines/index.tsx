@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJson, postJson } from '../../../live/api';
 import type { J } from '../../../model/base';
-import { rtAdmin } from '../../../model/teams';
+import { teamAdmin } from '../../../model/teams';
 import { readRoutineHist, readRoutines, store, useApp } from '../../../store';
 import { Card } from '../../../ui';
 import { Detail } from './Detail';
@@ -54,7 +54,7 @@ export function useNow(ms: number) {
 }
 
 export function RoutinesTab({ team }: { team: J }) {
-  const admin = useApp((s) => rtAdmin(s, team.profile));
+  const admin = useApp((s) => teamAdmin(s, team.profile));
   if (!admin) return <Card><p className="m-0">Only a team admin can see and change routines.</p></Card>;
   // A team change starts with no open form, message or selection.
   return <Routines key={team.profile} team={team} />;

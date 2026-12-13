@@ -8,8 +8,8 @@ export const teamLevel = (t: J): 'bad' | 'warn' | undefined => (['bad', 'warn'] 
 
 // Routine facts come only from the admin routes; a non-admin sees none.
 export const rtSum = (s: Store, p: string): J => (TEAM_ADMIN(s).admin ? RTSUM(s)?.teams?.[p] ?? null : null);
-// Who manages a team's routines: TEAM_ADMINS, and the admins the team's record names.
-export const rtAdmin = (s: Store, p: string) => !!TEAM_ADMIN(s).admin || (TEAM_ADMIN(s).teams ?? []).includes(p);
+// Who may change a team: a platform admin (TEAM_ADMINS), and the admins the team's record names.
+export const teamAdmin = (s: Store, p: string) => !!TEAM_ADMIN(s).admin || (TEAM_ADMIN(s).teams ?? []).includes(p);
 // Routines are skipped when the team's spend cannot be read (fail closed): for an admin that needs attention.
 export const spendSkip = (s: Store, t: J) => !!(rtSum(s, t.profile)?.routines && (t.issues ?? []).some((i: J) => i.text === 'spend cannot be read'));
 // A team needs attention for a bad or warn issue, or (admins) a failed routine.

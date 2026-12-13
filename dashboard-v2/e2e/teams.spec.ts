@@ -26,7 +26,7 @@ const record = (name: string, status = 'active'): J => ({
   generation: GEN, tested: status === 'active' ? GEN : null,
 });
 
-type Mock = { teams?: J[]; admin?: boolean; issues?: J[]; rec?: Record<string, J>; test?: Record<string, J>; audit?: J[]; summary?: J };
+type Mock = { teams?: J[]; admin?: boolean; mine?: string[]; issues?: J[]; rec?: Record<string, J>; test?: Record<string, J>; audit?: J[]; summary?: J };
 type Call = { url: string; body: J };
 
 // The stream says bye off, so the page polls; the team reads answer from the mock, and every write is recorded.
@@ -35,7 +35,7 @@ async function mock(page: Page, m: Mock = {}) {
   const state = { teams: m.teams ?? teams(), rec: m.rec ?? { example: record('example'), relay: record('relay', 'draft') }, test: m.test ?? {} };
   const json = (r: Route, j: unknown, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(j) });
   await page.route('**/api/live*', (r) => r.fulfill({ contentType: 'text/event-stream', body: 'event: bye\ndata: {"reason":"off"}\n\n' }));
-  await page.route('**/api/team-admin*', (r) => json(r, { admin: m.admin ?? true, user: 'user@example.com', teams: [] }));
+  await page.route('**/api/team-admin*', (r) => json(r, { admin: m.admin ?? true, user: 'user@example.com', teams: m.mine ?? [] }));
   await page.route('**/api/routines/summary*', (r) => json(r, m.summary ?? { teams: { example: { routines: 2, failed: 0 } }, routines: {} }));
   await page.route(/\/api\/teams(\/.*)?(\?.*)?$/, (r) => {
     const u = new URL(r.request().url()), p = u.pathname.replace(/^\/api\/teams\/?/, '');
@@ -149,3 +149,66 @@ test('Settings, record: an item form saves the whole record with the generation,
 
 
 
+
+const PENDING = { repos: [{ slug: 'example/next', role: 'work', default: true }] };
+
+test('Settings, a team admin: the forms edit the asked values, a save sends no pending key, and the request goes back', async ({ page }) => {
+  const m = await mock(page, { admin: false, mine: ['example'] });
+  m.state.rec.example = { ...m.state.rec.example, pending: PENDING };
+  await go(page, '#teams/example/settings');
+  const card = main(page).locator('[data-tpending]');
+  await expect(card).toContainText('Live: example/app (work)');
+  await expect(card).toContainText('Asked: example/next (work)');
+  await expect(card.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await expect(main(page).locator('[data-twait="repos"]')).toContainText('waits for a platform admin');
+  await main(page).locator('[data-tf="repos"]').click();
+  const form = main(page).locator('[data-tform]');
+  await expect(form.getByLabel('Repo 1', { exact: true })).toHaveValue('example/next');
+  await expect(form).toContainText("waits for a platform admin's approval");
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => m.calls[0]?.body.record.repos).toEqual(PENDING.repos);
+  expect(m.calls[0]!.body.record.pending).toBeUndefined();
+  await card.getByRole('button', { name: 'Take the request back' }).click();
+  await expect.poll(() => m.calls[1]?.body.record.repos).toEqual([{ slug: 'example/app', role: 'work', default: true }]);
+  expect(m.calls[1]!.body).toMatchObject({ generation: GEN });
+  expect(m.calls[1]!.body.record.pending).toBeUndefined();
+});
+
+test('Settings, a platform admin: the forms keep the pending key, Approve posts, and a version is restored after a second click', async ({ page }) => {
+  const m = await mock(page, { audit: [{ at: now() - 60, actor: 'user@example.com', action: 'approve', new_gen: GEN, changed: 'repos' }, { at: now() - 600, actor: 'user@example.com', action: 'set', new_gen: '17', changed: 'caps' }] });
+  m.state.rec.example = { ...m.state.rec.example, pending: PENDING };
+  await go(page, '#teams/example/settings');
+  await main(page).locator('[data-tf="caps"]').click();
+  await main(page).locator('[data-tform]').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => m.calls[0]?.body.record.pending).toEqual(PENDING);
+  expect(m.calls[0]!.body.record.repos).toEqual([{ slug: 'example/app', role: 'work', default: true }]);
+  await main(page).locator('[data-tpending]').getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => m.calls[1]).toEqual({ url: '/api/teams/example/approve', body: {} });
+  await main(page).getByText('History').click();
+  await expect(main(page).locator('.ttimeline')).toContainText('approved the changes that waited');
+  const again = main(page).locator('.ttimeline button');
+  await expect(again).toHaveCount(1);
+  await again.click();
+  await expect(again).toHaveText('Restore generation 17: click again');
+  await again.click();
+  await expect.poll(() => m.calls[2]).toEqual({ url: '/api/teams/example/restore', body: { to: '17', generation: GEN } });
+});
+
+test('a team that waits for its first approval: first in All teams for a platform admin, and its Settings shows the steps and no test', async ({ page }) => {
+  const wait = { profile: 'wait', label: 'Wait', waits: true, pending: ['repos'], repos: [{ slug: 'example/wait', role: 'work', write: false, why: 'waits for a platform admin' }], issues: [],
+    access: { open: true, record: true, status: 'draft', users: 0, listed: 0, channels: 0, jira: [] }, test: null, budget: null };
+  const m = await mock(page, { teams: [...teams(), wait] });
+  const { repos, ...rec } = record('wait', 'draft');
+  m.state.rec.wait = { ...rec, name: 'wait', label: 'Wait', pending: { repos }, people: [{ email: 'user@example.com', slack: 'UEXAMPLE1', admin: true }] };
+  await go(page, '#teams');
+  await expect(main(page).locator('[data-teams] tbody tr').first()).toContainText('Wait');
+  await expect(main(page).locator('[data-teams] tbody tr').first()).toContainText('waits for approval');
+  await go(page, '#teams/wait/settings');
+  const steps = main(page).locator('[data-tsteps] li');
+  await expect(steps).toHaveCount(7);
+  await expect(steps.nth(0)).toContainText('waits');
+  await expect(steps.nth(1)).toContainText('after the approval');
+  await expect(steps.nth(2)).toContainText('1 person, 1 team admin');
+  await expect(main(page)).toContainText('The test comes after the approval.');
+  await expect(main(page).locator('[data-ttest]')).toHaveCount(0);
+});

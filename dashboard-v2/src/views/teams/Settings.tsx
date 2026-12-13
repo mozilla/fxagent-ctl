@@ -1,17 +1,17 @@
-// A team's Settings: read-only for a folder team or a viewer who is not an admin; the record editor for an admin.
+// A team's Settings: read-only for a folder team or a viewer who is not its admin; the record editor for its admins.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Terminal } from '../../charts';
 import { stamp, usd } from '../../format';
 import type { J } from '../../model/base';
-import { APP_FAIL, rtSum, teamName } from '../../model/teams';
+import { APP_FAIL, rtSum, teamAdmin, teamName } from '../../model/teams';
 import { useApp } from '../../store';
 import { Card, Kv, Tag } from '../../ui';
 import { ItemForm, SlackSearch } from './ItemForm';
-import { FXA_RO, minsSince, plural, repoShip, teamCap, teamTestState, teamTools, teamWho } from './lib';
+import { FXA_RO, ITEM_KEYS, minsSince, plural, repoShip, teamCap, teamPending, teamProposed, teamTestState, teamTools, teamWho, textSize } from './lib';
 import { Said } from './parts';
 import {
-  activateOnPass, arm, deleteTeam, editPpl, jsonAct, loadAudit, loadChans, loadNames, loadPpl, loadRecord, openForm, openJson, readTest, savePpl, setSecret, setStatus, startTest,
-  personLabel, stopTest, toggleMore, useTs,
+  activateOnPass, approve, arm, deleteTeam, editPpl, jsonAct, loadAudit, loadChans, loadNames, loadPpl, loadRecord, openForm, openJson, post, readTest, restore, savePpl, setSecret, setStatus, startTest,
+  personLabel, stopTest, takeBack, toggleMore, useTs,
 } from './state';
 
 const FIREFOX_READ = 'Firefox: read; a change comes back as a diff, never a push';
@@ -26,10 +26,10 @@ function RunsOn({ t }: { t: J }) {
   );
 }
 
-// What a folder or env team gets, or a record team for a viewer who is not an admin.
-function Info({ t, people }: { t: J; people?: boolean }) {
+// What a folder or env team gets, or a record team for a viewer who is not its admin.
+function Info({ t }: { t: J }) {
   const rec = !!t.access?.record, repos: J[] = t.repos ?? [];
-  const where = t.access?.open === 'built-in' ? 'The operator changes the FxA team in profiles/fxa/ in the repo.' : rec ? 'A team admin changes this team. Ask the operator.'
+  const where = t.access?.open === 'built-in' ? 'The operator changes the FxA team in profiles/fxa/ in the repo.' : rec ? 'The admins of this team and the platform admins change it.'
     : `The operator changes this team in profiles/${t.profile}/ in the repo, and its access in the bot .env.`;
   return (
     <>
@@ -41,7 +41,6 @@ function Info({ t, people }: { t: J; people?: boolean }) {
         <Kv label="Mode" value={t.read_only ? 'diffs only' : 'draft PRs'} />
         <p className="hint">{where}</p>
       </Card>
-      {people && <People p={t.profile} open={t.access?.open === true} active={t.access?.status === 'active'} />}
       <Card><h2>Runs on</h2><RunsOn t={t} /></Card>
     </>
   );
@@ -172,9 +171,10 @@ function More({ k, title, sub, children }: { k: string; title: string; sub: stri
   );
 }
 
-// History: the audit as a timeline, newest first, with the generation and the test pass.
-function History({ p, tested }: { p: string; tested: unknown }) {
-  const open = useTs((s) => s.more.includes('history')), audit = useTs((s) => (s.audit?.team === p ? s.audit : null));
+const ACTS: Record<string, string> = { approve: 'approved the changes that waited', reject: 'rejected the changes that waited', restore: 'restored an old version' };
+// History: the audit as a timeline, newest first, with the generation and the test pass. gen is the live generation.
+function History({ p, tested, gen, ro }: { p: string; tested: unknown; gen: string; ro: boolean }) {
+  const open = useTs((s) => s.more.includes('history')), audit = useTs((s) => (s.audit?.team === p ? s.audit : null)), armed = useTs((s) => s.arm);
   const changed = useApp((s) => (s as { live?: { changed: Record<string, number> } }).live?.changed[`team_audit:${p}`] ?? 0);
   useEffect(() => {
     if (open) void loadAudit(p);
@@ -183,16 +183,97 @@ function History({ p, tested }: { p: string; tested: unknown }) {
   if (audit.err) return <p className="unknown">{audit.err}</p>;
   if (!audit.rows.length) return <p className="na">No changes yet.</p>;
   return (
-    <ol className="ttimeline" aria-label="Changes, newest first">
-      {audit.rows.map((r, i) => (
-        <li key={i}>
-          <span className="when">{stamp(r.at)}</span>
-          <span><b>{r.action}</b> by {String(r.actor ?? '').split('@')[0]}{r.changed ? `: ${r.changed}` : ''}</span>
-          {r.new_gen != null && <span className="mono hint">generation {r.new_gen}</span>}
-          {tested != null && String(r.new_gen) === String(tested) && <Tag label="test passed here" tone="ok" />}
-        </li>
-      ))}
-    </ol>
+    <>
+      <Said ok={audit.ok} msg={audit.msg} />
+      <ol className="ttimeline" aria-label="Changes, newest first">
+        {audit.rows.map((r, i) => {
+          const g = String(r.new_gen ?? ''), k = `${p}:restore:${g}`;
+          return (
+            <li key={i}>
+              <span className="when">{stamp(r.at)}</span>
+              <span><b>{ACTS[r.action] ?? r.action}</b> by {String(r.actor ?? '').split('@')[0]}{r.changed ? `: ${r.changed}` : ''}</span>
+              {g && <span className="mono hint">generation {g}</span>}
+              {tested != null && g === String(tested) && <Tag label="test passed here" tone="ok" />}
+              {!ro && g && g !== gen && r.action !== 'delete' && (
+                <button type="button" className="linkbtn" aria-label={armed === k ? undefined : `Restore the version of ${stamp(r.at)}`} onClick={() => void restore(p, g)} onBlur={() => { if (useTs.getState().arm === k) arm(''); }}>
+                  {armed === k ? `Restore generation ${g}: click again` : 'Restore this version'}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+// The platform changes that wait: a platform admin approves or rejects them, and a team admin can take them back.
+function Waiting({ p, live, admin }: { p: string; live: J; admin: boolean }) {
+  const rows = teamPending(live), armed = useTs((s) => s.arm) === `${p}:reject`;
+  if (!rows.length) return null;
+  return (
+    <Card>
+      <div className="stack sm" data-tpending>
+        <h3>Waits for a platform admin <Tag label={plural(rows.length, 'change')} tone="warn" /></h3>
+        <p className="hint">These settings decide what code and data a runner reaches. {admin ? 'A team admin asked for the changes. The live values stay until you approve.' : 'A platform admin approves each change. The live values stay until then.'}</p>
+        {rows.map((x) => <div key={x.k} className="kv"><span>{x.label}</span><span>Live: {x.live}<span className="tdot" aria-hidden="true"> · </span>Asked: {x.asked}</span></div>)}
+        <div className="row">
+          {admin ? (
+            <>
+              <button type="button" onClick={() => void approve(p)}>Approve</button>
+              <button type="button" onClick={() => void approve(p, true)} onBlur={() => { if (useTs.getState().arm === `${p}:reject`) arm(''); }}>{armed ? 'Reject: click again' : 'Reject'}</button>
+            </>
+          ) : live.repos ? <button type="button" onClick={() => void takeBack(p)}>Take the request back</button> : null}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// The steps from a new draft to an active team, each with its state and who acts.
+function GoLive({ t, live, rec, secrets, admin }: { t: J; live: J; rec: J; secrets: Record<string, string>; admin: boolean }) {
+  const [said, setSaid] = useState<{ ok: boolean; lines: string[] } | null>(null);
+  const waits = teamPending(live).length > 0, held = !live.repos, fr = new Map<string, J>((t.repos ?? []).map((r: J) => [String(r.slug).toLowerCase(), r]));
+  const work: J[] = (teamProposed(live).repos ?? []).filter((r: J) => r.role === 'work'), app = work.map((r) => fr.get(String(r.slug).toLowerCase()));
+  const miss = work.filter((_, i) => app[i] && !app[i]!.write && app[i]!.why !== APP_FAIL), known = !held && app.length > 0 && app.every((x) => x && x.why !== APP_FAIL);
+  const ppl: J[] = rec.people ?? [], adm = ppl.filter((x) => x.admin).length, ch = (rec.access?.channels ?? []).length;
+  const sec = Object.values(secrets), gone = sec.filter((st) => st !== 'present').length, test = teamTestState(t);
+  const check = async () => {
+    const r = await post('/api/teams/validate', { record: teamProposed(live) });
+    const lines = [...(r.j.warn ?? []), ...String(r.j.out ?? '').split('\n').filter((l) => l.startsWith('WARN: '))].map((l: string) => l.replace(/^WARN: /, ''));
+    setSaid({ ok: r.ok, lines: r.ok ? (lines.length ? lines : ['The repos pass their checks.']) : [String(r.j.error || r.status)] });
+  };
+  // [done, the step, its state, the tone of the state, who acts, what to do]
+  const steps: [boolean, string, string, 'ok' | 'warn' | undefined, string, ReactNode][] = [
+    [!waits, "A platform admin's approval", waits ? 'waits' : 'approved', waits ? 'warn' : 'ok', 'A platform admin',
+      waits ? (admin ? 'Approve the changes in the card above.' : 'A platform admin opens this page and approves the setup. You can do the other steps now.') : 'The setup is approved.'],
+    [known && !miss.length, 'The GitHub App on each work repo', held ? 'after the approval' : miss.length ? 'missing' : known ? 'installed' : 'unknown', miss.length ? 'warn' : known ? 'ok' : undefined, 'A GitHub org owner',
+      <>Install the fxagent-app GitHub App on <span className="mono">{(miss.length ? miss : work).map((r) => r.slug).join(', ') || 'the work repo'}</span>. Without it, the work ships as a diff. <button type="button" className="linkbtn" onClick={() => void check()}>Check the repos</button></>],
+    [adm > 0, 'People and roles', `${plural(ppl.length, 'person', 'people')}, ${plural(adm, 'team admin')}`, adm ? 'ok' : 'warn', 'A team admin',
+      'Add the people in People, below. Tick who is a team admin, who can start the team and who can open PRs.'],
+    [!!rec.jira?.project || ch > 0, 'Jira and Slack channel', [rec.jira?.project ? `Jira ${rec.jira.project}` : '', ch ? plural(ch, 'channel') : ''].filter(Boolean).join(', ') || 'optional', undefined, 'A team admin and a Jira admin',
+      "Set the Jira project in Jira pipeline and the channels in Slack, below. A Jira admin gives the agent's Jira account access to the project."],
+    [!gone, 'Secrets', !sec.length ? 'none named' : gone ? `${gone} missing` : 'all set', gone ? 'warn' : sec.length ? 'ok' : undefined, 'A team admin',
+      'Name each secret in How it runs, below. Then set its value there.'],
+    [test === 'passed', 'The test', held ? 'after the approval' : test === 'none' ? 'not run' : test, test === 'passed' ? 'ok' : test === 'failed' ? 'warn' : undefined, 'A team admin',
+      'Run the test, below. It boots one runner with this setup.'],
+    [false, 'Activate', 'after the test', undefined, 'A team admin', 'Activate the team when the test passes. Then people can start it.'],
+  ];
+  return (
+    <Card>
+      <div className="stack sm">
+        <h3>Get this team live</h3>
+        <ol className="tsteps stack sm" data-tsteps>
+          {steps.map(([done, name, state, tone, who, what], i) => (
+            <li key={name} className="ck">
+              <span className={`num ${done ? 'ok' : tone === 'warn' ? 'warn' : ''}`} aria-hidden="true">{done ? '✓' : i + 1}</span>
+              <div className="who"><span className="nm">{name} <Tag label={state} tone={tone} /></span><span className="says">{who}: {what}</span></div>
+            </li>
+          ))}
+        </ol>
+        {said && said.lines.map((l, i) => <Said key={i} ok={said.ok} msg={l} />)}
+      </div>
+    </Card>
   );
 }
 
@@ -239,7 +320,7 @@ function SecretRow({ p, s, st }: { p: string; s: string; st: string }) {
 }
 
 // The record editor of a team admin: each item has its own form, and the server stays the judge.
-function Setup({ t }: { t: J }) {
+function Setup({ t, admin }: { t: J; admin: boolean }) {
   const p = t.profile, R = useTs((s) => (s.rec?.name === p ? s.rec : null)), loading = useTs((s) => s.loading === p);
   const f = useTs((s) => (s.form?.team === p ? s.form : null)), msg = useTs((s) => (s.msg?.team === p ? s.msg : null));
   useEffect(() => {
@@ -247,24 +328,33 @@ function Setup({ t }: { t: J }) {
   }, [R, loading, p]);
   if (!R) return <Card><p className="empty">loading the record…</p></Card>;
   if (!R.ok || !R.rec) return <Card><p className="unknown">The record did not load: {R.msg || 'no answer'}</p><div className="row"><button type="button" onClick={() => void loadRecord(p)}>Load the record</button></div></Card>;
-  const rec = R.rec, active = rec.status === 'active', fx = p === 'fxa', ro = (k: string) => fx && FXA_RO.includes(k);
+  // live is the record as stored. The forms of a team admin show the values that it asked for.
+  const live = R.rec, rec = admin ? live : teamProposed(live), active = rec.status === 'active', fx = p === 'fxa', ro = (k: string) => fx && FXA_RO.includes(k);
+  const pend = teamPending(live);
+  const wait = (item: string) => pend.filter((x) => ITEM_KEYS[item]?.includes(x.k)).map((x) => (
+    <p key={x.k} className="hint" data-twait={x.k}><Tag label="waits for a platform admin" tone="warn" /> {x.label}. Live: {x.live}. Asked: {x.asked}.</p>
+  ));
   const cli = <span className="hint">The operator changes this with the CLI</span>;
   const btn = (k: string, l: string, link = false, what = '') => (ro(k) ? cli : <button type="button" className={link ? 'linkbtn' : undefined} data-tf={k} aria-label={what ? `${l} ${what}` : undefined} disabled={!!f} title={f ? 'Close the open form first' : undefined} onClick={() => openForm(p, k)}>{l}</button>);
   const rowv = (k: string, l: string, v: ReactNode, b: string) => (
     <>
       <div className="kv"><span>{l}</span><span>{v}{ro(k) ? null : <><span className="tdot" aria-hidden="true"> · </span>{btn(k, b, true, l.toLowerCase())}</>}</span></div>
+      {wait(k)}
       {f?.item === k && <ItemForm t={t} rec={rec} f={f} />}
     </>
   );
   // The repos of the record, with the GitHub App state from the feed (a new draft has none yet).
   const fr = new Map<string, J>((t.repos ?? []).map((r: J) => [String(r.slug).toLowerCase(), r])), rs: J[] = rec.repos ?? [];
-  const miss = rs.filter((r) => { const x = fr.get(String(r.slug).toLowerCase()); return r.role === 'work' && x && !x.write && x.why !== APP_FAIL; });
-  const c = rec.caps ?? {}, sec = Object.entries(R.secrets ?? {}), goal = String(rec.prompts?.goal_md ?? '').trim();
+  // A team that waits for its first approval has no GitHub App state yet.
+  const miss = live.repos ? rs.filter((r) => { const x = fr.get(String(r.slug).toLowerCase()); return r.role === 'work' && x && !x.write && x.why !== APP_FAIL; }) : [];
+  const c = rec.caps ?? {}, sec = Object.entries(R.secrets ?? {}), goal = String(rec.prompts?.goal_md ?? '').trim(), pm = rec.prompts ?? {};
   const egA: string[] = rec.egress?.approved ?? [], egAsk = (rec.egress?.requested ?? []).filter((h: string) => !egA.includes(h)).length;
   const prs = rec.pr ?? {}, rounds = prs.review_rounds ?? 2, jr = rec.jira ?? {};
   return (
     <div className="stack lg">
       <Said ok={msg?.ok} msg={msg?.msg} />
+      <Waiting p={p} live={live} admin={admin} />
+      {live.status === 'draft' && <GoLive t={t} live={live} rec={rec} secrets={R.secrets ?? {}} admin={admin} />}
       <Card>
         <div className="stack">
           <div className="ck">
@@ -273,7 +363,7 @@ function Setup({ t }: { t: J }) {
               <h3 className="nm">Repo{rs.length === 1 ? '' : 's'}</h3>
               <span className="says">
                 {rs.length === 1 ? <span className="mono">{rs[0].slug}</span> : `${rs.length} repos`}
-                {miss.length ? <> · the GitHub App is missing on <span className="mono">{miss.map((r) => r.slug).join(', ')}</span></> : fr.size ? ' · the GitHub App is installed' : ''}
+                {miss.length ? <> · the GitHub App is missing on <span className="mono">{miss.map((r) => r.slug).join(', ')}</span></> : fr.size && live.repos ? ' · the GitHub App is installed' : ''}
                 {` · ${rec.stack?.kind === 'fxa' ? 'the FxA stack' : 'no FxA stack'}`}
               </span>
               {ro('repos') && <span className="hint">The operator changes the repos with the CLI.</span>}
@@ -287,10 +377,11 @@ function Setup({ t }: { t: J }) {
             </details>
           )}
           {miss.length > 0 && f?.item !== 'repos' && <div className="alert warn"><span className="what wrap">An org owner installs the fxagent-app GitHub App on {miss.map((r) => r.slug).join(', ')}. Until then, its work ships as a diff.</span></div>}
+          {wait('repos')}
           {f?.item === 'repos' && <ItemForm t={t} rec={rec} f={f} />}
         </div>
       </Card>
-      <TestCard t={t} rec={rec} />
+      {live.repos ? <TestCard t={t} rec={rec} /> : <Card><div className="stack sm"><h3>Test</h3><p className="hint">The test comes after the approval. A test boots a runner, and this team has no approved repo yet.</p></div></Card>}
       <Card>
         <div className="stack sm">
           <h3>How work reaches this team</h3>
@@ -322,12 +413,13 @@ function Setup({ t }: { t: J }) {
         </div>
       </Card>
       <People p={p} open={rec.access?.open === true} active={active} />
-      <More k="about" title="About the team" sub="the name shown and what it works on">
+      <More k="about" title="About the team" sub="the name, the goal, the instructions and the release">
         {rowv('name', 'Name shown', rec.label || teamCap(p), 'Change')}
         {rowv('goal', 'What it works on', fx ? "FxA's built-in goal" : goal ? `${goal.slice(0, 80)}${goal.length > 80 ? '…' : ''}` : 'not set', 'Change')}
-
+        {rowv('prompts', 'Instructions', fx ? "FxA's built-in instructions" : [pm.claude_md ? `CLAUDE.md (${textSize(pm.claude_md, 8192)})` : '', pm.guide_md ? `guide (${textSize(pm.guide_md, 16384)})` : ''].filter(Boolean).join(' · ') || 'not set', 'Change')}
+        {rowv('release', 'Release', rec.release?.workflow ? `${rec.release.workflow}${rec.release.smoke_workflow ? `, smoke test ${rec.release.smoke_workflow}` : ''}` : 'No release workflow', 'Change')}
       </More>
-      <More k="runs" title="How it runs" sub={fx ? 'the operator changes these with the CLI' : 'a change needs a new test'}>
+      <More k="runs" title="How it runs" sub={fx ? 'the operator changes these with the CLI' : admin ? 'a change needs a new test' : 'most changes wait for a platform admin'}>
         {rowv('tools', 'Tools', ((s) => s.charAt(0).toUpperCase() + s.slice(1))(teamTools(rec.mcp)), 'Change')}
         {rowv('skills', 'Skills', (rec.skills ?? []).length ? rec.skills.join(', ') : 'The base skills only', 'Change')}
         {rowv('runner', 'Runner', `${rec.stack?.kind === 'fxa' ? `FxA stack from ${rec.stack.repo ?? 'mozilla/fxa'}` : 'No stack'}, ${rec.runner?.backend === 'firecracker' ? 'Firecracker' : 'GCE VM'}${rec.runner?.android ? ', Android' : ''}`, 'Change')}
@@ -337,7 +429,7 @@ function Setup({ t }: { t: J }) {
         {sec.length > 0 && <>{sec.map(([s, st]) => <SecretRow key={s} p={p} s={s} st={st} />)}<p className="hint">A value is stored in Secret Manager and never shown again.</p></>}
       </More>
       <More k="json" title="Edit the record as JSON" sub="every field at once, for an expert"><Json p={p} /></More>
-      <More k="history" title="History" sub="every change, newest first"><History p={p} tested={R.tested} /></More>
+      <More k="history" title="History" sub="every change, newest first"><History p={p} tested={R.tested} gen={String(R.gen ?? '')} ro={fx} /></More>
       {!fx && <Danger t={t} active={active} />}
     </div>
   );
@@ -368,7 +460,7 @@ export function People({ p, open, active = true }: { p: string; open?: boolean; 
       <div className="stack sm" data-people>
         <p className="hint">
           A ticked box needs a Slack user. Save finds it from the email.
-          {open ? (active ? ' Anyone the bot allows can start this team, so there is no start list.' : ' Anyone the bot allows can start it after the test passes.') : ''}{P.canAdmin ? '' : ' Only a dashboard admin changes the ticks.'}
+          {open ? (active ? ' Anyone the bot allows can start this team, so there is no start list.' : ' Anyone the bot allows can start it after the test passes.') : ''}{P.canAdmin ? '' : ' Only a team admin changes the ticks.'}
         </p>
         {P.rows.length > 0 && (
           <div className="tppl-box"><table className="ttable tppl">
@@ -409,6 +501,6 @@ export function People({ p, open, active = true }: { p: string; open?: boolean; 
 }
 
 export function Settings({ t }: { t: J }) {
-  const admin = useApp((s) => s.viewer.admin), mine = useApp((s) => s.viewer.teams.includes(t.profile));
-  return t.access?.record && admin ? <Setup t={t} /> : <Info t={t} people={!!t.access?.record && mine} />;
+  const admin = useApp((s) => s.viewer.admin), can = useApp((s) => teamAdmin(s, t.profile));
+  return t.access?.record && can ? <Setup t={t} admin={admin} /> : <Info t={t} />;
 }

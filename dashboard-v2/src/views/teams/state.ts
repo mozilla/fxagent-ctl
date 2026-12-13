@@ -1,10 +1,10 @@
 // The state lives outside React, so a feed update or a tab change keeps the record and the form that is open.
 import { create } from 'zustand';
 import { getJson } from '../../live/api';
-import { loadSummary, teamsAction } from '../../live/poll';
+import { loadSummary, teamsAction, viewerAction } from '../../live/poll';
 import type { J } from '../../model/base';
 import { dispatch, store } from '../../store';
-import { newTeamCheck, newTeamErrs, newTeamRecord, type NewTeam, teamApply, teamItemDraft, teamPatch, teamRetest } from './lib';
+import { newTeamCheck, newTeamErrs, newTeamRecord, type NewTeam, teamApply, teamItemDraft, teamLiveAfter, teamPatch, teamProposed, teamRetest } from './lib';
 
 export type Rec = { name: string; ok: boolean; msg: string; rec?: J; gen?: string; tested?: J; secrets?: Record<string, string> };
 export type Form = { team: string; item: string; d: J; msg?: string; ok?: boolean; busy?: boolean; warn?: string[] };
@@ -22,7 +22,7 @@ type TS = {
   test: Test | null;
   msg: Say | null;
   more: string[];
-  audit: { team: string; rows: J[]; err: string } | null;
+  audit: { team: string; rows: J[]; err: string; msg?: string; ok?: boolean } | null;
   arm: string;
   chans: { team: string; channels: J[] } | null;
   opts: J | null;
@@ -55,6 +55,9 @@ export async function post(url: string, body: unknown): Promise<{ ok: boolean; s
   }
 }
 const why = (r: { status: number; j: J }) => r.j?.error || String(r.status);
+const platformAdmin = () => store.getState().viewer.admin;
+// The record the forms edit: a platform admin edits the live values, a team admin the values that it asked for.
+export const formRec = (rec: J): J => (platformAdmin() ? rec : teamProposed(rec));
 
 // After a write: the teams feed and the routines summary again, since the hub sends the feed only when it reads it.
 export async function refreshTeams() {
@@ -74,7 +77,7 @@ export async function loadRecord(n: string) {
   if (get().loading === n) return;
   set({ loading: n });
   const r = await readRecord(n);
-  set((s) => (s.loading === n ? { loading: '', rec: r, json: s.json?.name === n ? { ...s.json, text: JSON.stringify(r.rec ?? {}, null, 2) } : s.json } : {}));
+  set((s) => (s.loading === n ? { loading: '', rec: r, json: s.json?.name === n ? { ...s.json, text: JSON.stringify(formRec(r.rec ?? {}), null, 2) } : s.json } : {}));
 }
 
 // A new team page, or another team: the open form, the message and the armed button go.
@@ -158,10 +161,9 @@ export const personLabel = (names: Record<string, J | null>, id: string) => {
 export function openForm(team: string, item: string) {
   const rec = get().rec;
   if (!rec?.rec) return;
-  const d = teamItemDraft(item, rec.rec);
+  const d = teamItemDraft(item, formRec(rec.rec));
   set({ form: { team, item, d }, people: null });
   if (item === 'access') loadChans(team);
-  if (item === 'admins') loadNames(d.admins.map((a: J) => a.slack));
   if (['tools', 'caps', 'runs', 'skills', 'boot', 'egress'].includes(item)) loadOpts();
 }
 export const editForm = (f: (d: J) => J) => set((s) => (s.form ? { form: { ...s.form, d: f(s.form.d) } } : {}));
@@ -172,7 +174,8 @@ export const closeForm = () => set({ form: null, people: null });
 export async function saveForm() {
   const { form: f, rec: R, opts } = get();
   if (!f || f.busy || R?.name !== f.team || !R.rec) return;
-  const rec = teamApply(R.rec, teamPatch(f, R.rec, f.team, opts)), retest = R.rec.status === 'active' && teamRetest(R.rec, rec);
+  const base = formRec(R.rec), rec = teamApply(base, teamPatch(f, base, f.team, opts));
+  const retest = R.rec.status === 'active' && teamRetest(R.rec, teamLiveAfter(R.rec, rec, platformAdmin()));
   if (retest) rec.status = 'draft';
   set({ form: { ...f, busy: true, msg: '' } });
   const r = await post(`/api/teams/${enc(f.team)}`, { record: rec, generation: R.gen });
@@ -189,7 +192,7 @@ export async function saveForm() {
 export async function checkRepos() {
   const { form: f, rec: R, opts } = get();
   if (!f || !R?.rec) return;
-  const r = await post('/api/teams/validate', { record: teamApply(R.rec, teamPatch(f, R.rec, f.team, opts)) });
+  const base = formRec(R.rec), r = await post('/api/teams/validate', { record: teamApply(base, teamPatch(f, base, f.team, opts)) });
   set((s) => ({ form: s.form && { ...s.form, ok: r.ok, msg: r.ok ? 'The repos pass their checks.' : why(r),
     warn: [...(r.j.warn ?? []), ...String(r.j.out ?? '').split('\n').filter((l) => l.startsWith('WARN: '))] } }));
 }
@@ -255,6 +258,34 @@ export async function setSecret(team: string, secret: string, value: string) {
   set({ msg: { team, ok: r.ok, msg: r.ok ? r.j.out : why(r) }, rec: await readRecord(team) });
   return true;
 }
+// A platform admin puts the waiting values in place, or drops them. Reject arms on the first click.
+export async function approve(team: string, reject = false) {
+  if (reject && get().arm !== `${team}:reject`) return arm(`${team}:reject`);
+  arm('');
+  const was = get().rec?.rec?.status, r = await post(`/api/teams/${enc(team)}/approve`, reject ? { reject: true } : {}), rec = await readRecord(team);
+  const draft = was === 'active' && rec.rec?.status === 'draft' ? ' The team is a draft now. Test it to turn it on again.' : '';
+  set({ msg: { team, ok: r.ok, msg: r.ok ? (reject ? 'Rejected. The live values stay.' : `Approved. The values are live.${draft}`) : why(r) }, rec });
+  await refreshTeams();
+}
+// A team admin takes its request back: the record goes with no pending value, so the live values stay.
+export async function takeBack(team: string) {
+  const R = get().rec;
+  if (R?.name !== team || !R.rec) return;
+  const r = await post(`/api/teams/${enc(team)}`, { record: teamApply(R.rec, { pending: undefined }), generation: R.gen });
+  set({ msg: { team, ok: r.ok, msg: r.ok ? 'The request is taken back.' : r.status === 409 ? 'Someone changed this team after you loaded it. Try again.' : why(r) }, rec: await readRecord(team) });
+  await refreshTeams();
+}
+// Restore the record of an old generation as a new save. It arms on the first click.
+export async function restore(team: string, to: string) {
+  const k = `${team}:restore:${to}`, R = get().rec;
+  if (get().arm !== k) return arm(k);
+  arm('');
+  const r = await post(`/api/teams/${enc(team)}/restore`, { to, generation: R?.name === team ? R.gen : '' });
+  set({ rec: await readRecord(team) });
+  await Promise.all([loadAudit(team), refreshTeams()]);
+  // The answer shows in History, next to the button.
+  set((s) => ({ audit: s.audit && { ...s.audit, ok: r.ok, msg: r.ok ? `Restored the record of generation ${to}.` : r.status === 409 ? 'Someone changed this team after you loaded it. Try again.' : why(r) } }));
+}
 export async function loadAudit(team: string) {
   const g = await getJson<J[]>(`/api/teams/${enc(team)}/audit`);
   set({ audit: { team, rows: 'data' in g && Array.isArray(g.data) ? g.data : [], err: 'data' in g ? '' : g.error } });
@@ -264,7 +295,7 @@ export const toggleMore = (k: string, open: boolean) => set((s) => ({ more: open
 // The JSON editor: every field at once, for an expert. Save checks the generation that loaded.
 export function openJson(name: string) {
   const r = get().rec;
-  set({ json: { name, text: JSON.stringify(r?.name === name ? r.rec ?? {} : {}, null, 2), msg: '', ok: true } });
+  set({ json: { name, text: JSON.stringify(r?.name === name ? formRec(r.rec ?? {}) : {}, null, 2), msg: '', ok: true } });
 }
 export async function jsonAct(act: 'validate' | 'save') {
   const e = get().json, R = get().rec;
@@ -282,7 +313,7 @@ export async function jsonAct(act: 'validate' | 'save') {
   }
   if (act === 'validate') return set((s) => ({ json: s.json && { ...s.json, ok: true, msg: r.j.out || 'valid' } }));
   const rec = await readRecord(e.name);
-  set({ rec, json: { name: e.name, text: JSON.stringify(rec.rec ?? {}, null, 2), msg: r.j.out ?? '', ok: true } });
+  set({ rec, json: { name: e.name, text: JSON.stringify(formRec(rec.rec ?? {}), null, 2), msg: r.j.out ?? '', ok: true } });
   await refreshTeams();
 }
 
@@ -299,6 +330,9 @@ export async function createTeam() {
     const x = r.status === 409 ? { errs: { name: 'A team with this name already exists.' }, summary: '' } : newTeamErrs(why(r));
     return set({ newt: { ...d, busy: false, errs: x.errs, msg: x.summary || 'Check the marked fields.', ok: false }, bad: Object.keys(x.errs)[0] ?? 'name' });
   }
+  // The creator is now a team admin of the new team, so the viewer is read again.
+  const v = await getJson('/api/team-admin');
+  if ('data' in v) dispatch(viewerAction(v as never));
   set({ newt: NEWT0, rec: await readRecord(rec.name) });
   location.hash = `#teams/${rec.name}/settings`;
   await refreshTeams();

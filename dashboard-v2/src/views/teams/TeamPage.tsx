@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { type J, TEAMS } from '../../model/base';
-import { rtAdmin, rtSum, teamAccess, teamLevel, teamName } from '../../model/teams';
+import { teamAdmin, rtSum, teamAccess, teamLevel, teamName } from '../../model/teams';
 import { useApp } from '../../store';
 import { Card, Tag } from '../../ui';
 import { teamDraftOf, teamWho } from './lib';
@@ -13,7 +13,7 @@ const RoutinesTab = lazy(() => import('./routines')), MemoryTab = lazy(() => imp
 const TABS = [['overview', 'Overview'], ['routines', 'Routines'], ['memory', 'Memory'], ['settings', 'Settings']] as const;
 
 export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
-  const ts = useApp((s) => TEAMS(s)?.teams), admin = useApp((s) => s.viewer.admin), rt = useApp((s) => rtAdmin(s, p)), r = useApp((s) => rtSum(s, p));
+  const ts = useApp((s) => TEAMS(s)?.teams), admin = useApp((s) => teamAdmin(s, p)), r = useApp((s) => rtSum(s, p));
   const R = useTs((s) => (s.rec?.name === p ? s.rec : null)), running = useTs((s) => s.test?.team === p && s.test.data?.result === 'running');
   const feedRun = useApp((s) => (s.feeds[`team-test:${p}`]?.data as { result?: string } | null)?.result === 'running');
   let t = (ts ?? []).find((x: J) => x.profile === p), note = '';
@@ -35,11 +35,11 @@ export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
     : st === 'active' ? <Tag label="active" tone="ok" /> : st === 'disabled' ? <Tag label="disabled" tone="warn" /> : <Tag label="draft" />;
   const who = teamWho(t, rec);
   const say = !t.access?.record ? <span className="tkey">{t.profile} · {t.access?.open === 'built-in' ? 'built into the bot' : `profiles/${t.profile}/profile.conf`}</span>
-    : draft ? <p className="readback">Nobody can start <b>{teamName(t)}</b> yet. {t.access.status === 'disabled' ? 'It is off. Test it, and it turns on again when the test passes.' : 'Test it, and it turns on when the test passes.'}</p>
+    : draft ? <p className="readback">Nobody can start <b>{teamName(t)}</b> yet. {t.waits ? 'A platform admin approves its setup first. Then you test it.' : t.access.status === 'disabled' ? 'It is off. Test it, and it turns on again when the test passes.' : 'Test it, and it turns on when the test passes.'}</p>
     : <p className="readback"><b>{who}</b> can start <b>{teamName(t)}</b>.</p>;
   const gate = (text: string) => <Card><p>{text}</p></Card>;
   const body = t.load_error ? <Card><p>profile.conf did not load. Check it with <span className="mono">fxa-sandbox-ctl --pipeline {t.profile} profile show</span></p></Card>
-    : tab === 'routines' ? (rt ? <>{draft && <Card flat><p className="hint">Routines run only when the team is active.</p></Card>}<RoutinesTab team={t} /></> : gate('Only a team admin can see and change routines.'))
+    : tab === 'routines' ? (admin ? <>{draft && <Card flat><p className="hint">Routines run only when the team is active.</p></Card>}<RoutinesTab team={t} /></> : gate('Only a team admin can see and change routines.'))
     : tab === 'memory' ? (admin ? <MemoryTab team={t} /> : gate('Only a team admin can see and change team memory.'))
     : tab === 'settings' ? <Settings t={t} />
     : <Overview t={t} />;

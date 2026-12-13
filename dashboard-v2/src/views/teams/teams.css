@@ -65,6 +65,7 @@
 .tpage .tchartl { display: flex; justify-content: space-between; gap: var(--s2); }
 
 .tpage .ck { display: flex; align-items: center; gap: var(--s3); }
+.tpage .tsteps { list-style: none; margin: 0; padding: 0; }
 .tpage .ck .num { width: 28px; height: 28px; border-radius: var(--r-pill); display: grid; place-items: center; font-weight: 700; flex: none; }
 .tpage .ck .num.ok { color: var(--ok); background: var(--okbg); }
 .tpage .ck .num.warn { color: var(--warn); background: var(--warnbg); }
