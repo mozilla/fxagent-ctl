@@ -1,5 +1,4 @@
 #!/bin/bash
-# vm.sh — VM naming and backend selection. The lifecycle lives in lib/vm-<backend>.sh.
 
 if [ -z "${FXA_IMAGE_NAME:-}" ]; then
   source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
@@ -11,14 +10,13 @@ vm_name() {
 }
 
 # vm_batch_start / vm_batch_flush <name>
-#   gce queues vm_exec calls between these and runs them in one ssh. The default
-#   is a no-op, so on tart each vm_exec still runs at once.
+#   A backend can queue vm_exec calls between these and run them in one ssh. The default is a no-op.
 vm_batch_start() { :; }
 vm_batch_flush() { :; }
 
 # vm_backend_load
 #   Resolve FXA_VM_BACKEND once and source the backend. Runs after flag parsing,
-#   like runtime_load, because --backend arrives after vm.sh is sourced.
+#   because --backend arrives after this file is sourced.
 vm_backend_load() {
   [ -n "${_FXA_VM_BACKEND_LOADED:-}" ] && return 0
   local backend="${FXA_VM_BACKEND:-${PIPE_VM_BACKEND:-tart}}"

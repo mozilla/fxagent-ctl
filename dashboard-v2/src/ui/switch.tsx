@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui switch (new-york, radix-ui 1.8.1): role=switch with aria-checked, token colours, v1 size.
+// Adapted from shadcn/ui switch (new-york): role=switch with aria-checked, token colours, v1 size.
 import { Switch as S } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cx } from './tone';

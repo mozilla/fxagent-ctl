@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Record an X display to /workspace/.fxa-auto-media/<name>.mp4, for a desktop
-# Firefox flow that /fxa-functional-local does not record. See SKILL.md.
-#   record.sh start <name>      starts Xvfb on $FXA_RECORD_DISPLAY (:99) when nothing serves it
-#   record.sh stop [--speed N]  ends the file cleanly; --speed 8 plays it 8x faster
+# Record an X display to a video in the media folder, for a desktop Firefox flow.
+#   record.sh start <name>      starts Xvfb on $FXA_RECORD_DISPLAY when nothing serves it
+#   record.sh stop [--speed N]  ends the file cleanly; --speed N plays it N times faster
 set -u
 D="${FXA_RECORD_DISPLAY:-:99}" PIDF="${TMPDIR:-/tmp}/fxa-record.pid" OUTF="${TMPDIR:-/tmp}/fxa-record.out"
 MEDIA="${FXA_WORKSPACE:-/workspace}/.fxa-auto-media"
 recording() { [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
-# The blank-video check from fxa-functional-local/run.sh: near-uniform frames show nothing.
+# The blank-video check: near-uniform frames show nothing.
 shows_something() {
   command -v ffmpeg >/dev/null || return 0
   ffmpeg -nostdin -v error -i "$1" -vf "entropy,metadata=print:key=lavfi.entropy.normalized_entropy.normal.Y:file=-" -f null - 2>/dev/null \
@@ -42,7 +41,7 @@ case "${1:-}" in
         && mv "$out.fast.mp4" "$out"
     fi
     echo "saved $out ($(du -h "$out" | cut -f1))"
-    # A blank video leaves the media folder, so the wrap-up's media_paths never posts it.
+    # A blank video leaves the media folder, so the wrap-up does not post it.
     shows_something "$out" || { mv -f "$out" "$out.blank"; echo "record: the video is blank (kept as $out.blank, not posted). Set gfx.webrender.software=true in the Firefox profile and start Firefox with env -u MOZ_HEADLESS" >&2; exit 1; } ;;
   *) echo "usage: $0 start <name> | stop [--speed N]" >&2; exit 2 ;;
 esac

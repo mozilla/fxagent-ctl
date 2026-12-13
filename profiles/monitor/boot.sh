@@ -1,9 +1,6 @@
 #!/bin/bash
-# profiles/monitor/boot.sh: set up Monitor beside the running FxA stack. The controller
-# runs it once as root on the runner, detached, after the egress firewall and before
-# the agent edits anything. Each step is skipped
-# when its result is already there. Repo code runs only as agent, behind the firewall.
-# Log: /var/log/profile-boot.log. Done: /run/fxa-profile/ready, or failed.
+# Runs once as root on the runner, after the egress firewall and before the agent edits anything.
+# Each step is skipped when its result is already there. Repo code runs only as agent, behind the firewall.
 set -uo pipefail
 M=/home/agent/monitor N=/opt/node20 S=/home/agent/.monitor-oauth
 # Root writes the markers where the agent cannot plant a link: it runs beside this script.

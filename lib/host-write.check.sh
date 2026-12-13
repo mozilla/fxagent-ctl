@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# session host-write (lib/asks.sh): a quick look's Jira comment, PR comment or new PR body. Who may ask, the scope,
+# session host-write: a quick look's Jira comment, PR comment or new PR body. Who may ask, the scope,
 # the words gate, and one write with a read back. gh and acli are stubbed; the call counts go to files.
 #   bash lib/host-write.check.sh
 set -u

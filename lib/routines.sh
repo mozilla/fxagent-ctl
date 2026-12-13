@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
-# Routines (design: ai/docs/design-docs/2026-10-17-routines.md): a team's scheduled prompts, in the store
-# (lib/db/006-routines.sql). lib/routine.py is the one validator. Each write checks the version (a stale
-# one exits 2) and writes a team_audit row that names the routine and the changed fields, never the prompt.
-#
-#   routine list <team> | get <id> | history <team> <id> | templates | channels <team> [live|dev]
-#   routine set <team> <file> [--id <id> --version <v>]   create, or replace one at that version
-#   routine pause | resume | delete <team> <id>;  routine run-now <team> <id> [--pr <url>];  routine stop <team> <id> [--run <run>]
-#   routine tick --env live|dev                            the bot's 60 s pass: gates, claims, reconcile
-#   routine done <run> --state <s> [--session <key>] [...] | posted <run>   the bot's results
-# A command that names a team refuses a routine of another team.
 
 _ROUTINE_PY() { python3 -I "${SANDBOX_ROOT}/lib/routine.py" "$@"; }
-# The states of a run that is not over: Run now's queued, the tick's claimed, cmd_task's started.
+# The states of a run that is not over.
 _ROUTINE_LIVE_STATES="'queued','claimed','started'"
 _ROUTINE_STALE="Someone changed this routine since you opened it. Load it again to see their change."
 _ROUTINE_STORE="ERROR: the routine store did not answer (busy or failed); nothing changed, try again"
 
-# _routine_profile <team>   The team's profile show (repos, private, read_only), in its own shell.
+# _routine_profile <team>   The team's profile as JSON, in its own shell.
 _routine_profile() { ( pipeline_load "$1" >/dev/null 2>&1 && pipeline_profile_json ); }
 
 # No leading zero: bash reads 08 as octal, and $((08 + 1)) fails.
 _ROUTINE_NUM='^(0|[1-9][0-9]{0,8})$'
-# _routine_branch_ok <name>   The validator's branch rule (lib/routine.py BRANCH), for the host paths that read it back.
+# _routine_branch_ok <name>   The validator's branch rule, for the host paths that read it back.
 _routine_branch_ok() { [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,59}$ ]] && [[ "$1" != *..* ]]; }
 _routine_id() { [[ "${1:-}" =~ $_ROUTINE_NUM ]] || { echo "ERROR: bad routine id" >&2; return 1; }; }
 _routine_row() { local j; j="$(db_json "SELECT id, team, env, paused, version, data FROM routines WHERE id = $1;")" || return 1; jq -c '.[0] // empty' <<< "$j"; }
@@ -34,16 +24,15 @@ _routine_of() {
 ' "$r"
 }
 
-# routine_list <team>   The team's routines with their run state, as JSON. The reading is in lib/routine.py
-# (team_list), which the dashboard calls in-process too.
+# routine_list <team>   The team's routines with their run state, as JSON.
 routine_list() {
   [[ "${1:-}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "ERROR: bad team name" >&2; return 1; }
   _db_ready || return 1
   _ROUTINE_PY list "$FXA_DB" "$1" || return 1
 }
 
-# routine_channels <team> [live|dev]   The channels that env's bot is in, from the list the bot keeps in the
-# store, each with why this team's routine may not post there: {at, channels}. at is null before the first list.
+# routine_channels <team> [live|dev]   The channels that env's bot is in, each with why this team's routine
+# may not post there, as JSON. at is null before the first list.
 routine_channels() {
   local team="${1:-}" env="${2:-live}" rows prof f rc=0 out
   [[ "$team" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [[ "$env" =~ ^(live|dev)$ ]] || { echo "usage: routine channels <team> [live|dev]" >&2; return 1; }
@@ -66,7 +55,7 @@ routine_set() {
   local team="$1" file="$2" id="${3:-}" ver="${4:-}" prof idx out n row old
   [[ "$team" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "$file" ] || { echo "usage: routine set <team> <file> [--id <id> --version <v>]" >&2; return 1; }
   [ -n "$id" ] || [ -z "$ver" ] || { echo "ERROR: an edit needs --id" >&2; return 1; }
-  # A team record that is gone, or that teams_delete is removing, takes no new routine.
+  # A team record that is gone, or that a delete is removing, takes no new routine.
   if [ -e "${FXA_TEAMS_DIR}/${team}.deleting" ] || { [ ! -f "${FXA_TEAMS_DIR}/${team}.json" ] && ! pipeline_folder_teams | grep -qx "$team"; }; then
     echo "ERROR: no team ${team}" >&2; return 1
   fi
@@ -148,7 +137,6 @@ routines_clear_name() {
   [ "$n" = 0 ] || _teams_audit_note routine-delete "$1" "${n} routines of an earlier team of this name"
 }
 
-# heads: a fix run's heads.fix gives History its PR, the base and new SHA, and why it ended.
 routine_history() {
   _db_ready || return 1
   _ROUTINE_PY history "$FXA_DB" "${1:-}" "${2:-}" || return 1
@@ -181,9 +169,8 @@ cmd_routine() {
   esac
 }
 
-# routine_run_read <run> <team>   The claimed run's row ({id, routine_id, team, config, heads}), for cmd_task:
-# ctl reads what to run from the row, never from the caller. Refuses a run of another team, one that
-# is not claimed, or one that already has a session.
+# routine_run_read <run> <team>   The claimed run's row as JSON: ctl reads what to run from the row, never
+# from the caller. Refuses a run of another team, one that is not claimed, or one that already has a session.
 routine_run_read() {
   _routine_id "$1" || return 1
   local j r; j="$(db_json "SELECT r.id, r.routine_id, t.team, r.state, r.session, r.trigger, r.actor, r.config, r.heads FROM routine_runs r JOIN routines t ON t.id = r.routine_id WHERE r.id = $1;")" \
@@ -209,7 +196,7 @@ routine_run_fail() {
   [ "$n" != 1 ] || _inv_no_start "$1"
 }
 
-# _prfix_skip <run> <why> <reason>   End a live fix row skipped, with heads.fix.why (the migration 012 trigger frees its head).
+# _prfix_skip <run> <why> <reason>   End a live fix row skipped, with heads.fix.why.
 _prfix_skip() {
   _routine_id "$1" || return 1
   db_exec "UPDATE routine_runs SET state = 'skipped', reason = $(db_q "$3"), ended_at = $(_routine_now), heads = json_set(heads, '$.fix.why', $(db_q "$2"))
@@ -225,9 +212,9 @@ _with_timeout() {
     exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
 }
 
-# _prfix_set <run> <jq filter> [jq args...]   Apply the filter to heads.fix of a live fix row (queued, claimed or
-# started), in one UPDATE guarded on that state and on the heads it read. Pass values as --arg, never in the
-# filter. Exit 0 when it wrote, 1 when the row is not a live fix row or the store fails.
+# _prfix_set <run> <jq filter> [jq args...]   Apply the filter to heads.fix of a live fix row, in one UPDATE
+# guarded on that state and on the heads it read. Pass values as --arg, never in the filter.
+# Exit 0 when it wrote, 1 when the row is not a live fix row or the store fails.
 _prfix_set() {
   local run="$1" filter="$2" old new n try; shift 2
   _routine_id "$run" || return 1
@@ -243,7 +230,7 @@ _prfix_set() {
 
 # _prfix_claim_push <run> <sha>   Claim the push of a started fix row, before the PATCH: set heads.fix.pushing (now)
 # and pending_sha, in one UPDATE guarded on state 'started' and pushing IS NULL, so a stop cannot end the row while
-# the branch moves (every stop is guarded on pushing). Exit 0 claimed, 1 not (the run was stopped, or a store error).
+# the branch moves. Exit 0 claimed, 1 not (the run was stopped, or a store error).
 _prfix_claim_push() {
   local n; _routine_id "$1" && [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || return 1
   n="$(db_value "UPDATE routine_runs SET heads = json_set(heads, '$.fix.pushing', $(_routine_now), '$.fix.pending_sha', '$2')
@@ -268,7 +255,7 @@ _prfix_gate() {
     || echo "another run of this routine is in progress"
 }
 
-# _prfix_pr_read <url>   The PR as gh pr view gives it (one call, at most 30 s), or exit 1 when GitHub did not answer.
+# _prfix_pr_read <url>   The PR as gh pr view gives it, or exit 1 when GitHub did not answer.
 _prfix_pr_read() {
   local info
   [[ "$1" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]] || return 1
@@ -276,9 +263,8 @@ _prfix_pr_read() {
     && jq -e '.state and (.number | type == "number")' <<< "$info" >/dev/null 2>&1 && printf '%s\n' "$info"
 }
 
-# _prfix_pr_why <cfg json> <PR json> <url> [head sha]   Why the PR is not this routine's target, as a code: merged,
-# closed, fork, base, new-commit (not at [head sha]), or target (another repo or author, or a branch name that cannot
-# be used). Nothing when it is the target.
+# _prfix_pr_why <cfg json> <PR json> <url> [head sha]   Why the PR is not this routine's target, as a code.
+# Nothing when it is the target.
 _prfix_pr_why() {
   jq -r --argjson c "$1" --arg u "$3" --arg h "${4:-}" 'def who: ascii_downcase | sub("^app/"; "") | sub("\\[bot\\]$"; "");
     if .state == "MERGED" then "merged" elif .state != "OPEN" then "closed" elif .isCrossRepository then "fork"
@@ -364,9 +350,8 @@ prfix_report() {
   db_exec "UPDATE routine_runs SET heads = json_set(heads, '$.fix.comment', $(db_q "$text")) WHERE id = $1 AND state = '$st';" >/dev/null
 }
 
-# _prfix_repair <env> <now>   prfix_report for the newest fix row of each PR (live, or ended in the last 24 h), so a
-# state write that did not report (a gate, a claim, a skip, a boot failure, a kill) reaches the PR comment within a tick.
-# prfix_report calls GitHub only when the text changed. Nothing when the App is not set up.
+# _prfix_repair <env> <now>   prfix_report for the newest fix row of each PR, live or lately ended, so a
+# state write that did not report reaches the PR comment. Nothing when the App is not set up.
 _prfix_repair() {
   local ids id
   declare -F github_app_enabled >/dev/null && github_app_enabled || return 0
@@ -375,15 +360,14 @@ _prfix_repair() {
   for id in $ids; do prfix_report "$id" >/dev/null 2>&1 || true; done
 }
 
-# The sweep's total budget and the limit of each GitHub call it makes, in seconds. The bot's tick has 5 min.
+# The sweep's total budget and the limit of each GitHub call it makes, in seconds: the sweep runs inside a tick.
 _PRFIX_SWEEP_S=90 _PRFIX_CALL_S=30
 # _prfix_left   True while the sweep has budget for one more GitHub call.
 _prfix_left() { [ $((SECONDS - ${_PRFIX_T0:-$SECONDS})) -lt "$_PRFIX_SWEEP_S" ]; }
 # _prfix_gh <args...>   One GitHub read of the sweep, at most _PRFIX_CALL_S. The reply is untrusted data.
 _prfix_gh() { _with_timeout "$_PRFIX_CALL_S" gh "$@" 2>/dev/null; }
 
-# _prfix_red <PR json>   red, pending or green. Red: a check run ended FAILURE, TIMED_OUT or CANCELLED, or a status is
-# FAILURE or ERROR. Pending: a check run is not done, or a status is not SUCCESS.
+# _prfix_red <PR json>   red, pending or green, from the PR's check runs and statuses.
 _prfix_red() {
   jq -r '[.statusCheckRollup // [] | .[] | if .__typename == "CheckRun"
       then (if .status != "COMPLETED" then "pending" elif (.conclusion | IN("FAILURE", "TIMED_OUT", "CANCELLED")) then "red" else "ok" end)
@@ -552,9 +536,9 @@ _prfix_sweep_one() {
   db_exec "UPDATE routines SET swept_at = $now, sweep_pr = NULL WHERE id = $rid;" >/dev/null
 }
 
-# prfix_sweep <env> <now>   The hands-off sweep, at the end of routine tick: each active pr-label routine of the env whose
-# last full sweep is older than its sweep_min. One budget of _PRFIX_SWEEP_S for all, checked before each GitHub call;
-# when it runs out, the next tick continues after sweep_pr. Nothing when the App is not set up.
+# prfix_sweep <env> <now>   The hands-off sweep: each active pr-label routine of the env whose last full sweep
+# is older than its sweep_min. One budget for all, checked before each GitHub call; when it runs out, the next
+# tick continues after sweep_pr. Nothing when the App is not set up.
 prfix_sweep() {
   local env="$1" now="$2" rows r rc
   declare -F github_app_enabled >/dev/null && github_app_enabled || return 0
@@ -581,8 +565,8 @@ _INV_NO_START='::warning
 The investigation did not start: %s. Add %s again to retry.'
 _INV_MOST=3
 
-# _inv_note <key> <text>   One comment on the ticket (jira_comment adds 🤖 for a person's login). A text with no
-# panel line is a result: it gets the format of the other pipeline comments, an info panel and bold labels.
+# _inv_note <key> <text>   One comment on the ticket. A text with no panel line is a result: it gets
+# the format of the other pipeline comments, an info panel and bold labels.
 _inv_note() { case "$2" in ::*) jira_comment "$1" "$2" ;; *) jira_comment "$1" "$(_inv_jira <<< "$2")" ;; esac; }
 _inv_jira() {
   printf '::info\n'
@@ -606,8 +590,8 @@ _inv_no_start() {
 
 # _inv_consider <routine id> <cfg json> <key> <label> <now>   One labelled ticket, with the routine's team loaded. A ticket
 # with a live run of this routine waits. The label's adder is the newest changelog item that added it: a non-admin gets
-# one comment, and a key whose last two runs in 24 h failed gets one comment; both lose the label and start nothing.
-# Else the label goes, then one queued run with heads.investigate {key, by, url}. A Jira read that fails: nothing.
+# one comment, and a key whose last runs failed gets one comment; both lose the label and start nothing.
+# Else the label goes, then one queued run. A Jira read that fails: nothing.
 _inv_consider() {
   local rid="$1" cfg="$2" key="$3" label="$4" now="$5" j by ids last n
   [ "$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = ${rid} AND state IN (${_ROUTINE_LIVE_STATES}) AND json_extract(heads, '$.investigate.key') = '${key}';")" = 0 ] || return 0
@@ -652,9 +636,9 @@ _inv_queue() {
       SELECT changes() || '|' || last_insert_rowid();"
 }
 
-# inv_ask <KEY> <session|-> <who> [--check]   A Slack session's 'host: investigate <KEY>' (lib/asks.sh gates the
-# team admin): the team's jira-label routine queues a run for the ticket, with no label to trust, and the bot posts
-# its end line in that session's thread. --check prints the card's target and queues nothing.
+# inv_ask <KEY> <session|-> <who> [--check]   A Slack session's 'host: investigate <KEY>' (the caller gates the
+# team admin): the team's jira-label routine queues a run for the ticket, with no label to trust.
+# --check prints the card's target and queues nothing.
 inv_ask() {
   local key="$1" from="$2" who="${3:-someone}" env="${ROUTINES_ENV:-}" team="${PIPE_PROFILE:-}" r rid cfg now n last
   [[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "refused: ${key:-nothing} is not a Jira key."; return 1; }
@@ -682,7 +666,7 @@ _inv_sweep_one() {
   rid="$(jq -r .id <<< "$r")"; cfg="$(jq -c '.data | fromjson' <<< "$r")"; label="$(jq -r '.jira.label // "ai-investigate"' <<< "$cfg")"
   # The validator's label rule, and never a quote: the label goes into the JQL.
   [[ "$label" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,49}$ ]] || return 0
-  # A secret team never investigates (the validator refuses it too): its scope is the secret tickets.
+  # A secret team never investigates: its scope is the secret tickets.
   [ "${PIPE_SECRET_TICKETS:-}" != 1 ] || return 0
   scope="$(pipeline_jira_scope)" || return 0
   keys="$(_jira_keys_for_jql "${scope} AND labels = \"${label}\" AND statusCategory != Done ORDER BY created ASC")" || return 0
@@ -693,10 +677,10 @@ _inv_sweep_one() {
   db_exec "UPDATE routines SET swept_at = ${now} WHERE id = ${rid};" >/dev/null
 }
 
-# inv_context <session key> <nonce>   An investigation run's session context: the host frame (prompt.md) in its own fence,
-# the ticket's summary, description and every comment with its author and date, then what earlier runs of this routine
-# found on the key (newest first, at most 3), each in a nonce fence as data. Exit 1 when the ticket left the team's public
-# scope (a security level or a secret label since the sweep) or cannot be read: no secret ticket reaches a runner.
+# inv_context <session key> <nonce>   An investigation run's session context: the host frame in its own fence,
+# the ticket's summary, description and comments, then what earlier runs of this routine found on the key,
+# each in a nonce fence as data. Exit 1 when the ticket left the team's public scope (a security level or a
+# secret label since the sweep) or cannot be read: no secret ticket reaches a runner.
 inv_context() {
   local key="$1" nonce="$2" run k rid t e
   run="$(session_get "$key" routine_run)"; k="$(session_get "$key" investigate_key)"
@@ -747,8 +731,8 @@ _inv_path_ok() {
 }
 
 # _inv_done <run> <report file> <investigate json> <cfg json>   The Jira comment of an investigation run, posted: the block
-# parsed and cleaned (routine.py), each path kept only when it is in the work repo, the PII guard on the whole text, then
-# one comment led by 🤖. Prints {comment, result}. Fails with one ERROR line, and posts nothing, when the team is not the
+# parsed and cleaned, each path kept only when it is in the work repo, the PII guard on the whole text, then
+# one comment. Prints the posted result as JSON. Fails with one ERROR line, and posts nothing, when the team is not the
 # loaded one, the ticket left the public scope, the block is missing or bad, the guard finds anything, or Jira refuses.
 _inv_done() {
   local run="$1" rf="$2" key slug p f out rc=0 c="" nf=""
@@ -787,7 +771,7 @@ _inv_done() {
   jq -c --arg c "$c" '.comment = $c | del(.notes, .short, .file)' <<< "$out"
 }
 
-# inv_sweep <env> <now>   At the end of routine tick: each active jira-label routine of the env whose last sweep is older
+# inv_sweep <env> <now>   Each active jira-label routine of the env whose last sweep is older
 # than its jira.sweep_min, with its team loaded in a subshell.
 inv_sweep() {
   local env="$1" now="$2" rows r team
@@ -801,7 +785,7 @@ inv_sweep() {
   done < <(jq -c '.[]' <<< "$rows")
 }
 
-# ── The tick: the bot calls `routine tick --env live|dev` every 60 s ──
+# ── The tick ──
 
 # The clock: FXA_ROUTINE_NOW in a check, else the host's.
 _routine_now() { if [[ "${FXA_ROUTINE_NOW:-}" =~ ^[0-9]{9,11}$ ]]; then echo "$FXA_ROUTINE_NOW"; else date +%s; fi; }
@@ -860,9 +844,9 @@ _routine_heads() {
   printf '%s\n' "$out"
 }
 
-# _routine_run_info <routine id> <team> <config json>   What the bot posts and checks for a run: the name, mode,
-# template, repos and branch, private (the team has a private repo; true when the team does not load, so the
-# bot's private-channel check fails closed), and since (the start of the last run with a result, or null).
+# _routine_run_info <routine id> <team> <config json>   A run's facts as JSON. private is true when the team has a
+# private repo, and when the team does not load, so a private-channel check fails closed. since is the start of
+# the last run with a result, or null.
 _routine_run_info() {
   local priv since
   priv="$(_routine_profile "$2" 2>/dev/null | jq -r 'if .private == false then "false" else "true" end' 2>/dev/null)" || priv=true
@@ -896,15 +880,14 @@ _PRFIX_RUN_JQ='def fixrun($q; $x): {actor: $q.actor, fix: {pr: $x.pr, url: $x.ur
   def invrun($q): ($q.inv // "" | fromjson? // null) as $v | if $v then {trigger: "jira-label", investigate: ({key: $v.key, url: $v.url}
     + if ($v.from // "" | test("^agent-[a-z0-9]+$")) then {from: $v.from} else {} end)} else {} end;'
 
-# _routine_q_fields <run row json>   A queued or orphan run's fields in one jq, joined by \x1f for one read:
-# id, routine_id, team, paused, trigger, data (parsed, compact), fix (compact, or empty), channel (or empty).
+# _routine_q_fields <run row json>   A queued or orphan run's fields in one jq, joined by \x1f for one read.
 _routine_q_fields() {
   jq -r '(.data | fromjson) as $d | [.id, .routine_id, .team, .paused, .trigger, ($d | tojson),
     (.fix // "" | fromjson? // "" | if . == "" then "" else tojson end), ($d.channel // "")] | map(tostring) | join("\u001f")' <<< "$1"
 }
 
 # routine_tick --env <live|dev> [--resume]   One pass: heartbeat, reconcile, then each routine of that env's latest period.
-# --resume (the bot's first tick after a start) also answers each run a dead bot claimed but never started.
+# --resume also answers each run a dead bot claimed but never started.
 # Answers {"runs": [...], "skips": [...]} for the bot. A store error answers nothing and exits 1.
 routine_tick() {
   [ "${1:-}" = --env ] && [[ "${2:-}" =~ ^(live|dev)$ ]] && [[ "${3:-}" =~ ^(--resume)?$ ]] && [ $# -le 3 ] \
@@ -960,7 +943,7 @@ routine_tick() {
         "${_PRFIX_RUN_JQ}"'. + [{run: $q.id, routine: $q.routine_id, team: $q.team, trigger: $q.trigger, channel: ($q.data | fromjson | .channel)} + $i + fixrun($q; $x)]' <<< "$runs")"
       continue
     fi
-    # The slot gate as for a scheduled run: it waits queued (and reconcile fails it after 60 min).
+    # The slot gate as for a scheduled run: it waits queued.
     [ "$free" -ge 2 ] || continue
     printf '%s' "$qd" > "$f"; qwhy="$(_routine_recheck "$qt" "$f")"
     if [ -n "$qwhy" ]; then
@@ -977,8 +960,8 @@ routine_tick() {
     runs="$(jq -c --argjson q "$q" --argjson i "$(_routine_run_info "$qrid" "$qt" "$qd")" \
       "${_PRFIX_RUN_JQ}"'. + [{run: $q.id, routine: $q.routine_id, team: $q.team, trigger: "manual", channel: ($q.data | fromjson | .channel)} + $i + invrun($q)]' <<< "$runs")"
   done < <(jq -c '.[]' <<< "$queued")
-  # A claimed run with no session is in a bot's hands only in memory: after a restart it starts again, inside the
-  # 10 min that reconcile gives it. The claimed to started UPDATE in the task still lets one start take it.
+  # A claimed run with no session is in a bot's hands only in memory: after a restart it starts again, while
+  # reconcile still gives it time. The claimed to started UPDATE in the task still lets one start take it.
   # A run this tick claimed above has started_at = now: it is in runs already.
   if [ -n "$resume" ]; then
     local orphans o
@@ -1033,7 +1016,7 @@ routine_tick() {
     if [ -z "$why" ] && [ "$(jq -r '.skip_no_commits != false' <<< "$cfg")" = true ] \
         && [ "$(jq -r --argjson c "$cfg" 'if $c.watch then [.[$c.watch]] else [.[]] end | map(.start == .head) | all' <<< "$heads")" = true ]; then why="no new commits since the last run"; fi
     if [ -z "$why" ] && [ "$free" -lt 2 ]; then
-      # Waiting for a slot stays unclaimed; 30 min after the time it fails.
+      # Waiting for a slot stays unclaimed; past the limit it fails.
       [ "$age" -ge 1800 ] || continue
       why="no runner free"; st=failed
     elif [ -n "$why" ]; then st=skipped
@@ -1089,8 +1072,8 @@ _prfix_end() {
 }
 
 # routine_reconcile <now> <env>   End the live runs of that env's routines that the bot never reported on, from their
-# session records. A PR is ok; a session that is gone or ended with no result fails; so does a started run past 120 min,
-# a claimed one with no session after 10 min, and a queued one after 60 min.
+# session records. A PR is ok; a session that is gone or ended with no result fails; so does a run that stays
+# started, claimed or queued past its limit.
 # Each change is one UPDATE guarded on the state it read, so a done call or a second tick cannot be undone.
 routine_reconcile() {
   local now="$1" env="$2" rows r id st sess since rec sst pr why free="" fix inv
@@ -1104,9 +1087,9 @@ routine_reconcile() {
     why=""; pr=""; sst=""
     fix="$(jq -c '.fix // empty | fromjson? // empty' <<< "$r")"; inv="$(jq -r '.inv // empty' <<< "$r")"
     if [ "$st" = started ] && [ -n "$fix" ]; then _prfix_reconcile "$now" "$id" "$sess" "$since" "$fix" || return 1; continue; fi
-    # A queued fix row waits for its gates up to 24 h, not 60 min. Then it ends skipped (no operator error), and its
-    # id goes to stdout, so the tick posts it once on its skips list. A queued investigation waits the same: the runs of
-    # one routine go one at a time, and its label is gone.
+    # A queued fix row waits for its gates longer than other queued runs. Then it ends skipped (no operator error), and
+    # its id goes to stdout, so the tick posts it once on its skips list. A queued investigation waits the same: the runs
+    # of one routine go one at a time, and its label is gone.
     if [ "$st" = queued ] && { [ -n "$fix" ] || [ -n "$inv" ]; }; then
       [ "$since" -gt 0 ] && [ $((now - since)) -gt 86400 ] || continue
       [ "$(db_value "UPDATE routine_runs SET state = 'skipped', reason = 'it waited 24 h', ended_at = $now$([ -z "$fix" ] || echo ", heads = json_set(heads, '\$.fix.why', 'expired')")
@@ -1125,8 +1108,8 @@ routine_reconcile() {
         elif ! sst="$(jq -r '"\(.state // "")\t\(.pr_url // "")"' "$rec" 2>/dev/null)"; then why="the run's session record cannot be read"
         else
           pr="${sst#*$'\t'}"; sst="${sst%%$'\t'*}"
-          # A session that ended (stopped, failed or pr_open) keeps its run for 10 min from the record's last
-          # write, so the bot's own done call, a little late, still lands on a live row.
+          # A session that ended keeps its run for a grace time from the record's last write, so the bot's
+          # own done call, a little late, still lands on a live row.
           local ended=0; { [ -n "$pr" ] || [[ "$sst" =~ ^(stopped|failed|pr_open)$ ]]; } && ! session_live "$sess" && ended=1
           if [ "$ended" = 1 ] && [ $((now - $(_mtime "$rec" 2>/dev/null || echo 0))) -lt 600 ]; then continue; fi
           if { [ -n "$pr" ] || [ "$sst" = pr_open ]; } && ! session_live "$sess"; then :
@@ -1144,7 +1127,7 @@ routine_reconcile() {
     if [ -n "$pr" ] || [ "$st:$sst" = "started:pr_open" ]; then
       local ok; ok="$(db_value "UPDATE routine_runs SET state = 'ok', pr_url = $( [ -n "$pr" ] && db_q "$pr" || echo NULL ), ended_at = $now WHERE id = $id AND state = 'started'; SELECT changes();")" \
         || { echo "$_ROUTINE_STORE" >&2; return 1; }
-      # The bot missed the end, so the ticket that routine_done files comes from here.
+      # The bot missed the end, so the PR's ticket comes from here.
       [ "$ok" != 1 ] || [ -z "$pr" ] || _routine_pr_ticket "$id" "$sess" "$(jq -r .team <<< "$r")" "$(jq -r .cfg <<< "$r")" >/dev/null
     elif [ -n "$why" ]; then
       local n; n="$(db_value "UPDATE routine_runs SET state = 'failed', reason = $(db_q "$why"), ended_at = $now WHERE id = $id AND state = '$st'; SELECT changes();")" \
@@ -1158,8 +1141,8 @@ routine_reconcile() {
 }
 
 # _prfix_reconcile <now> <run> <session> <since> <fix json>   A started fix row the bot did not end: its end from heads.fix
-# (_prfix_end) once its session ended (after the 10 min grace for a late done call), took over 120 min, or is gone, or once
-# its push claim is 10 min old with no new_sha. A failed end is an operator error; report and ok are not. Exit 1 on a store error.
+# once its session ended (after the grace for a late done call), ran too long, or is gone, or once its push claim
+# is old with no new_sha. A failed end is an operator error; report and ok are not. Exit 1 on a store error.
 _prfix_reconcile() {
   local now="$1" id="$2" sess="$3" since="$4" fix="$5" rec="${SESSION_DIR}/$3.json" sst why="" push end n
   push="$(jq -r '.pushing // 0' <<< "$fix")"; [[ "$push" =~ ^[0-9]+$ ]] || push=0
@@ -1188,8 +1171,7 @@ _prfix_reconcile() {
 }
 
 # _routine_pr_ticket <run> <session> <team> <cfg json>   A pr_ticket routine's PR gets a Jira ticket that the PR closes,
-# to track it (session_create_jira --routine; a PR that names a ticket already files none). Prints the key. A failure
-# is an operator error and changes nothing else: the ticket is for tracking only.
+# to track it. Prints the key. A failure is an operator error and changes nothing else: the ticket is for tracking only.
 _routine_pr_ticket() {
   jq -e '.pr_ticket == true and (.mode == "pr" or .mode == "pr+notes")' <<< "$4" >/dev/null 2>&1 || return 0
   local k="" err; err="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")" || return 0
@@ -1207,11 +1189,10 @@ _routine_session_cost() {
   jq -r '.spent_usd // empty' "${d}/tokens/${tok}.json" 2>/dev/null | grep -E '^[0-9]+(\.[0-9]+)?$' || true
 }
 
-# routine done <run> --state ok|report|nochange|failed|stopped [--session <key>] [--pr <url>] [--reason <text>]
-#   [--report-file <f>]   The bot's result. Idempotent: a run in an end state does not change. A report goes
-#   through lib/pii_guard.py: a finding answers post false, and the report stays only in the row.
-#   Answers {changed, state, post, next}. A fix run's state comes from heads.fix (_prfix_end), and the answer adds
-#   fix {pr, url, sha, why}; its state can be one ctl wrote first (stopped or skipped).
+# routine done <run> --state <state> [--session <key>] [--pr <url>] [--reason <text>] [--report-file <f>]
+#   The bot's result, answered as JSON. Idempotent: a run in an end state does not change. A PII finding in a
+#   report answers post false, and the report stays only in the row. A fix run's state comes from heads.fix;
+#   it can be one ctl wrote first.
 routine_done() {
   local run="${1:-}" state="" sess="" pr="" reason="" rf=""; shift || true
   while [ $# -gt 0 ]; do
@@ -1316,12 +1297,12 @@ routine_done() {
 # findings block, or there is no Jira login. ponytail: a create is not retried (it must not repeat), so a
 # failed one is only named in the report; the next run that finds it again files it.
 ROUTINE_TICKETS_MOST=5
-# The bot gives `routine done` 2 min. No new finding starts after this many seconds; one in flight takes up to
-# 60 s more (a 30 s search, then a 30 s create), so the run row is still written in time.
+# A budget: the caller waits a limited time for `routine done`. No new finding starts after this many seconds,
+# so the run row is still written in time.
 ROUTINE_FILE_BUDGET_S="${ROUTINE_FILE_BUDGET_S:-45}"
 _routine_file_findings() {
   local run="$1" rf="$2" cfg="$3" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS
-  # Each key line ends in its link: the thread and the dashboard show no finding text, so the ticket is the way in.
+  # Each key line ends in its link: no finding text is shown elsewhere, so the ticket is the way in.
   local browse="${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}/browse"
   [ -n "$p" ] || { echo "ERROR: the team has no Jira project" >&2; return 1; }
   _jira_sa || { echo "ERROR: tickets need the team's Jira service account" >&2; return 1; }

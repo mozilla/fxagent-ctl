@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui tabs (new-york, radix-ui 1.8.1): an underline in link, not a pill.
+// Adapted from shadcn/ui tabs (new-york): an underline in link, not a pill.
 import { Tabs as T } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cx } from './tone';

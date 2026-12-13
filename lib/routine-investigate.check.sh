@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of an investigation routine (on jira-label) in lib/routine.py: the config check, the host frame,
+# Offline check of an investigation routine (on jira-label): the config check, the host frame,
 # the fxa-investigation parser and the Jira comment renderer with its sanitizer.
 set -u
 fail=0

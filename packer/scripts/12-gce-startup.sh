@@ -1,5 +1,4 @@
 #!/bin/bash
-# 12-gce-startup.sh: install the boot unit that links /workspace to the baked clone.
 set -euo pipefail
 
 cat > /usr/local/bin/fxa-gce-checkout <<'CHECKOUT'

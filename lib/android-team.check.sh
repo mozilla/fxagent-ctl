@@ -6,10 +6,10 @@ set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
 here="$(cd "$(dirname "$0")" && pwd)"
-# Each load in its own shell, as the controller runs one profile per process.
+# Each load in its own shell: one process holds one profile.
 load() { bash -c 'cd "$1/.." && source lib/config.sh >/dev/null 2>&1; source lib/pipeline.sh; pipeline_load "$2" >/dev/null 2>&1 || exit 1
   printf "%s|%s|%s|%s|%s" "${FXA_ANDROID:-}" "${FXA_GCE_NESTED:-}" "${FXA_GCE_MACHINE_TYPE:-}" "${FXA_GCE_IMAGE:-}" "${FXA_GCE_MACHINE_FALLBACK-}"' _ "$here" "$1"; }
-# An Android team as a record (runner.android), as fxa-android is one.
+# An Android team as a record (runner.android).
 lt="$(mktemp -d)"; printf '{ "schema": 1, "name": "andr", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "runner": { "android": true } }' > "$lt/andr.json"
 check "an Android team runs on the Android runner" "1|1|n2-standard-8|fxa-dev-android|c3-standard-8" "$(HOME="$lt" FXA_TEAMS_DIR="$lt" load andr)"; rm -rf "$lt"
 check "the FxA team keeps its runner" "||c4a-standard-4|fxa-dev-base|" "$(load fxa | cut -d'|' -f1-4)|"

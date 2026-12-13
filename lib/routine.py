@@ -43,10 +43,10 @@ KEYS = {"name", "template", "prompt", "schedule", "zone", "repos", "branch", "ch
         "skip_no_commits", "env", "on", "pr", "draft", "watch", "model", "effort", "runtime", "jira", "report_as", "pr_ticket"}
 # The routines that a request starts, not the clock: the host frame is their prompt.
 TRIGGERED = ("pr-label", "jira-label")
-# Unset: the host's model (Opus) and the CLI's default effort. The models are the ones the LLM proxy prices.
+# Unset: the host's model and the CLI's default effort. Each model needs a price in the LLM proxy.
 MODELS = ("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-# Each runtime's models and efforts. Codex has only the model telemetry.sh prices; unset runtime is Claude.
+# Each runtime's models and efforts. Each model listed needs a price.
 RUNTIMES = {"claude": (MODELS, EFFORTS), "codex": (("gpt-6-astra",), ("low", "medium", "high", "xhigh"))}
 # on='pr-label': the run starts when a dependency PR asks for help, not on a schedule (the pr block).
 PR_KEYS = {"repo", "authors", "label", "blender_login", "blender_mention", "sweep_min"}
@@ -185,7 +185,7 @@ def check_jira(r, profile):
     bad = [f"jira: {k} is not a jira field" for k in sorted(set(jb) - JIRA_KEYS)]
     jb.setdefault("label", "ai-investigate")
     jb.setdefault("sweep_min", 5)
-    # Slack drafts never add an ai-investigate* label (lib/session.sh), so only a person in Jira can start a run.
+    # A Slack draft must not add this label, so only a person in Jira can start a run.
     if not isinstance(jb["label"], str) or not LABEL.fullmatch(jb["label"]) or " " in jb["label"] \
             or not jb["label"].lower().startswith("ai-investigate"):
         bad.append("jira: label must be a Jira label that starts with ai-investigate, of at most 50 characters, with no space")
@@ -200,7 +200,7 @@ def check_jira(r, profile):
         bad.append("channel: A Jira label routine needs a channel for its results")
     if "watch" in r:
         bad.append("watch: A Jira label routine has no watch repo")
-    # The comment goes to the ticket: v1 keeps code of a private repo and secret tickets out of it.
+    # The comment goes to the ticket: code of a private repo and secret tickets stay out of it.
     if profile.get("secret") or profile.get("private") is not False:
         bad.append("on: Investigations are for public teams only in v1")
     repos = r.get("repos")
@@ -619,9 +619,9 @@ def investigate_prompt(cfg, heads, team):
             f"{INVESTIGATION_RULE}\n")
 
 
-# The agent's strings, as data in a Jira comment: no URL (the host builds the links) and no jira_adf.py inline marker.
+# The agent's strings, as data in a Jira comment: no URL (the host builds the links) and no inline marker.
 MDLINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-# No \b: a URL glued to a word character (_https://, 9https://) must go too, since jira_adf.py links it bare.
+# No \b: a URL glued to a word character (_https://, 9https://) must go too, since the Jira comment links it bare.
 ANYURL = re.compile(r"(?i)(?:[a-z0-9+.-]*://|www\.)\S*")
 INV_PATH = re.compile(r"[A-Za-z0-9_.@/-]{1,200}")
 INV_LINES = re.compile(r"[0-9]{1,6}(-[0-9]{1,6})?")
@@ -926,7 +926,7 @@ def main(argv):
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         print(json.dumps(templates(argv[2] if len(argv) > 2 else os.path.join(here, "templates", "routines"))))
         return 0
-    # The same compact JSON as jq -c, so the CLI prints what it printed when jq built it.
+    # Compact JSON, as jq -c prints it.
     if len(argv) >= 4 and argv[1] in ("list", "history"):
         try:
             con = store(argv[2])
@@ -955,7 +955,7 @@ def main(argv):
             return 1
         return 0
     # due-rows <rows.json> <now>: the tick's routines in one start; for each due one, a line of
-    # id, team, paused, period, at, next (or empty) and the config as JSON, separated by \x1f
+    # fields separated by \x1f
     # (not a tab: read merges two tabs in a row, so an empty field would shift the rest).
     if len(argv) >= 4 and argv[1] == "due-rows":
         for x in load(argv[2]):
@@ -969,8 +969,8 @@ def main(argv):
                 print("\x1f".join(str(v) for v in (x["id"], x["team"], x["paused"], d["period"], d["at"], d["next"] or "",
                                                   json.dumps(r, separators=(",", ":")))))
         return 0
-    # findings <report file> <run> <routine name> <span> [<template>]: the tickets to file, as {listed, tickets: [{id,
-    # severity, summary, description}]}. No block, or a block that is not a JSON list, fails: the report then stays as the
+    # findings <report file> <run> <routine name> <span> [<template>]: the tickets to file, as JSON.
+    # No block, or a block that is not a JSON list, fails: the report then stays as the
     # agent wrote it.
     if len(argv) >= 6 and argv[1] == "findings":
         try:

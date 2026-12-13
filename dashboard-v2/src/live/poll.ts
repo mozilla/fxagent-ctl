@@ -13,7 +13,6 @@ const feed = (name: string, data: unknown, age: unknown, interval: unknown, erro
   return { event: 'feed', data: withData ? { ...f, data: data ?? null } : f };
 };
 
-// /api/snapshot: the tickets, agents and team feeds, and the age of the stats feed.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the v1 snapshot is loose JSON
 export function snapshotActions(j: any): Action[] {
   const out = [feed('snapshot', j.snapshot, j.age_seconds, j.interval, j.error, j.refreshing),
@@ -42,7 +41,6 @@ export const viewerAction = (got: Got<{ user?: string; admin?: boolean; teams?: 
   return { event: 'viewer', data: v };
 };
 
-// The stats copy: /api/stats?inproc=1 for the stream (its frames apply to it), /api/stats when polling.
 export async function loadStats(env: Env, url: string): Promise<void> {
   env.dispatch({ event: 'stats-loading' });
   const got = await getJson<Record<string, unknown>>(url);

@@ -31,8 +31,8 @@ function Banner({ t }: { t: J }) {
   );
 }
 
-// 30 bars, Slack cost on pipeline cost; a day with runs and no cost still shows its count.
-// memo: an errors or a session delta repaints the tiles, not the 30-day pass over the stats rows.
+// One bar a day, Slack cost on pipeline cost; a day with runs and no cost still shows its count.
+// memo: an errors or a session delta repaints the tiles, not the pass over the stats rows.
 const Activity = memo(function Activity({ p }: { p: string }) {
   const rows = useApp((s) => STATS(s)?.rows ?? null), [ref, width] = useWidth(300);
   const ds = teamDays(rows, p), k = useChartKeys(ds.length);
@@ -97,10 +97,10 @@ const Burn = memo(function Burn({ t }: { t: J }) {
   );
 });
 
-// The 5 newest runs of the team; a routine run is named only for an admin.
+// The newest runs of the team; a routine run is named only for an admin.
 const Recent = memo(function Recent({ p }: { p: string }) {
   const stats = useApp((s) => STATS(s)), ss = useApp(SS), admin = useApp((s) => TEAM_ADMIN(s).admin);
-  // A session delta changes the names only: the newest 5 rows wait for a stats change.
+  // A session delta changes the names only: the newest rows wait for a stats change.
   const rows = useMemo(() => ((stats?.rows ?? []) as J[]).filter((r) => (r.profile || 'fxa') === p).sort((a, b) => rowT(b) - rowT(a)).slice(0, 5), [stats, p]);
   if (!stats) return <p className="na">—</p>;
   const by = new Map(ss.map((x) => [x.key, x])), st = store.getState() as Store;

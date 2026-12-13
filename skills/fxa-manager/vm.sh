@@ -11,19 +11,16 @@
 #   vm.sh sync            pull both repos on the VM (after a push from the laptop)
 #   vm.sh test [file]     the controller's checks (or one check file) on the VM's Ubuntu, from this working tree
 #                         (no commit, no Docker); a scratch folder, removed after
-#   vm.sh dev [stop|log [n]|calls [n]|report <thread|key>|ctl <args>|fn <commands>|smoke]   (FXA_SESSION_BASE_SHA=<sha> vm.sh dev: pin new sessions; FXA_FC_HOST=<ip>: Firecracker slots)
-#                         (FXA_DEV_FAKE=1 vm.sh dev: a scripted controller, no runner and no PR; see fxa-ctl-dev/fake-ctl.sh)
-#                         the dev bot (app fxa-agent-dev) on the VM, from this laptop's working trees of
+#   vm.sh dev [stop|log [n]|calls [n]|report <thread|key>|ctl <args>|fn <commands>|smoke]
+#                         the dev bot on the VM, from this laptop's working trees of
 #                         both repos: uncommitted changes included. Its own sessions folder and thread map;
 #                         the same runners, proxy and store as the real bot. Deploy for real with sync.
 #   vm.sh promote         sync the live bot, only when main in both repos is exactly what
 #                         the last vm.sh dev deployed (uncommitted files included) and CI passed on
-#                         both commits (no CI result: the bot's npm test and e2e run here;
-#                         FXA_PROMOTE_SKIP_TESTS=1 skips both), then check it and watch live for
-#                         new errors for FXA_PROMOTE_WATCH_S (120) s
+#                         both commits, then check it and watch live for new errors
 #   vm.sh rollback        put the live bot back on the commits the last promote replaced, then check it
 #                         (main does not change: revert there after)
-#   vm.sh api <path>      GET the dashboard's /api/<path> as JSON (snapshot, errors, sessions, stats)
+#   vm.sh api <path>      GET the dashboard's /api/<path> as JSON
 #   vm.sh secret <name> [--prefix <p>]   prompt for a secret's value (hidden), clean it,
 #                         check the prefix, and store it in Secret Manager for the manager
 #   vm.sh ssh             print the ssh command for a person
@@ -45,7 +42,7 @@ BOT_ROOT="$(cd "${FXA_DEV_BOT_ROOT:-$(bash "$CTL_ROOT/skills/fxa-ctl-dev/bot-tre
 # dev_tar <ctl tree> <bot tree>   Both trees' tracked and new files (not ignored ones) and the dev env, gzipped to stdout under the names the VM expects.
 dev_tar() {
   { for x in "fxa-sandbox-ctl $1" "fxa-agent-bot $2"; do n="${x%% *}" r="${x#* }"
-      # Not docs/diagrams/*.png: half of the upload, and only the laptop's doc scripts read them.
+      # Not docs/diagrams/*.png: they are large, and only the laptop's doc scripts read them.
       git -C "$r" ls-files -co --exclude-standard | while IFS= read -r f; do case "$f" in docs/diagrams/*.png) continue ;; esac; [ -e "$r/$f" ] && printf '%s\t%s\n' "$r/$f" "$n/$f"; done
     done; printf '%s\t%s\n' "$2/.env.dev" fxa-agent-bot/.env.dev; } \
   | python3 -c 'import sys, tarfile
@@ -94,7 +91,7 @@ promote_tests() {
 }
 
 # secret_unit <name>   The service that reads the secret once at start, so a new value needs its restart;
-# nothing for a secret read per run or per request (the Jira login, the dashboard key, the GitHub App key).
+# nothing for a secret read per run or per request.
 secret_unit() {
   case "$1" in
     fxa-slack-bot-token|fxa-slack-app-token) echo fxa-agent-bot ;;
@@ -120,7 +117,7 @@ promote_ci() {
   case "$1 $2" in *red*) echo red ;; *running*) echo running ;; "green green") echo skip-tests ;; *) echo test ;; esac
 }
 # promote_ci_wait <ctl dir> <ctl sha> <bot dir> <bot sha>   "<ctl state> <bot state>", after waiting up to
-# FXA_PROMOTE_CI_WAIT_S (1200) for runs still going: a promote right after a push need not be run again.
+# FXA_PROMOTE_CI_WAIT_S for runs still going: a promote right after a push need not be run again.
 # A failed read (unknown) waits too, so one gh error does not send the promote to the tests.
 promote_ci_wait() {
   local cs bs said="" end=$(( $(date +%s) + ${FXA_PROMOTE_CI_WAIT_S:-1200} ))
@@ -161,7 +158,7 @@ promote_watch() {
   fi
   echo "  no new errors on live"
 }
-# promote_access_teams <bot env>   The teams that env lets someone start (PROFILE_OPEN, PROFILE_USERS), one a line.
+# promote_access_teams <bot env>   The teams that env lets someone start, one a line.
 promote_access_teams() {
   sed -n 's/^PROFILE_OPEN=//p; s/^PROFILE_USERS=//p' "$1" 2>/dev/null | tr ',' '\n' | cut -d: -f1 | tr -d ' "' | grep . | sort -u
 }
@@ -179,7 +176,7 @@ deploy_heads_script() {
 }
 
 # rollback_script   A script for fxa on the VM: move both live checkouts back to the commits the last
-# promote in ~/.fxa-deploys.log replaced. Only when they are still at what that promote deployed, so a
+# promote replaced. Only when they are still at what that promote deployed, so a
 # second rollback, or one after a sync by hand, stops. reset --keep keeps main a branch, so the next
 # sync fast-forwards; the bot and the dashboard need a restart after.
 rollback_script() {
@@ -247,8 +244,8 @@ EOF
 on_vm() {
   if [ "$(hostname -s)" = "$VM" ]; then bash -s; return; fi
   local err rc=0; err="$(mktemp "${TMPDIR:-/tmp}/vm-ssh.XXXXXX")"
-  # One IAP connection, shared for 30 min: gcloud opens it (about 3 s), and each later call is plain
-  # ssh over it (0.15 s, against 5 s for a new gcloud ssh). A promote makes about ten calls.
+  # One shared IAP connection: gcloud opens it, and each later call is plain ssh over it,
+  # which is much faster than a new gcloud ssh. A promote makes many calls.
   local m="$HOME/.ssh/fxa-mux-$VM"
   ssh -S "$m" -O check x 2>/dev/null || gcloud compute ssh "$VM" --tunnel-through-iap --zone "$Z" --project "$P" --quiet \
     --ssh-flag=-oControlMaster=auto --ssh-flag="-oControlPath=$m" --ssh-flag=-oControlPersist=1800 --command true 2>"$err" >/dev/null </dev/null || rc=$?
@@ -345,12 +342,12 @@ EOF
   sync)
     bash "$CTL_ROOT/infra/gce/manager.sh" sync "$P" "$Z" ;;
   test)
-    # Tracked and new files, not ignored ones (.env, ai/, logs/), as base64 in the script on stdin.
+    # Tracked and new files, not ignored ones, as base64 in the script on stdin.
     { echo 'd=$(mktemp -d) && cd "$d" && base64 -d <<"B64" | tar -xzf -'
       ( cd "$CTL_ROOT" && git ls-files -co --exclude-standard | while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done \
         | COPYFILE_DISABLE=1 tar -czf - -T - ) | base64
       echo 'B64'
-      # The git identity and default branch the checks commit with, as the Docker run sets them; scratch only.
+      # The git identity and default branch the checks commit with; scratch only.
       echo 'export GIT_CONFIG_GLOBAL="$d/.gitconfig"; git config --global user.email test@example.com; git config --global user.name test; git config --global init.defaultBranch main'
       if [ -n "${2:-}" ]; then printf 'bash %q; rc=$?; cd /; rm -rf "$d"; exit $rc\n' "$2"
       else echo 'bash skills/fxa-ctl-dev/test.sh here; rc=$?; cd /; rm -rf "$d"; exit $rc'; fi
@@ -365,7 +362,6 @@ EOF
           '"\(.at / 1000 | strftime("%H:%M:%S")) \(.method) \(.args.ts // .args.thread_ts // "")" + ([(.args.chunks // [])[] | if .type == "task_update" then "\n    [\(.id) \(.status)] \(.title)\(if .details then " | " + (.details | gsub("\n"; " ⏎ ")) else "" end)" else "\n    text: \(.text // "" | gsub("\n"; " ⏎ ") | .[0:120])" end] | join("")) + (if .args.text and (.args.chunks | not) then "\n    \(.args.text | gsub("\n"; " ⏎ ") | .[0:160])" else "" end) + (if .args.name then " :\(.args.name):" else "" end)' | on_vm | mask ;;
       ctl) shift 2; [ $# -gt 0 ] || { echo "usage: vm.sh dev ctl <args>" >&2; exit 1; }
         printf 'exec sudo -u fxa -H bash -s\n%s\ncd $D/fxa-sandbox-ctl && ./fxa-sandbox-ctl --backend gce%s 2>&1\n' "$vars" "$(printf ' %q' "$@")" | on_vm | mask ;;
-      # The smoke check before a promote: fake-mode threads, then a quick answer; it ends on the real controller.
       smoke) FXA_DEV_BOT_ROOT="$BOT_ROOT" SMOKE_BOT_ROOT="${SMOKE_BOT_ROOT:-$BOT_ROOT}" exec bash "$CTL_ROOT/skills/fxa-ctl-dev/dev-smoke.sh" ;;
       fn) [ -n "${3:-}" ] || { echo "usage: vm.sh dev fn '<commands>' | vm.sh dev fn - <<'EOF' ... EOF" >&2; exit 1; }
         cmds="$3"; [ "$cmds" = - ] && cmds="$(cat)"
@@ -403,12 +399,12 @@ EOF2
           [[ "${FXA_SESSION_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && echo "echo FXA_SESSION_BASE_SHA=${FXA_SESSION_BASE_SHA} >> fxa-agent-bot/.env.devhost"
           # FXA_FC_HOST=<ip> vm.sh dev: the dev bot's sessions run as Firecracker slots on that host.
           [[ "${FXA_FC_HOST:-}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && echo "echo FXA_FC_HOST=${FXA_FC_HOST} >> fxa-agent-bot/.env.devhost"
-          # The dev controller's Jira calls go to skills/fxa-ctl-dev/fake-jira/acli and its store in ~/dev/fake-jira, because the
+          # The dev controller's Jira calls go to the fake Jira, because the
           # dev bot shares live's .env and Jira login. FXA_DEV_REAL_JIRA=1 vm.sh dev writes to the real Jira.
           [ "${FXA_DEV_REAL_JIRA:-}" = 1 ] || echo 'printf "FXA_FAKE_JIRA=1\nFAKE_JIRA_DIR=%s\n" "$D/fake-jira" >> fxa-agent-bot/.env.devhost'
           # FXA_DEV_FAKE=1: skills/fxa-ctl-dev/fake-ctl.sh plays each session (no runner, no PR), with its own sessions file.
           [ "${FXA_DEV_FAKE:-}" = 1 ] && echo 'echo FXA_CTL=$D/fxa-sandbox-ctl/skills/fxa-ctl-dev/fake-ctl.sh >> fxa-agent-bot/.env.devhost; export FXA_AGENT_STATE=$HOME/.fxa-agent-dev-fake-sessions.json FAKE_CTL_DIR=$D/fake-ctl'
-          # FAKE_TAPE=<path under the dev folder>: the fake plays that tape (fxa-agent-bot/e2e/tapes/<name>.json).
+          # FAKE_TAPE=<path under the dev folder>: the fake plays that tape.
           [ "${FXA_DEV_FAKE:-}" = 1 ] && [[ "${FAKE_TAPE:-}" =~ ^[A-Za-z0-9._/-]+\.json$ ]] && [[ "$FAKE_TAPE" != *..* ]] && echo "export FAKE_TAPE=\$D/${FAKE_TAPE}"
           # FAKE_TICK=<s>: a faster fake clock, for the smoke.
           [ "${FXA_DEV_FAKE:-}" = 1 ] && [[ "${FAKE_TICK:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]] && echo "export FAKE_TICK=${FAKE_TICK}"
@@ -439,7 +435,7 @@ EOF2
     [ "$ok" = 1 ] || { echo "Not promoted. Commit and push exactly what you tested (or vm.sh dev again from main), then promote." >&2; exit 1; }
     echo "main matches the dev deploy of $(sed -n 's/^at //p' "$DEV_RECORD")."
     # CI on both main commits: red or still running refuses; green in both skips the bot's tests here;
-    # no result runs them, on the tree that dev ran (about 2 min). FXA_PROMOTE_SKIP_TESTS=1 for an emergency.
+    # no result runs them, on the tree that dev ran. FXA_PROMOTE_SKIP_TESTS=1 for an emergency.
     if [ "${FXA_PROMOTE_SKIP_TESTS:-}" != 1 ]; then
       read -r cs bs <<< "$(promote_ci_wait "$CTL_ROOT" "$(git -C "$CTL_ROOT" rev-parse origin/main)" "$BOT_ROOT" "$(git -C "$BOT_ROOT" rev-parse origin/main)")"
       echo "CI on main: controller $cs, bot $bs."

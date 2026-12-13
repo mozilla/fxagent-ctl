@@ -2,7 +2,7 @@
 # infra/gce/firewall.sh: give each ingress rule of the runner network a target, so a port
 # opens only on the VMs that use it. plan prints the gcloud writes; apply runs them.
 #   bash infra/gce/firewall.sh plan|apply
-# Run apply only after the manager runs a vm_clone that tags runners: a runner made
+# Run apply only after the manager runs code that tags new runners: a runner made
 # without the tag gets no ssh from the manager. allow-iap-ssh keeps no target: IAP
 # checks IAM for each tunnel, and the laptop reaches every VM through it.
 set -euo pipefail
@@ -16,7 +16,7 @@ case "$mode" in plan|apply) ;; *) echo "usage: firewall.sh plan|apply" >&2; exit
 g() { gcloud --project "$FXA_GCE_PROJECT" --quiet "$@"; }
 w() { if [ "$mode" = apply ]; then g "$@"; else echo "would run: gcloud $*"; fi; }
 
-# The tag goes on first, so the manager keeps ssh to the runners, the answer VM and the Firecracker host.
+# The tag goes on first, so the manager keeps ssh to the VMs it reaches.
 while read -r name zone tags; do
   [ -n "$name" ] || continue
   [[ ",${tags}," == *",${TAG},"* ]] || w compute instances add-tags "$name" --zone "$zone" --tags "$TAG"

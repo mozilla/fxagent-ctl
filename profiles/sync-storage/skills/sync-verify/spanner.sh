@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # spanner.sh: CI's Spanner jobs with no Docker, fresh each time.
-#   spanner.sh up      the reconciliation stack: the Spanner and Pub/Sub emulators, fake GCS, the
-#                      payload-link publisher and reconciler, and a Spanner syncserver on :8001 with
-#                      payload offload on, as docker-compose.e2e.reconciliation.yaml sets it up
-#   spanner.sh unit '<nextest filter>'   build-and-unit-test-spanner for those packages, on the emulator
-#                      alone; needs SYNC_SPANNER_FEATURES and SYNC_MYSQL_FEATURES; exit 3 (SKIP) under 4 GB free
+#   spanner.sh up      the reconciliation stack, with a Spanner syncserver and payload offload on
+#   spanner.sh unit '<nextest filter>'   CI's Spanner unit tests for those packages, on the emulator alone;
+#                      needs SYNC_SPANNER_FEATURES and SYNC_MYSQL_FEATURES; exit 3 (SKIP) when the disk is low
 #   spanner.sh down
 #   spanner.sh wait    until the boot's Spanner stage ends; exit 3 when it failed
 set -uo pipefail
@@ -12,7 +10,7 @@ R="${SYNC_REPO:-/home/agent/syncstorage}" P=test-project I=test-instance D=test-
 L="$HOME/.syncstorage-spanner" PIDS="$HOME/.syncstorage-spanner/pids"
 SPURL="spanner://projects/$P/instances/$I/databases/$D"
 mkdir -p "$L"
-# Each process leads its own group (setsid): kill the group, or gateway_main's emulator_main stays on :9010.
+# Each process leads its own group (setsid): kill the group, or the emulator's child process stays on its port.
 down() { [ -f "$PIDS" ] && while read -r p; do kill -- "-$p" 2>/dev/null; done < "$PIDS"; rm -f "$PIDS"; sleep 1; }
 start() { local n="$1"; shift; nohup setsid "$@" > "$L/$n.log" 2>&1 < /dev/null & echo $! >> "$PIDS"; }
 wait_for() { for _ in $(seq 60); do curl -s -o /dev/null -m 3 "$1" && return 0; sleep 1; done; echo "spanner.sh: $2 did not start; see $L/$2.log" >&2; tail -5 "$L/$2.log" >&2; exit 1; }
@@ -41,12 +39,12 @@ case "${1:-}" in
   unit)
     [ -n "${2:-}" ] && [ -n "${SYNC_SPANNER_FEATURES:-}" ] && [ -n "${SYNC_MYSQL_FEATURES:-}" ] \
       || { echo "usage: SYNC_SPANNER_FEATURES=... SYNC_MYSQL_FEATURES=... spanner.sh unit '<nextest filter>'" >&2; exit 2; }
-    # A second test build of the workspace takes about 2 GB: below 4 GB free it could fill the disk.
+    # A second test build of the workspace is large: with little free disk it could fill it.
     free="$(df -Pk "$R" | awk 'NR == 2 { print $4 }')"
     [ "${free:-0}" -ge 4194304 ] || { echo "only $(( ${free:-0} / 1048576 )) GB free on the runner disk; CI runs the Spanner unit tests"; exit 3; }
     cd "$R" || exit 2
     down; emulator; tokendb tokenserver_spanner_test
-    # The test build relinks syncserver with Spanner: put the MySQL one back for restart.sh, after a kill too.
+    # The test build relinks syncserver with Spanner: put the MySQL one back, after a kill too.
     trap 'cargo build -q --bin syncserver $SYNC_MYSQL_FEATURES; down' EXIT; trap 'exit 143' TERM INT
     # As CI's job: the whole workspace (its feature set), the ci profile (it retries the emulator's spurious ABORTED).
     SYNC_SYNCSTORAGE__DATABASE_URL="$SPURL" SYNC_SYNCSTORAGE__SPANNER_EMULATOR_HOST=localhost:9010 \

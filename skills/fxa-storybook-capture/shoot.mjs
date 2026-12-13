@@ -1,6 +1,6 @@
-// Screenshot Storybook stories into /workspace/.fxa-auto-media. See SKILL.md Step 4.
+// Screenshot Storybook stories into the media folder.
 //   node shoot.mjs <story-id>:<slug>... [--viewport WxH] [--high-contrast] [--forced-colors] [--dry-run]
-// SB_PORT (6008) is the Storybook port. --dry-run prints the shots and exits.
+// SB_PORT is the Storybook port. --dry-run prints the shots and exits.
 import fs from 'fs';
 import { createRequire } from 'module';
 
@@ -48,7 +48,7 @@ for (const [id, slug] of SHOTS) {
   await root.locator(':scope > *').first().waitFor({ timeout: 60000 });
 
   // A failed bundle still returns 200 and paints an error box: do not screenshot it as evidence.
-  // Storybook 8 always renders the box and hides it, so test visibility, never presence.
+  // Storybook renders the box and hides it, so test visibility, not presence.
   if (await page.locator('#error-message').isVisible())
     throw new Error(`story ${id} rendered a Storybook error box`);
   if ((await root.innerHTML()).trim() === '') throw new Error(`story ${id} rendered empty`);

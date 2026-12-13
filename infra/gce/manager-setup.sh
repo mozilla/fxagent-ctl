@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs as root on the manager VM (infra/gce/manager.sh sends it). Safe to run again: each step checks before it acts.
+# Runs as root on the manager VM. Safe to run again: each step checks before it acts.
 # The services run as the `fxa` user, which owns the repos, the state and the credentials.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -37,7 +37,7 @@ corepack enable
 node --version
 
 say "claude, codex, acli"
-# CLAUDE_CODE_VERSION and CODEX_VERSION come from manager.sh (packer/scripts/03b-toolchain.sh),
+# CLAUDE_CODE_VERSION and CODEX_VERSION come from the image's pins,
 # so the manager runs the runners' versions and a reprovision upgrades them.
 if [ -n "${CLAUDE_CODE_VERSION:-}" ] && [ "$(claude --version 2>/dev/null | cut -d' ' -f1)" != "$CLAUDE_CODE_VERSION" ]; then
   npm install -g --silent "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
@@ -77,9 +77,8 @@ cd ~/Desktop/working2/fxa-sandbox-ctl 2>/dev/null
 RC
 '
 
-# gh acts as the fxa-agent GitHub App: a fresh installation token each call
-# (the controller caches it for 50 minutes). A caller's GH_TOKEN wins: finish mints
-# one for the session's own repo, and a token is limited to one repo.
+# gh acts as the fxa-agent GitHub App: a fresh installation token each call.
+# A caller's GH_TOKEN wins: a token is limited to one repo.
 cat > "$H/bin/gh" <<'GH'
 #!/bin/bash
 if [ -z "${GH_TOKEN:-}" ]; then
@@ -103,13 +102,13 @@ for f in ctl.env.base bot.env.base; do
 done
 
 say "sshd keepalive"
-# Drop a client that stopped answering (a dead IAP tunnel) after 3 min: the default never checks, and dead sessions pile up.
+# Drop a client that stopped answering (a dead IAP tunnel): the default never checks, and dead sessions pile up.
 printf '%s\n' 'ClientAliveInterval 60' 'ClientAliveCountMax 3' > /etc/ssh/sshd_config.d/60-fxa-keepalive.conf
 sshd -t && systemctl reload ssh
 
 say "secrets unit"
 # Runs at every boot, so no secret is baked into the disk image and a rotation needs only a reboot.
-# manager.sh splices infra/gce/fxa-secrets.sh in at the marker, and vm.sh sync installs a changed one.
+# The marker below is where fxa-secrets.sh is spliced in.
 cat > /usr/local/sbin/fxa-secrets <<'SEC'
 __FXA_SECRETS__
 SEC
@@ -208,12 +207,12 @@ say "grafana (yardstick through IAP, read-only, for the gateway's grafana connec
 # An operator who disabled grafana-iap (say its credentials expired, so it loops on restart) keeps it off.
 iap_state="$(systemctl is-enabled fxa-grafana-iap.service 2>/dev/null || true)"
 # mzcld gets the IAP token as this VM's service account, which SRE must allow to
-# impersonate grafana-iap-access (README, MCP gateway). manager.sh builds it: its repo is private.
+# impersonate grafana-iap-access. The laptop builds it: its repo is private.
 # The tarball's digest is pinned here, not read from the same release, so a replaced asset fails.
 MCPG_V=2.0.2 MCPG_SHA256=624e997b78bcadf236f82f8086827890ba77b6dfdc6fd6446f7c48dfd9e586f0
 if [ -s /tmp/fxa-mzcld ]; then install -m 755 /tmp/fxa-mzcld /usr/local/bin/mzcld; rm -f /tmp/fxa-mzcld; fi
 [ -x /usr/local/bin/mzcld ] || echo "WARN: no mzcld; the grafana connector cannot reach yardstick"
-# Optional: a failed download warns, and the rest of setup (units, repos, secrets) still runs.
+# Optional: a failed download warns, and the rest of setup still runs.
 if [ "$(cat /usr/local/lib/fxa-mcp-grafana.version 2>/dev/null)" != "$MCPG_V" ]; then
   tmp="$(mktemp -d)"
   if curl -fsSL "https://github.com/grafana/mcp-grafana/releases/download/v$MCPG_V/mcp-grafana_Linux_x86_64.tar.gz" -o "$tmp/g.tgz" \
@@ -254,7 +253,7 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 UNIT
-# The two jobs the fxa-automation skill defines, with the same prompts.
+# The jobs the fxa-automation skill defines, with the same prompts.
 pass='Invoke /fxa-ai-fixme and run one full pass using the precheck output below as the worklist: take the lock, judge the reconcile and drain lines, sweep review feedback, fill free slots via `freeslots` at most `launchcap` launches. Never merge. Release the lock.'
 triage='FxA ai-fixme escalation triage. Read-only. Do NOT take the pass lock, do NOT launch an agent, do NOT relabel anything. Report only items that need a human decision: tickets blocked awaiting a reporter answer (re-verify each live with `fxa-sandbox-ctl ticket <KEY>`), tickets that exhausted the 2-round feedback cap, done PRs stalled in review 3+ days (name the oldest and its reviewer; lead with this), inflight tickets whose agent run died silently (check `git diff --shortstat` on the slot worktree), and structural blockers (frozen paths, missing credentials, disk below the launch floor (PIPE_MIN_FREE_GB)). Output a table of ticket, blocker type, and the decision needed. Omit empty categories. If all are empty, say so in one line.'
 for job in pass triage; do
@@ -271,7 +270,6 @@ User=$U
 WorkingDirectory=$W/fxa-sandbox-ctl
 Environment=$path
 EnvironmentFile=-$W/fxa-sandbox-ctl/.env
-# The wrapper also records each run's cost in job-costs.jsonl.
 ExecStart=$W/fxa-sandbox-ctl/infra/gce/claude-job.sh $job $C/$job-prompt.txt
 TimeoutStartSec=3h
 # launch returns at once and runs the agent in the background: the pass ending
@@ -279,7 +277,7 @@ TimeoutStartSec=3h
 KillMode=process
 UNIT
 done
-# Quiet hours 20:00-07:00 New York: no pass starts, so nothing new launches. On weekends a pass starts once an hour.
+# Quiet hours at night: no pass starts, so nothing new launches.
 # Runs already going finish on their own; reconcile waits for the morning.
 cat > /etc/systemd/system/fxa-pass.timer <<'UNIT'
 [Unit]
@@ -300,7 +298,7 @@ Persistent=false
 [Install]
 WantedBy=timers.target
 UNIT
-# The yardstick dashboard's BigQuery tables (lib/bq-export.sh), loaded whole once a day.
+# The yardstick dashboard's BigQuery tables, loaded whole.
 cat > /etc/systemd/system/fxa-bq-export.service <<UNIT
 [Unit]
 Description=FxAgent metrics export to BigQuery

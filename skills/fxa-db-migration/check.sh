@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check.sh <repo dir> [base ref]   The rules for a new DB migration in packages/db-migrations, on the change against
-# the base (default origin/main): committed, staged, unstaged and untracked files. Prints each broken rule and exits 1;
-# silent and 0 when the change adds no migration or follows the rules. The host runs it before a push; so can the agent.
+# the base: committed, staged, unstaged and untracked files. Prints each broken rule and exits 1;
+# silent and 0 when the change adds no migration or follows the rules.
 set -euo pipefail
 repo="$1" base="${2:-origin/main}" dbs="packages/db-migrations/databases" bad=0
 no() { echo "migration: $*"; bad=1; }
@@ -30,7 +30,7 @@ for db in $(sed -nE "s#^[AM]\t${dbs}/([^/]+)/.*#\1#p" <<< "$changes" | sort -u);
   added="$(sed -nE "s#^A\t${d}/patches/##p" <<< "$changes" | sort)"
   [[ "$old" =~ ^[0-9]+$ ]] || { no "${d}/target-patch.json on ${base} has no level."; continue; }
   [ "$new" = "$((old + 1))" ] || { no "${d}/target-patch.json is ${new:-unreadable}: it must be $((old + 1)), one past ${base}'s ${old}. Another migration may have landed: renumber yours."; continue; }
-  # The width of the names on base (patch-039-040), at least 3.
+  # The width of the names on base, with a floor.
   w="$(g ls-tree --name-only "${base}" "${d}/patches/" | sed -nE "s#.*/patch-0*${old}-([0-9]+)\.sql\$#\1#p;s#.*/patch-([0-9]+)-0*${old}\.sql\$#\1#p" | head -1)"
   w="${#w}"; [ "$w" -ge 3 ] || w=3
   N="$(printf "%0${w}d" "$old")" M="$(printf "%0${w}d" "$new")"

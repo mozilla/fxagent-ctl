@@ -39,7 +39,7 @@ class Hello(TypedDict):
 
 
 class _FeedFrame(TypedDict):
-    name: str  # the server Feed name: snapshot, agents, teams, snapshot:<team>, team-test:<team>
+    name: str  # the server Feed name
     age_seconds: Optional[int]
     interval: int
     error: Optional[str]
@@ -56,7 +56,7 @@ class _Session(TypedDict):
 
 
 class Session(_Session, total=False):
-    # The fields that /api/snapshot sends, after the SESSION_UNUSED drop. Other fields can come too.
+    # The fields that /api/snapshot sends. Other fields can come too.
     agent: Optional[Dict[str, Any]]
     agent_alive: bool
     base: Any
@@ -125,7 +125,7 @@ class Resolved(TypedDict):
 
 
 class Error(TypedDict):
-    # One open or closed signature, as `fxa-sandbox-ctl errors --json` gives it.
+    # One open or closed signature.
     sig: str
     source: str
     kind: str
@@ -142,7 +142,7 @@ class Error(TypedDict):
 
 class FlowPoint(TypedDict):
     at: int
-    stops: List[int]  # 9 counts, in the LANE_ST order
+    stops: List[int]  # one count per stop, in the LANE_ST order
     merged: int
     closed: int
 
@@ -151,7 +151,7 @@ class Snapshot(TypedDict):
     feeds: Dict[str, FeedFrame]
     sessions: List[Session]
     errors: List[Error]
-    stats: None  # the client reads GET /api/stats?inproc=1 once, then applies the stats frames
+    stats: None  # the client reads the stats copy once, then applies the stats frames
     flow: List[FlowPoint]
 
 
@@ -196,7 +196,7 @@ class StatsFrame(_StatsFrame, total=False):
 
 class Tail(TypedDict):
     key: str
-    start: int  # the index of lines[0] in the 200-line window
+    start: int  # the index of lines[0] in the tail window
     lines: List[str]
 
 

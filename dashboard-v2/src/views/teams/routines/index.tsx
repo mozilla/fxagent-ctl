@@ -30,7 +30,7 @@ const loadTpls = () => (TPLS ??= getJson<Start[]>('/api/routine-templates').then
   TPLS = null;
   return [];
 }));
-// The channels the bot is in come from a ctl command (about 1 s), so they load again only after RT_CHANS_S.
+// The channels the bot is in come from a slow ctl command, so they load again only after RT_CHANS_S.
 const CHANS: Record<string, { at: number; got: Promise<Chans> }> = {};
 const loadChans = (team: string) => {
   const c = CHANS[team];

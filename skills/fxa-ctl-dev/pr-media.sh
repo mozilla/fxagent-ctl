@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # How many of the agent's FxA PRs that change what a person sees carry a screenshot or a video.
-#   bash skills/fxa-ctl-dev/pr-media.sh [since YYYY-MM-DD] [repo]   (default: 30 days ago, mozilla/fxa)
-# Prints the counts by source (pipeline: a Jira branch; slack: agent-*), then each visible PR with none.
+#   bash skills/fxa-ctl-dev/pr-media.sh [since YYYY-MM-DD] [repo]
+# Prints the counts by source, then each visible PR with none.
 set -euo pipefail
 since="${1:-$(python3 -c 'import datetime; print((datetime.date.today() - datetime.timedelta(days=30)).isoformat())')}"
 repo="${2:-mozilla/fxa}"

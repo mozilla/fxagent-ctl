@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# sync-verify: prove a syncstorage-rs change. Build, fmt, clippy and the changed crates' tests
-# the CI way, then the change seen on the running server: the plan's own checks, the protocol
-# check and a real Firefox sync. See SKILL.md.
+# sync-verify: prove a syncstorage-rs change, the CI way and then on the running server. See SKILL.md.
 #   verify.sh [--run] [--plan FILE] [--no-firefox]
 set -uo pipefail
 SK="$(cd "$(dirname "$0")" && pwd)" W="${SYNC_WORKSPACE:-/workspace}" PY="$HOME/.syncstorage-venv/bin/python"
@@ -30,7 +28,7 @@ changed="$( { git diff --name-only "$base"; git ls-files -o --exclude-standard; 
 crates="$(for f in $changed; do d="$(dirname "$f")"
   while [ "$d" != . ] && [ ! -f "$d/Cargo.toml" ]; do d="$(dirname "$d")"; done
   [ "$d" != . ] && sed -n 's/^name *= *"\(.*\)"/\1/p' "$d/Cargo.toml" | head -1; done | sort -u)"
-# A backend crate's tests live in the shared crate (syncstorage-db/src/tests), so a change in one runs them.
+# A backend crate's tests live in the shared crate, so a change in one runs them.
 crates="$( { echo "$crates"; grep -qE '^syncstorage-(mysql|postgres|spanner)$' <<< "$crates" && echo syncstorage-db
   grep -qE '^tokenserver-(mysql|postgres)$' <<< "$crates" && echo tokenserver-db; } | grep . | sort -u)"
 # Server code, or the e2e tests and the payload-link tools the e2e rows run.
@@ -56,7 +54,7 @@ TESTENV="SYNC_SYNCSTORAGE__DATABASE_URL=mysql://sync:test@127.0.0.1:3306/syncsto
 # row there would pass with none. The runner has no Postgres server, so Postgres tests are CI only.
 for c in $crates; do case "$c" in
   *spanner*|*postgres*) ;;
-  # nextest exits 4 when a crate has no tests (tokenserver-mysql's live in tokenserver-db): a SKIP, not a missing tool.
+  # nextest exits 4 when a crate has no tests: a SKIP, not a missing tool.
   *) row "test $c" "$TESTENV cargo nextest run --workspace --color never -E 'package($c)'; r=\$?; [ \$r = 4 ] && { echo 'no tests in $c'; exit 3; }; exit \$r" ;;
 esac; done
 for c in $crates; do case "$c" in *postgres*) row "test $c" "echo 'the runner has no Postgres server; CI runs $c tests'; exit 3" ;; esac; done
@@ -76,8 +74,8 @@ PYTHONPATH=$R $HOME/.syncstorage-it-venv/bin/python -m pytest tools/integration_
   row "sync protocol" "cd $SK/../sync-e2e && $PY e2e.py"
   [ "$ff" = 1 ] && row "firefox sync" "cd $SK/../sync-e2e && $PY firefox.py"
   # CI's reconciliation-e2e-tests job: the e2e suite on a Spanner server with payload offload and the
-  # reconciler. spanner.sh wait exits 3 (SKIP) when the runner has no Spanner stack. The copy keeps
-  # the Spanner binary; the MySQL build after it only relinks, so restart.sh still starts MySQL.
+  # reconciler. The copy keeps the Spanner binary; the MySQL build after it only relinks, so the plain
+  # binary stays the MySQL one.
   SPENV="SYNC_SYNCSTORAGE__DATABASE_URL=spanner://projects/test-project/instances/test-instance/databases/test-database \
 SYNC_SYNCSTORAGE__SPANNER_EMULATOR_HOST=localhost:9010"
   row "spanner build" "bash $SK/spanner.sh wait && CARGO_INCREMENTAL=0 cargo build --bin syncserver $SF \
@@ -99,7 +97,7 @@ for r in "${rows[@]}"; do
   n="${r%%$'\t'*}" c="${r#*$'\t'}" t0=$(date +%s)
   timeout 1200 bash -c "$c" > "$log" 2>&1; rc=$?
   # Exit 3: a gap the runner always has (CI covers it). Exit 4: a tool this runner should have and
-  # cannot run; the ENV line reaches the operator (finish.sh records it), and the ticket is not blocked.
+  # cannot run; the ENV line reaches the operator, and the ticket is not blocked.
   gap=""
   if [ "$rc" = 0 ]; then v=PASS; elif [ "$rc" = 3 ]; then v=SKIP; cat "$log"
   elif [ "$rc" = 4 ]; then v=SKIP; cat "$log"; gap="ENV    $n: $(tail -1 "$log")"; else v=FAIL; fail=1
@@ -114,7 +112,7 @@ grep -qE '^(syncstorage|tokenserver)-(db|mysql|postgres|spanner)' <<< "$crates" 
 grep -q '^SKIP .*spanner' <<< "$verdict" \
   && verdict="${verdict}Some Spanner rows did not run here (the reasons are above). CI must run those Spanner suites."$'\n'
 printf '\n%s' "$verdict" | tee "$W/.fxa-verify-verdict.txt"
-# One line per run, in fxa-verify's shape, for the host's verify counts (_session_end_facts).
+# One line per run, in fxa-verify's shape, for the host's verify counts.
 printf '{"at":%s,"mode":"full","rows":%s,"fail":%s,"secs":%s}\n' "$(date +%s)" "${#rows[@]}" "$(grep -c '^FAIL' <<< "$verdict")" \
   "$(( $(date +%s) - vstart ))" >> "$W/.fxa-verify-runs.jsonl" 2>/dev/null || true
 [ "$fail" = 0 ] && echo "sync-verify: PASS" || echo "sync-verify: FAIL"

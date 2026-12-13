@@ -1,6 +1,4 @@
 #!/bin/bash
-# finish.sh: host-side handoff. The agent writes the handoff file in its slot; the host commits, pushes
-# and opens the PR with its own credentials, because the VM cannot commit or reach GitHub.
 
 [ -n "${_FXA_FINISH_LOADED:-}" ] && return 0
 _FXA_FINISH_LOADED=1
@@ -12,7 +10,7 @@ source "${FINISH_LIB_DIR}/worktree.sh"
 : "${FXA_DONE_FILENAME:=.fxa-auto-done.json}"
 
 # finish_done_file_path [worktree]
-#   With no worktree, use the base slot, for callers that do not track a slot.
+#   With no worktree, use the base slot.
 finish_done_file_path() {
   local worktree="${1:-}"
   if [ -z "$worktree" ]; then
@@ -126,7 +124,7 @@ _finish_fetch_session_log() {
 }
 
 # finish_wait_for_done [worktree] [timeout_seconds]
-#   Poll for a settled handoff, default 2 hours. With no worktree, scan every pool slot.
+#   Poll for a settled handoff. With no worktree, scan every pool slot.
 finish_wait_for_done() {
   local worktree="${1:-}"
   local timeout="${2:-7200}"
@@ -162,7 +160,7 @@ finish_wait_for_done() {
         fi
       done < <(_worktree_pool_list)
     fi
-    # A stop hook can send the agent back to work, and it can take the handoff back: wait for the exit, up to 15 min.
+    # A stop hook can send the agent back to work, and it can take the handoff back: wait for the exit, up to a limit.
     if [ -n "$found" ]; then
       name="$(_worktree_agent_for_workspace "$(dirname "$found")")"
       if [ -n "$name" ] && agent_alive "$name" 2>/dev/null; then
@@ -227,7 +225,7 @@ _finish_bucket_cp() {
   echo "https://storage.googleapis.com/${FXA_MEDIA_BUCKET}/$2"
 }
 
-# _finish_play_frame <video> <png>   A 480 px still frame with a play triangle drawn in: GitHub strips CSS
+# _finish_play_frame <video> <png>   A still frame with a play triangle drawn in: GitHub strips CSS
 # and plays no video from outside its own uploads, so the frame links to the MP4.
 _finish_play_frame() {
   local in='lte(hypot(X-W/2,Y-H/2),40)' tri='gte(X,W/2-14)*lte(X,W/2+22)*lte(abs(Y-H/2),(W/2+22-X)*0.62)' c q=""
@@ -454,8 +452,8 @@ _finish_media_note() {
 }
 
 # finish_diff_only <key> <worktree>   A pipeline run on a read-only profile (PIPE_PR_OPEN=0)
-# pushes nothing. Keep the change as <state dir>/diffs/<key>.patch, which `state push`
-# mirrors, and post the agent's summary and the diffstat to the ticket. The caller labels it.
+# pushes nothing. Keep the change as <state dir>/diffs/<key>.patch,
+# and post the agent's summary and the diffstat to the ticket. The caller labels it.
 finish_diff_only() {
   local key="$1" wt="$2" done_file title body cb mb dir patch stat
   done_file="$(finish_done_file_path "$wt")"
@@ -466,7 +464,7 @@ finish_diff_only() {
     || { echo "ERROR: no merge-base with origin/${FXA_WORKTREE_BASE:-main} in ${wt}" >&2; return 1; }
   dir="${PIPE_STATE_DIR}/diffs"; patch="${dir}/${key}.patch"; mkdir -p "$dir" || return 1
   # Commits from a rebase round, the edits, and new files; never the .fxa-* scratch files or a new test plan.
-  # With a files list in the handoff, only the listed files and the deletions (as in _finish_scope).
+  # With a files list in the handoff, only the listed files and the deletions.
   local -a spec=(. ':(exclude).fxa-*'); local listed=0 filt=""
   if jq -e '.files | type == "object"' "$done_file" >/dev/null 2>&1; then
     listed=1 filt=--diff-filter=d; spec=(); while IFS= read -r f; do spec+=(":(literal)$f"); done < <(jq -r '.files | keys[]' "$done_file")
@@ -531,7 +529,7 @@ _finish_merged_meanwhile() {
 #   Commit the agent's change, push the branch and open or update the PR.
 #   Prints the PR URL on stdout (an empty line without create_pr). Progress on stderr.
 finish_push_and_pr() {
-  # One writer for each branch (lib/targets.sh): the caller names itself in FXA_LOCK_HOLDER. Exit 4: another holds it.
+  # One writer for each branch: the caller names itself in FXA_LOCK_HOLDER. Exit 4: another holds it.
   if [ -n "${FXA_LOCK_HOLDER:-}" ] && declare -F branch_lock_take >/dev/null; then
     local lb; lb="$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null || true)"
     [ -z "$lb" ] || branch_lock_take "${PIPE_REPO_SLUG:-}" "$lb" "$FXA_LOCK_HOLDER" >/dev/null || return 4
@@ -543,7 +541,7 @@ finish_push_and_pr() {
 
 # _finish_env_gaps <worktree> <key>   Each ENV line of the verify verdict (a tool the runner should
 # have and could not run) is an error for the operator: the run ships with that row skipped. So is each line
-# of the agent's own report, .fxa-problems.txt (runner text: plain characters, 5 lines at most).
+# of the agent's own report, .fxa-problems.txt (runner text: plain characters, capped).
 _finish_env_gaps() {
   local l
   { grep '^ENV ' "${1}/.fxa-verify-verdict.txt" 2>/dev/null || true; } | sort -u | while IFS= read -r l; do
@@ -592,7 +590,7 @@ _finish_push_and_pr() {
     echo "       The agent hasn't finished yet, or it failed before writing it." >&2
     return 1
   fi
-  # A pipeline finish (cmd_jira, cmd_finish) checks that the ticket is still this team's to ship; a session does not.
+  # A pipeline finish checks that the ticket is still this team's to ship; a session does not.
   # FXA_SHIP_CHECK is 1, or the launch's key. The runner wrote the handoff, so its key must be the slot's branch.
   if [ -n "${FXA_SHIP_CHECK:-}" ]; then
     local sk; sk="$(jq -r '.issue // empty' "$done_file" 2>/dev/null)"
@@ -605,8 +603,8 @@ _finish_push_and_pr() {
     pipeline_ship_ok "$sk" "$worktree" || return 1
   fi
 
-  # A read-only profile (PIPE_PR_OPEN=0) never writes to its repo: `finish` keeps the patch, as
-  # the watch does. The runner wrote the handoff, so its key must be the slot's own branch.
+  # A read-only profile (PIPE_PR_OPEN=0) never writes to its repo: `finish` keeps the patch.
+  # The runner wrote the handoff, so its key must be the slot's own branch.
   if [ "${PIPE_PR_OPEN:-1}" = 0 ]; then
     local key; key="$(jq -r '.issue // empty' "$done_file")"
     if ! [[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] \
@@ -877,7 +875,7 @@ _finish_push_and_pr() {
   local body_file="${worktree}/.fxa-auto-pr-body.md"
   printf '%s\n' "$pr_body" | slot_write "$body_file"
   local media_md=""
-  # A fix run writes nothing to GitHub but the push: no media, gate, reviewers, Copilot or feedback.
+  # A fix run writes nothing to GitHub but the push.
   [ -z "$fix" ] || media_args=()
   if github_app_enabled && [ -n "${FXA_MEDIA_BUCKET:-}" ] && [ "${#media_args[@]}" -gt 0 ]; then
     media_md="$(_finish_media_to_bucket "$body_file" media_args "$done_file")"
@@ -1093,7 +1091,7 @@ print(body[:m.end()] + "\n" + section + "\n" + ("\n" + body[stop:] if end else "
 }
 
 # finish_add_labels <pr_url>
-#   The team's extra labels (PIPE_PR_LABELS, comma separated, such as coderabbit), each on its own after
+#   The team's extra labels (PIPE_PR_LABELS, comma separated), each on its own after
 #   the create: a label the repo lacks costs only itself, never the PR or the tracking label.
 finish_add_labels() {
   local pr_url="${1:-}" owner_repo num l
@@ -1115,7 +1113,7 @@ finish_add_labels() {
 # finish_add_reviewers <pr_url>
 #   Request review from the team and assign the ticket's reporter. Best effort:
 #   the PR already exists, so log each failure and go on.
-#   FXA_PR_TEAM     team slug to request, default fxa-devs. Empty disables.
+#   FXA_PR_TEAM     team slug to request. Empty disables.
 #   FXA_PR_ASSIGNEE reporter's GitHub login, resolved by the caller. Empty disables.
 finish_add_reviewers() {
   local pr_url="${1:-}"
@@ -1222,7 +1220,7 @@ _finish_squash_base() {
 #   Ask Copilot to re-review a round's push to an existing PR, so its old review
 #   is not the last word. The endpoint returns an empty requested_reviewers list
 #   because the bot starts at once; the timeline event is the proof.
-#   FXA_PR_COPILOT  reviewer login, default copilot-pull-request-reviewer[bot]. Empty disables.
+#   FXA_PR_COPILOT  reviewer login. Empty disables.
 finish_request_copilot_review() {
   local pr_url="${1:-}" bot="${FXA_PR_COPILOT-copilot-pull-request-reviewer[bot]}"
   [ -n "$pr_url" ] && [ -n "$bot" ] || return 0
@@ -1295,7 +1293,6 @@ finish_approve_functional_gate() {
               | select(.type=="approval" and (.name | test("Functional";"i")))
               | "\(.status) \(.approval_request_id // .id)"' \
           | head -1)" || gate=""
-        # Approved already (this call runs after the PR opens and again in the CI watch).
         [ "${gate%% *}" = success ] && { echo "Functional-tests gate already approved (workflow ${wf})." >&2; return 0; }
         arid=""; [ "${gate%% *}" = on_hold ] && arid="${gate#* }"
         if [ -n "$arid" ]; then
@@ -1353,7 +1350,7 @@ finish_watch_ci() {
   echo "Watching CI checks on ${pr_url}" >&2
   echo "(Ctrl-C stops the watcher; CI keeps running on GitHub.)" >&2
 
-  # Print each check once, when it finishes: a redrawn table fills the launch log. 3 h at most.
+  # Print each check once, when it finishes: a redrawn table fills the launch log.
   local seen="" cur t0; t0="$(date +%s)"
   while [ $(( $(date +%s) - t0 )) -lt 10800 ]; do
     cur="$(gh pr checks "$pr_url" --json name,bucket 2>/dev/null | jq -r '.[] | "\(.bucket)\t\(.name)"' 2>/dev/null | sort)" || cur=""
@@ -1400,7 +1397,7 @@ finish_watch_ci() {
 
 # _finish_tooling_guard <worktree>
 #   Refuse CI config and yarn or npm config. CI config decides which jobs run with which secrets;
-#   yarn config (yarnPath, plugins) runs code on the manager in a relock (lib/github.sh).
+#   yarn config (yarnPath, plugins) runs code on the manager in a relock.
 #   Task scripts, hooks and _scripts/ pass: CI runs the agent's tests with the same env anyway.
 #   FXA_ALLOW_TOOLING_EDITS=1 allows them all. FXA_ALLOW_CI_EDITS=1 (a team admin asked on the ticket)
 #   allows .github/workflows/ and .circleci/ only: other .github/ files, such as CODEOWNERS, decide who reviews.
@@ -1446,7 +1443,7 @@ _finish_prfix_lock_guard() {
 }
 
 # _finish_pii_guard <worktree> <done_file> <pr_title> <pr_body> <commit_body> [patch]   GitHub is public, so
-# refuse to ship personal or internal data in the PR's text or the staged diff (or <patch>) (lib/pii_guard.py).
+# refuse to ship personal or internal data in the PR's text or the staged diff (or <patch>).
 _finish_pii_guard() {
   local wt="$1" d hits rc=0
   d="$(mktemp "${TMPDIR:-/tmp}/fxa-pii.XXXXXX")"
@@ -1480,7 +1477,7 @@ _finish_soft_keys() {
 }
 
 # _finish_commit_body <commit_body> <pr_body>   The squash commit's body: the agent's commit_body without the
-# harness footer, at most 30 lines. With none, only the PR body's Closes/Fixes line.
+# harness footer, capped. With none, only the PR body's Closes/Fixes line.
 _finish_commit_body() {
   if [ -n "${1//[[:space:]]/}" ]; then
     printf '%s\n' "$1" | grep -vE 'Generated with \[?Claude Code|^https://claude\.ai/code/session_|^Claude-Session:' \

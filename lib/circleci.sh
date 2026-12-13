@@ -1,11 +1,11 @@
 #!/bin/bash
-# circleci.sh: read CircleCI for sessions. Runners cannot reach it, so the host
+# Runners cannot reach CircleCI, so the host
 # fetches what a pasted link points at and hands it over as untrusted text.
 
 [ -n "${_FXA_CIRCLECI_LOADED:-}" ] && return 0
 _FXA_CIRCLECI_LOADED=1
 
-# circleci_token   CIRCLECI_TOKEN, CIRCLECI_CLI_TOKEN, or the token in ~/.circleci/cli.yml.
+# circleci_token   The host's CircleCI token, or nothing.
 circleci_token() {
   local t="${CIRCLECI_TOKEN:-${CIRCLECI_CLI_TOKEN:-}}"
   if [ -z "$t" ] && [ -f "${HOME}/.circleci/cli.yml" ]; then
@@ -93,9 +93,9 @@ _circleci_job() {
   done < <(awk -F'\t' '$1 ~ /\/error-context\.md$/' <<< "$arts")
 }
 
-# circleci_digests <text> <nonce> [dir]   For each job or workflow link of mozilla/fxa or the team's repo in <text> (at most 2):
-#   the failed tests, the end of each failed step, and Playwright's error context for up to 3 failed tests, fenced with <nonce>.
-#   With [dir], each test's trace.zip lands in <dir>/<test>/, which ships to /workspace/.fxa-ci/.
+# circleci_digests <text> <nonce> [dir]   For each job or workflow link of an allowed repo in <text>:
+#   the failed tests, the end of each failed step, and Playwright's error context, fenced with <nonce>.
+#   With [dir], each test's trace.zip lands in <dir>/<test>/.
 circleci_digests() {
   local text="$1" nonce="$2" dest="${3:-}" t urls u wf jobs j body repo own="${PIPE_REPO_SLUG:-mozilla/fxa}"
   # Any CircleCI link people paste or a PR's checks give: old and new pipeline pages, job pages, workflow pages.

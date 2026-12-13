@@ -194,7 +194,7 @@ export async function checkRepos() {
     warn: [...(r.j.warn ?? []), ...String(r.j.out ?? '').split('\n').filter((l) => l.startsWith('WARN: '))] } }));
 }
 
-// The test of a team: started here, followed by the team-test frames, or by a read every 10 s while polling.
+// The test of a team: started here, followed by the team-test frames, or by a timed read while polling.
 export async function readTest(team: string) {
   const g = await getJson<J>(`/api/teams/${enc(team)}/test`);
   set((s) => ({ test: s.test?.team === team ? { ...s.test, data: 'data' in g ? g.data : s.test.data } : { team, activate: false, data: 'data' in g ? g.data : undefined } }));
@@ -226,7 +226,7 @@ export async function activateOnPass(team: string) {
   await refreshTeams();
 }
 
-// Turn off and Delete arm on the first click; the arm goes after 10 s or when the button loses the focus.
+// Turn off and Delete arm on the first click; the arm goes after a wait or when the button loses the focus.
 let armT = 0 as unknown as ReturnType<typeof setTimeout>;
 export function arm(k: string) {
   clearTimeout(armT);

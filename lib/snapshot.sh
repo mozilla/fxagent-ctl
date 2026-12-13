@@ -1,5 +1,4 @@
 #!/bin/bash
-# snapshot.sh: the whole pipeline state as one JSON document, for the dashboard.
 # Every field comes from the functions the pass uses, so the page cannot disagree
 # with the pipeline.
 
@@ -26,15 +25,13 @@ _snapshot_pool() {
               busy:   ((.[2] // "") != "") })'
 }
 
-# Recorded admission skips. The reason is free text and holds spaces, so split
-# on the first three fields only.
 # _snapshot_last_pass   The last passes.jsonl row as JSON, or null when there is none or it does not parse.
 _snapshot_last_pass() {
   tail -n 1 "${PIPE_STATE_DIR}/passes.jsonl" 2>/dev/null | jq -c . 2>/dev/null | grep . || echo null
 }
 
 # _snapshot_facts <key...>   For the listed keys only: why each is blocked, when it was first queued and
-# its skip kind, from <KEY>.blocked-why, <KEY>.queued-at and field 5 of <KEY>.skipped, in one awk and
+# its skip kind, in one awk and
 # one jq, so hundreds of stale state files cost nothing. Prints {KEY: {why, queued_at, skip_kind}}.
 _snapshot_facts() {
   local k e files=()
@@ -52,8 +49,10 @@ _snapshot_facts() {
       else .[$r[0]].skip_kind = (if ($r[2] // "") == "" then null else $r[2] end) end)'
 }
 
+# Recorded admission skips. The reason is free text and holds spaces, so split
+# on the first three fields only.
 _snapshot_skipped() {
-  # The ticket each hold waits on (pipeline_hold), by key.
+  # The ticket each hold waits on, by key.
   local f held='{}'
   for f in "${PIPE_STATE_DIR}"/*.held; do
     [ -f "$f" ] && held="$(jq -c --arg k "$(basename "$f" .held)" --arg b "$(head -1 "$f")" '. + {($k): $b}' <<< "$held")"
@@ -213,15 +212,14 @@ _STATS_RUN_ROW='def runrow: { at: .recorded_at, src: "pipeline", key: .issue, ki
 _STATS_JOB_ROW='def jobrow($llm): { at, src: "pass", key: .job, kind: .job, usd: (($llm.runs[.run // ""] // .cost_usd // 0) * 100 | round / 100),
   min: ((.duration_ms // 0) / 60000 | round), model: ((((.models // []) | map(select(test("haiku") | not)) | first) // (.models // [])[0]) // "" | sub("\\[1m\\]$"; "")), pr: false };'
 
-# snapshot_stats_json   Run-log totals for the Stats page: weekly runs and
-# spend, three ranges of whole Monday weeks, run kinds, costliest tickets and
-# models. Cost is the log's token-based estimate; billing is left out.
+# snapshot_stats_json   Run-log totals for the Stats page.
+# Cost is the log's token-based estimate; billing is left out.
 snapshot_stats_json() {
   pipeline_require || return 1
   [ -s "$PIPE_RUNS_FILE" ] || { echo 'null'; return 0; }
   jq -s -c "$_STATS_RUN_ROW"'
     def med: sort | if length == 0 then null else .[length / 2 | floor] end;
-    # A run with no recorded length (0: Linux runs before 3d4e006) is left out, not counted as 0.
+    # A run with no recorded length is left out, not counted as 0.
     def mins: map(.wall_seconds // 0 | select(. > 0)) | med | if . == null then null else . / 60 | round end;
     def r2: . * 100 | round / 100;
     def wk: (.recorded_at[0:10] | strptime("%Y-%m-%d") | mktime) as $t | $t - ((($t / 86400 | floor) + 3) % 7) * 86400;
@@ -260,7 +258,7 @@ snapshot_stats_json() {
 }
 
 # _stats_add_teams   Every row gets its team (profile). The other teams' pipeline runs and passes
-# join the rows from their own state folders, and team_passes has each team's passes in 7 days.
+# join the rows from their own state folders.
 _stats_add_teams() {
   local f p d in; in="$(mktemp)"; cat > "$in"
   for p in $(_stats_teams); do
@@ -284,8 +282,8 @@ _stats_teams() {
   done
 }
 
-# _stats_add_memory   Team memory saves in the last 30 days by result, the learnings they
-# added, sent to the inbox or dropped, and the last digest (lib/memory.sh _memory_log).
+# _stats_add_memory   Recent team memory saves by result, the learnings they
+# added, sent to the inbox or dropped, and the last digest.
 _stats_add_memory() {
   local f="${FXA_MEMORY_LOG:-$HOME/.claude/state/memory.jsonl}" m=null
   [ -s "$f" ] && m="$(jq -sc '(now - 30 * 86400) as $c | (map(select(.run != "digest"))) as $s | ($s | map(select((.at | fromdate? // 0) >= $c))) as $r
@@ -299,13 +297,13 @@ _stats_add_memory() {
 # pipeline's runs, so the page can show the whole spend.
 _stats_add_rows() {
   local sess jobs f llm='{}' usage="${FXA_LLM_PROXY_DIR:-$HOME/.claude/state/llm-proxy}/usage.jsonl" test
-  # Test runs: dev bot and dry-run sessions, dev answers and hand-run CLI asks (the bot's ids are
-  # ask-<6 hex>). The rows leave them out, so the LLM totals below do too.
+  # Test runs: dev bot and dry-run sessions, dev answers and hand-run CLI asks.
+  # The rows leave them out, so the LLM totals below do too.
   test="$( { _session_records | jq -r 'select(.owner == "U-DRYRUN" or .env == "dev") | .key' 2>/dev/null
       [ ! -s "${PIPE_STATE_DIR}/answers.jsonl" ] || jq -r 'select(.env == "dev" or (.id | test("^ask-[0-9a-f]{6}$") | not)) | .id' "${PIPE_STATE_DIR}/answers.jsonl" 2>/dev/null || true
     } | grep -E '^[A-Za-z0-9._-]+$' | jq -R . | jq -sc . )" || test='[]'
   # The LLM proxy's per-call log is the one cost source where it has the run. gap_usd: cache
-  # writes on calls more than 5 min after the run's previous call, when the prompt cache had expired.
+  # writes on calls that came after the prompt cache had expired.
   if declare -F db_on >/dev/null && db_on; then
     # Ids are checked above, so the list is safe inside the quotes.
     local keep="(run IS NULL OR run NOT IN (SELECT value FROM json_each('${test:-[]}')))"
@@ -343,8 +341,8 @@ _stats_add_rows() {
     "$usage" 2>/dev/null || echo '{}')"
   fi
   # A session goes direct to the API, not through the proxy, and its cost prices every token at the
-  # main model (_snapshot_agent_json), so its spend counts there, as the main agent only.
-  # $llm goes in as a file: it passed 128 KB, the most one argument can hold, and every session row was lost.
+  # main model, so its spend counts there, as the main agent only.
+  # $llm goes in as a file: it can pass the size one argument can hold, and every session row is then lost.
   sess="$(_session_records | jq -sc --slurpfile L <(printf '%s' "$llm") --arg cm "${FXA_AGENT_MODEL:-claude-opus-5-5}" --arg xm "${FXA_CODEX_MODEL:-gpt-6-astra}" '
     $L[0] as $llm |
     def n: if . == null or . == "" then null else (tonumber? // null) end;
@@ -367,9 +365,9 @@ _stats_add_rows() {
           live: ((.state // "") | IN("starting", "active", "wrapping")) })' 2>/dev/null || echo '[]')"
   jobs='[]'
   [ -s "${PIPE_STATE_DIR}/job-costs.jsonl" ] && jobs="$(jq -sc --slurpfile L <(printf '%s' "$llm") "$_STATS_JOB_ROW"'map(jobrow($L[0]))' "${PIPE_STATE_DIR}/job-costs.jsonl" 2>/dev/null || echo '[]')"
-  # Quick answers from the answer runner (lib/answer.sh): one row each, so Spend counts them.
+  # Quick answers from the answer runner: one row each, so Spend counts them.
   local asks='[]' athreads='{}'
-  # The Slack thread of each answer: written since 2026-10-06, and for older ones from the LLM calls.
+  # The Slack thread of each answer: from its record, and for older ones from the LLM calls.
   if declare -F db_on >/dev/null && db_on; then
     athreads="$(db_json "SELECT run, max(thread) AS thread FROM llm_calls WHERE run LIKE 'ask-%' AND thread IS NOT NULL GROUP BY run;" \
       | jq -c 'map({key: .run, value: .thread}) | from_entries' 2>/dev/null || echo '{}')"
@@ -379,13 +377,13 @@ _stats_add_rows() {
           usd: (($llm.runs[.id] // .cost_usd // 0) * 100 | round / 100), min: ((.secs // 0) / 60 | round), secs, turns, model: "", models: ($llm.run_models[.id] // null), pr: false,
           thread: (.thread // $th[.id]), q: (.q // null) })' \
       "${PIPE_STATE_DIR}/answers.jsonl" 2>/dev/null || echo '[]')"
-  # Files, not arguments: one argument stops at 128 KB, and the sessions list passed it on 2026-10-03.
+  # Files, not arguments: one argument has a size limit, and the sessions list can pass it.
   jq -c --slurpfile s <(printf '%s' "${sess:-[]}") --slurpfile j <(printf '%s' "${jobs:-[]}") --slurpfile a <(printf '%s' "${asks:-[]}") \
     --slurpfile l <(printf '%s' "$llm") '.rows += $s[0] + $j[0] + $a[0] | .llm = $l[0]'
 }
 
 # _pipeline_prs <state> <limit> <json fields>   The pipeline's PRs, newest first, once each: those with its label, and
-# the recent ones its App opened (a repo with no auto label, such as syncstorage-rs, still lists them). GitHub search
+# the recent ones its App opened (a repo with no auto label still lists them). GitHub search
 # cannot name the App in every org, so the author is matched from a plain list. Exit 1 when both reads fail.
 _pipeline_prs() {
   local a b
@@ -393,16 +391,15 @@ _pipeline_prs() {
   b="$(gh pr list --repo "${PIPE_REPO_SLUG:-mozilla/fxa}" --state "$1" --limit "$(( $2 < 300 ? 300 : $2 ))" --json "$3,author" 2>/dev/null \
     | jq -c --arg a "${FXA_PR_AUTHOR:-app/fxagent-app}" 'map(select(.author.login == $a) | del(.author))' 2>/dev/null)" || b=""
   [ -n "$a$b" ] || return 1
-  # Files, not arguments: 1000 PRs with their urls pass the 128 KB one argument can hold.
+  # Files, not arguments: a long PR list passes the size one argument can hold.
   jq -cn --slurpfile a <(printf '%s' "${a:-[]}") --slurpfile b <(printf '%s' "${b:-[]}") --argjson n "$2" \
     '$a[0] as $a | $b[0] as $b | ($a | map(.number)) as $have | $a + ($b | map(select(.number as $x | $have | index($x) | not))) | .[0:$n]'
 }
 
-# _stats_prs_fresh <file>   The PR list was read in the last 10 minutes.
 _stats_prs_fresh() { [ -s "$1" ] && [ $(( $(date +%s) - $(_mtime "$1") )) -le 600 ]; }
 
-# _stats_prs_refresh <state dir>   Read the loaded team's PR list into <dir>/prs.json when it is older than
-# 10 minutes: the list takes about 6 s to read. A failed read keeps the last list. A read-only team has no PRs.
+# _stats_prs_refresh <state dir>   Read the loaded team's PR list into <dir>/prs.json when it is stale:
+# the list is slow to read. A failed read keeps the last list. A read-only team has no PRs.
 _stats_prs_refresh() {
   local f="$1/prs.json" t=""
   [ "${PIPE_PR_OPEN:-1}" != 0 ] || return 0
@@ -416,7 +413,7 @@ _stats_prs_refresh() {
 # <repo> for a list read before the url was) and team, and its ticket's assignee and status from the dir's *.jira.json.
 _stats_prs_list() {
   [ -s "$1/prs.json" ] || return 0
-  # One jq for all the files: a jq for each file made the stats feed miss its 30 s limit.
+  # One jq for all the files: a jq for each file made the stats feed miss its time limit.
   local jm; jm="$(jq -nc 'reduce inputs as $x ({}; . + {(input_filename | sub(".*/"; "") | sub("\\.jira\\.json$"; "")): $x})' \
     "$1"/*.jira.json 2>/dev/null)" || jm='{}'
   jq -c --argjson jm "$jm" --arg team "$2" --arg repo "$3" 'map({ n: .number, title, state, created: .createdAt, merged: .mergedAt, closed: .closedAt,
@@ -433,13 +430,13 @@ _stats_add_prs() {
   local f="${PIPE_STATE_DIR}/prs.json" teams="" p="" d="" lists="" at=null
   _stats_prs_refresh "$PIPE_STATE_DIR"
   teams="$(_stats_teams)"
-  # Another team's list needs its repo and token (the gh wrapper mints it for FXA_PIPELINE). A new ctl process
-  # loads the team: a second pipeline_load in this shell keeps FxA's PIPE_REPO_SLUG. It refreshes in the
-  # background, so four reads do not pass the feed's 30 s limit; the feed shows the list that is there.
+  # Another team's list needs its repo and token. A new ctl process loads the team: a second
+  # pipeline_load in this shell keeps the first team's repo. It refreshes in the background,
+  # so the reads do not pass the feed's time limit; the feed shows the list that is there.
   for p in $teams; do
     d="${HOME}/.claude/state/${p}"
     ! _stats_prs_fresh "$d/prs.json" || continue
-    # A read-only team writes no list and a failed read keeps the old one: try each team at most every 10 minutes.
+    # A read-only team writes no list and a failed read keeps the old one: a marker limits how often each team is tried.
     [ ! -e "$d/prs.tried" ] || [ $(( $(date +%s) - $(_mtime "$d/prs.tried") )) -ge 600 ] || continue
     touch "$d/prs.tried"
     ( [ ! -d "$d/prs.lock" ] || [ $(( $(date +%s) - $(_mtime "$d/prs.lock") )) -lt 600 ] || rmdir "$d/prs.lock"
@@ -449,8 +446,8 @@ _stats_add_prs() {
   done
   lists="$(_stats_prs_list "$PIPE_STATE_DIR" "${PIPE_PROFILE:-fxa}" "${PIPE_REPO_SLUG:-mozilla/fxa}"
     for p in $teams; do _stats_prs_list "${HOME}/.claude/state/${p}" "$p" ""; done)"
-  # No list at all (gh failed from the start) is null, not empty; prs_at is this team's list time (it
-  # refreshes every 10 min), so a page can tell an old list from a live one.
+  # No list at all (gh failed from the start) is null, not empty; prs_at is this team's list time,
+  # so a page can tell an old list from a live one.
   [ -n "$lists" ] || { jq -c '.prs = null | .prs_at = null'; return; }
   [ ! -s "$f" ] || at="$(_mtime "$f")"
   # A PR is one (repo, number): a team that shares a repo lists it too. Its team is the team of the work on it,
@@ -491,7 +488,7 @@ _stats_add_pipeline() {
       passes: length, work: (map(select(.work)) | length), max_queued: (map(.queued) | max), inflight: (last | .inflight),
       awaiting: (last | .awaiting), merged: (map(.merged // 0) | add), rejected: (map(.rejected // 0) | add),
       woke: (map(.woke // {} | to_entries[]) | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries)}) | .[-14:]' "${PIPE_STATE_DIR}/passes.jsonl" 2>/dev/null || echo '[]')"
-  # Each queued ticket's wait to its first run, in one jq: a read of the runs file for each ticket took 10 s.
+  # Each queued ticket's wait to its first run, in one jq: a read of the runs file for each ticket was slow.
   waits="$({ grep -H '' "${PIPE_STATE_DIR}"/*.queued-at 2>/dev/null || true; } | jq -Rsc --slurpfile runs "$PIPE_RUNS_FILE" '
     ($runs | map(select(.recorded_at != null)) | group_by(.issue) | map({key: (.[0].issue | tostring), value: (map(.recorded_at) | min)}) | from_entries) as $first
     | [split("\n")[] | capture("^(?:[^:]*/)?(?<k>[^/:]+)\\.queued-at:(?<q>.*)$")? | .q |= gsub("[^0-9]"; "") | select(.q != "")
@@ -512,7 +509,7 @@ _stats_add_rounds() {
   local rounds; rounds="$({ grep -H '' "${PIPE_STATE_DIR}"/*.attempts "${PIPE_STATE_DIR}"/*.feedback-rounds "${PIPE_STATE_DIR}"/*.feedback-admin-rounds "${PIPE_STATE_DIR}"/*.feedback-waiting 2>/dev/null || true; } | jq -Rsc '
     [split("\n")[] | capture("^(?:[^:]*/)?(?<k>[^/.:]+)\\.(?<w>[^/:]+):(?<n>.*)$")?]
     | reduce .[] as $x ({}; .[$x.k][$x.w] = ($x.n | gsub("[^0-9]"; "") | .[0:10] | if . == "" then 0 else tonumber end))' 2>/dev/null)" || rounds='{}'
-  # review_waiting: seconds left in a person's review window (gh_feedback writes its end), null when none.
+  # review_waiting: seconds left in a person's review window, null when none.
   jq -c --argjson r "$rounds" --argjson now "$(date +%s)" '.tickets |= with_entries(.value += { attempts: ($r[.key].attempts // 0), feedback_rounds: ($r[.key]["feedback-rounds"] // 0),
     admin_rounds: ($r[.key]["feedback-admin-rounds"] // 0),
     review_waiting: (($r[.key]["feedback-waiting"] // 0) - $now | if . > 0 then . else null end) })'
@@ -568,9 +565,8 @@ _snapshot_runner_row() {
 }
 
 # _snapshot_sessions <now>   Session records plus what each agent is doing.
-# Every session the host keeps is listed: paused and PR-open ones are not over,
-# and session_prune bounds the list at FXA_SESSION_RETAIN_DAYS. A dev or dry-run
-# session is listed only while it is live (fxadb.is_over_test).
+# Every session the host keeps is listed: paused and PR-open ones are not over.
+# A dev or dry-run session is listed only while it is live.
 _snapshot_sessions() {
   local now="$1" f tmp live db=""; tmp="$(mktemp -d)"
   # Only a live session needs its own shell (it probes the runner over ssh).
@@ -584,7 +580,7 @@ _snapshot_sessions() {
     [ -f "$f" ] || continue
     ( _snapshot_session_row "$f" "$now" > "${tmp}/$(basename "$f")" 2>/dev/null ) &
   done
-  # The rest in one process: a shell and several jq per row took 11 s at 500 sessions.
+  # The rest in one process: a shell and several jq per row is slow with many sessions.
   _snapshot_quiet_rows "$db" > "${tmp}/quiet.rows" 2>/dev/null || true
   wait
   # No rows is the normal case; cat's failure must not add a second [].
@@ -593,7 +589,7 @@ _snapshot_sessions() {
 }
 
 # _snapshot_quiet_rows [db]   Every session that is not live, as JSON lines: the record
-# with its request (300 chars) and media, the same shape a live row has. With a
+# with its request and media, the same shape a live row has. With a
 # database path, the records come from the store, else from the files.
 _snapshot_quiet_rows() {
   python3 -c '
@@ -628,7 +624,7 @@ _snapshot_session_row() {
     agent="$(tail -n +2 "$t" > "${t}.j"; _snapshot_agent_json "${t}.j" "$now")"
     [ -n "$mtime" ] && [ "$mtime" -gt 0 ] && [ "$agent" != null ] && \
       agent="$(jq -c --argjson i "$(( now > mtime ? now - mtime : 0 ))" '.idle_seconds = $i' <<< "$agent")"
-    # The proxy's total so far: the transcript prices the main agent only, and only its last 2000 events.
+    # The proxy's total so far: the transcript prices the main agent only, and only its last events.
     [ "$agent" != null ] && agent="$(_session_proxy_cost "$key" "$agent")"
     rm -f "$t" "${t}.j"
     _session_turn_running "$key" && alive=true
@@ -644,29 +640,28 @@ _snapshot_session_row() {
     '. + {agent: $agent, agent_alive: $alive, request: $request, media: $media}' "$f"
 }
 
-# snapshot_agents_json   The fast feed: runners, pool and instances, with no Jira
-# or GitHub, so it can run every 30 s while the slow full snapshot runs every few
-# minutes. The page merges the two by key.
 # _snapshot_slots   Sets the caller's free (a JSON list) and cap. A slot read that fails (the Jira inflight
 # read) is "slots unknown": cap and free null, not 0 and [], so the page says neither "no slot is free" nor "held".
 _snapshot_slots() {
   local slots frc=0; slots="$(cmd_freeslots 2>/dev/null)" || frc=$?
   free="$(printf '%s' "$slots" | jq -R -s 'split("\n") | map(select(length > 0))')"
-  # The cap from this one slot list, as cmd_launchcap computes it: a second Jira read could fail and read 0.
+  # The cap from this one slot list: a second Jira read could fail and read 0.
   if [ "$frc" = 0 ]; then
     cap="$( [ "${FXA_VM_BACKEND:-tart}" = gce ] && echo "${PIPE_MAX_LAUNCHES_GCE:-5}" || echo "${PIPE_MAX_LAUNCHES_TART:-1}" )"
     local n; n="$(printf '%s' "$slots" | grep -c . || true)"; if [ "${n:-0}" -lt "$cap" ]; then cap="${n:-0}"; fi
   else cap=null; free=null; fi
 }
 
+# snapshot_agents_json   The fast feed: runners, pool and instances, with no Jira
+# or GitHub, so it can run more often than the slow full snapshot.
 snapshot_agents_json() {
   local started now; started="$(date +%s)"; now="$started"
   # Fill the instance-state memo here, in the parent shell, so every $(...)
   # below inherits it instead of paying its own instance list.
   vm_is_running __prime >/dev/null 2>&1 || true
   local meta tmp; tmp="$(mktemp -d)"
-  # One subshell per runner: each pays an rsync and an ssh through IAP, about
-  # six seconds apiece, and the feed should cost one runner's worth, not the sum.
+  # One subshell per runner: each pays an rsync and an ssh through IAP,
+  # and the feed should cost one runner's worth, not the sum.
   for meta in "${LOG_DIR}"/*.meta; do
     [ -f "$meta" ] || continue
     ( _snapshot_runner_row "$meta" "$now" > "${tmp}/$(basename "$meta").row" 2>/dev/null ) &
@@ -692,7 +687,7 @@ snapshot_agents_json() {
   _snapshot_slots
   [ -n "${FXA_SNAPSHOT_TIMING:-}" ] && echo "slots: $(( $(date +%s) - started ))s" >&2
   today="$(_snapshot_today)"
-  # sessions goes to jq as a file below: as an argument it passed the 128 KB limit (exit 126).
+  # sessions goes to jq as a file below: as an argument it can pass the size limit.
   local sessions fcs; sessions="$(_snapshot_sessions "$now")"; fcs="$(_fc_state)"
   [ -n "${FXA_SNAPSHOT_TIMING:-}" ] && echo "sessions: $(( $(date +%s) - started ))s" >&2
   jq -n --arg at "$(date -u +%FT%TZ)" --argjson secs "$(( $(date +%s) - started ))" \
@@ -713,10 +708,10 @@ snapshot_agents_json() {
        today: $today }'
 }
 
-# _snapshot_today   Runs recorded today (UTC). The footer keeps all time.
+# _snapshot_today   Runs recorded today (UTC).
 _snapshot_today() {
   [ -f "$PIPE_RUNS_FILE" ] || { echo 'null'; return 0; }
-  # The passes and triage runs themselves (infra/gce/claude-job.sh), today.
+  # The passes and triage runs themselves, today.
   local jobs; jobs="$(jq -s --arg d "$(date -u +%F)" 'map(select((.at // "") | startswith($d)))
     | {runs: length, cost_usd: ([.[].cost_usd // 0] | add // 0 | .*100 | round / 100)}' \
     "${PIPE_STATE_DIR}/job-costs.jsonl" 2>/dev/null || echo null)"
@@ -746,7 +741,7 @@ snapshot_json() {
   local all_queue_items q; q="$(pipeline_queue_jql all)" && all_queue_items="$(jira_items_json "$q")" || all_queue_items=null
   inflight_items="$(jira_items_in_state inflight)" || inflight_items=null
   done_items="$(jira_items_in_state done)" || done_items=null
-  # A blocked ticket someone closed or cancelled keeps its label (drain still reads it), but nobody waits on it.
+  # A blocked ticket someone closed or cancelled keeps its label, but nobody waits on it.
   blocked_items="$(jira_items_in_state blocked 'statusCategory != Done')" || blocked_items=null
 
   local queue inflight_keys done_keys
@@ -770,7 +765,7 @@ snapshot_json() {
   local open_prs; open_prs="$(_pipeline_prs open 100 number,headRefName,title,createdAt \
     | jq -c 'map({number, title, created: .createdAt, branch: .headRefName,
         key: (.headRefName | ascii_upcase | capture("^(?<k>[A-Z][A-Z0-9]+-[0-9]+)$").k // null)})' 2>/dev/null || echo null)"
-  # Recently merged PRs with the label, for the page's Done tab.
+  # Recently merged PRs with the label.
   local merged_cap=30 merged_prs; merged_prs="$(_pipeline_prs merged "$merged_cap" number,headRefName,title,createdAt,mergedAt,mergedBy \
     | jq -c 'map({number, title, created: .createdAt, merged: .mergedAt, merged_by: (.mergedBy.login // null),
         key: (.headRefName | ascii_upcase | capture("^(?<k>[A-Z][A-Z0-9]+-[0-9]+)$").k // null)})' 2>/dev/null || echo null)"
@@ -882,7 +877,7 @@ snapshot_json() {
          telemetry: $telemetry }'
 }
 
-# _fc_state   The Firecracker host for the Sandboxes page: none (no host set), up or down.
+# _fc_state   The Firecracker host's state for the Sandboxes page.
 _fc_state() {
   [ -n "${FXA_FC_HOST:-}" ] || { echo none; return; }
   declare -F _fc_up >/dev/null && _fc_up && echo up || echo down

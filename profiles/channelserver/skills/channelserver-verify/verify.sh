@@ -9,7 +9,7 @@ done_() { echo; echo "== verdict"; printf '%s\n' "${rows[@]}"; exit "$rc"; }
 [ -f /run/fxa-profile/ready ] || { echo "FAIL: the profile is not ready: $(cat /run/fxa-profile/failed 2>/dev/null || echo 'see /var/log/profile-boot.log')"; exit 1; }
 cd "$S" || exit 2
 
-# GCE starts FxA on demand; it pairs through :8058 (PAIRING_SERVER_BASE_URI in /etc/agent-env.sh).
+# FxA starts on demand, so it may not run yet.
 if ! curl -sf -m 5 -o /dev/null localhost:3030/.well-known/fxa-client-configuration; then
   echo "== fxa-start (FxA is not running; a few minutes)"
   ( cd "$FXA" && source /etc/agent-env.sh && fxa-start ) > /tmp/channelserver-verify-fxa-start.log 2>&1 \

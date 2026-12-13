@@ -112,7 +112,7 @@ export function CheckBars({ ok, fail, running }: CheckBarsProps) {
   if (ok == null && fail == null && running == null) return <Unknown reason="No CI result" />;
   const total = (ok ?? 0) + (fail ?? 0) + (running ?? 0);
   if (total === 0) return null;
-  // Past 30 checks the bars scale down, so a long run keeps its width.
+  // Past a cap the bars scale down, so a long run keeps its width.
   const scale = total > 30 ? 30 / total : 1;
   const w = (n: number | null) => (n != null && n > 0 ? Math.max(1, Math.round(n * scale)) : 0);
   const label = `${ok ?? '?'} passed, ${fail ?? '?'} failed, ${running ?? '?'} running`;

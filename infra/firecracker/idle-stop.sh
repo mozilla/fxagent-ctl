@@ -1,13 +1,13 @@
 #!/bin/bash
-# fc-idle-stop: power the host off after FC_IDLE_MIN minutes with no slot in use. Any controller can start the host, so the host decides the stop.
-# Run as root every minute by fc-idle-stop.timer.
+# fc-idle-stop: power the host off when no slot is in use. Any controller can start the host, so the host decides the stop.
+# Run as root.
 set -u
 FC="${FC_ROOT:-/fc}"; idle="${FC_IDLE_MIN:-30}"; mark="$FC/run/last-busy"
 mkdir -p "$FC/run"
 now="$(date +%s)"; booted="${FC_BOOTED:-$(( now - $(cut -d. -f1 /proc/uptime) ))}"  # FC_BOOTED: for the check
 # A mark from before this boot counts from the boot: a fresh host is not idle yet.
 [ -f "$mark" ] && [ "$(stat -c %Y "$mark")" -ge "$booted" ] || touch -d "@$booted" "$mark"
-# A dev slot (lib/devslot.sh) with no sync or run for FC_DEV_IDLE_MIN is stopped.
+# A dev slot with no sync or run for FC_DEV_IDLE_MIN is stopped.
 for m in "$FC"/slots/*/meta; do
   [ -f "$m" ] || continue
   case "$(cut -f1 "$m")" in *-dev-*) ;; *) continue ;; esac
@@ -16,7 +16,7 @@ for m in "$FC"/slots/*/meta; do
     ${FC_CMD:-/usr/local/sbin/fc} stop "$(basename "$(dirname "$m")")" || true
   fi
 done
-# A hung guest that its controller failed to delete would keep the host up for good: stop a slot silent on ssh for FC_DEAD_MIN (not in its first 2 min).
+# A hung guest that its controller failed to delete would keep the host up for good: stop a slot that stays silent on ssh, but not one that just started.
 probe() { timeout 3 bash -c ": </dev/tcp/$1/22" 2>/dev/null; }
 ${FC_CMD:-/usr/local/sbin/fc} list | while IFS=$'\t' read -r n label ip age; do
   [ "$age" -ge 120 ] 2>/dev/null || continue

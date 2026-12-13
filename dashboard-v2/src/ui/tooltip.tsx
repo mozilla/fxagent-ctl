@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui tooltip (new-york, radix-ui 1.8.1): token classes, no arrow, no open motion.
+// Adapted from shadcn/ui tooltip (new-york): token classes, no arrow, no open motion.
 import { Tooltip as T } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cx } from './tone';

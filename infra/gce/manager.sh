@@ -5,15 +5,14 @@
 #     after a push from the laptop; restarts only the services already running.
 #   bash infra/gce/manager.sh oauth [project] [zone]  (FXA_OAUTH_ONLY=<connector>: only that one) sign the MCP gateway in to
 #     Runlayer in your browser; the refresh token goes straight to the VM.
-# Sends your Claude setup (CLAUDE.md, settings, hooks, skills) and the .env
-# files without their secrets, then runs manager-setup.sh on the VM as root.
-# The secrets come from Secret Manager on the VM (fxa-secrets.service).
+# Sends your Claude setup and the .env files without their secrets, then runs
+# manager-setup.sh on the VM as root. The secrets come from Secret Manager on the VM.
 set -euo pipefail
 MODE=provision; case "${1:-}" in sync|oauth) MODE="$1"; shift ;; esac
 P="${1:-moz-fx-dev-vbudhram-sandbox}" Z="${2:-us-central1-b}" VM=fxa-manager
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BOT="${ROOT}/../fxa-agent-bot"
-# The shared connection vm.sh opens (on_vm) when it is up: plain ssh over it, not a new 5 s gcloud ssh.
+# The shared connection, when it is up: plain ssh over it is faster than a new gcloud ssh.
 ssh_vm() {
   local m="$HOME/.ssh/fxa-mux-$VM"
   if ssh -S "$m" -O check x 2>/dev/null; then ssh -S "$m" -o ControlMaster=no x "$1"
@@ -93,7 +92,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 grep -vE '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|FXA_GCE_SERVICE_ACCOUNT|GITHUB_APP_PEM|FXA_GCE_SSH_DIRECT)=' "${ROOT}/.env" | grep -E '^[A-Z_]+=' > "$tmp/ctl.env.base"
 { echo "GITHUB_APP_PEM=/home/fxa/.config/fxa/github-app.pem"
   echo "FXA_GCE_SSH_DIRECT=1"
-  # e2-standard-4 plus its 200 GB balanced disk, list price: the dashboard's always-on cost.
+  # The VM's list price with its disk: the dashboard's always-on cost.
   echo "FXA_MANAGER_HOURLY_USD=0.16"
   # Runners reach Claude through the proxy on this VM, never with the key,
   # and MCP tools through the gateway beside it.

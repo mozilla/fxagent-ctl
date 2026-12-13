@@ -29,7 +29,7 @@ IAP_KEYS_URL = "https://www.gstatic.com/iap/verify/public_key"
 NOVNC_PORT = 6080
 MANAGER_URL = os.environ.get("MANAGER_URL", "").rstrip("/")
 # Empty: anyone IAP lets in may see the dashboard. Else only these emails, and every email of a domain listed as @domain.
-# A domain entry admits viewing only: watching a gated team's session stays with the emails named here (see watch).
+# A domain entry admits viewing only: watching a gated team's session stays with the emails named here.
 DASHBOARD_USERS = {e.strip().lower() for e in os.environ.get("DASHBOARD_USERS", "").split(",") if e.strip()}
 
 
@@ -37,7 +37,7 @@ def may_view(email):
     email = (email or "").lower()
     return bool(email) and (not DASHBOARD_USERS or email in DASHBOARD_USERS
                             or any(u.startswith("@") and email.endswith(u) for u in DASHBOARD_USERS))
-# The key the dashboard checks the signed user with (secret fxa-dashboard-hmac). Empty: no user is
+# The key the dashboard checks the signed user with. Empty: no user is
 # signed, so the dashboard refuses every write that needs one.
 DASHBOARD_HMAC = os.environ.get("DASHBOARD_HMAC", "").strip().encode()
 
@@ -61,7 +61,7 @@ async def iap_email(request):
     except Exception:
         return None
     age = time.time() - _certs["at"]
-    # IAP rotates its keys: a new kid fetches them again, at most once a minute.
+    # IAP rotates its keys: a new kid fetches them again, but not on every request.
     if age > 3600 or (kid not in _certs["keys"] and age > 60):
         try:
             async with request.app["http"].get(IAP_KEYS_URL) as r:
@@ -69,7 +69,7 @@ async def iap_email(request):
                 _certs.update(at=time.time(), keys=await r.json())
         except Exception as exc:
             print(f"iap keys fetch failed: {type(exc).__name__}: {exc}", flush=True)
-            _certs["at"] = max(_certs["at"], time.time() - 3540)  # try again in a minute, not on every request
+            _certs["at"] = max(_certs["at"], time.time() - 3540)  # try again soon, not on every request
     try:
         claims = jwt.decode(token, certs=_certs["keys"], audience=AUDIENCE)
     except Exception as exc:
@@ -211,9 +211,9 @@ async def dashboard(request):
             except (ConnectionResetError, aiohttp.ClientError):
                 pass  # the viewer or the dashboard left
             return resp
-        # A body over 64 KB (the stats copy is over 1 MB) is gzipped in a thread, so other viewers do not wait.
+        # A large body is gzipped in a thread, so other viewers do not wait.
         resp = web.Response(status=r.status, body=await r.read(), headers=keep, zlib_executor_size=65536)
-        # The page, its JSON, scripts and styles shrink 3-8x; media (png, jpg, mp4, webm) is compressed already.
+        # The page, its JSON, scripts and styles shrink well; media is compressed already.
         if r.content_type in ("text/html", "application/json", "text/javascript", "application/javascript", "text/css"):
             resp.enable_compression()
         return resp

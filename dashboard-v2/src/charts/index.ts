@@ -1,4 +1,3 @@
-// The chart props; the charts are in the files next to this one.
 import type { ReactNode } from 'react';
 import type { Tone, Toned } from '../ui';
 
@@ -71,7 +70,7 @@ export type StripPlotProps = ChartA11y & { groups: StripGroup[]; unit: string };
 export type BeltProps = Toned & { stops: readonly string[]; at: number; live?: boolean };
 
 export type TerminalState = 'running' | 'waiting on you' | 'connecting…' | 'output unavailable';
-/** Append-only lines in a 200-line window; the cursor blinks only while running. */
+/** Append-only lines in a fixed window; the cursor blinks only while running. */
 export type TerminalProps = { title: string; lines: string[]; state: TerminalState };
 
 export { ChartFrame } from './frame';

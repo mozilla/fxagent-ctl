@@ -1,21 +1,6 @@
 #!/bin/bash
-# runtime-claude.sh: Claude Code as the agent inside the VM.
-#
-# The runtime contract. Every lib/runtime-<name>.sh defines these, and
-# agent.sh calls only these; nothing else in the tree may branch on the runtime.
-#   runtime_setup_config <name>            prepare the agent's $HOME config in the VM
-#   runtime_inject_auth <workspace>        stage credentials in the workspace
-#   runtime_write_prompt <prompt> <ws>     write the prompt (and any sidecar) into <ws>
-#   runtime_launch_cmd                     print the shell string screen runs
-#   runtime_submit_prompt <full> <name>    deliver the prompt after launch, if needed
-#   runtime_alive_pattern                  pgrep -f pattern for a live agent process
-#   runtime_prompt_header <key> <summary>  first lines of the rendered prompt
-#   runtime_prompt_handoff_step            step 9 of the prompt: how to hand off
-#   runtime_skill_ref <skill>              how the prompt names a skill
-#   runtime_prompt_max_chars               0 = unlimited
-#
-# Claude's pieces already exist in agent.sh; this file only maps the contract
-# onto them so the two launch sites stop carrying their own copies.
+# The runtime contract: every runtime file defines the same runtime_* functions,
+# and nothing else in the tree may branch on the runtime.
 
 [ -n "${_FXA_RUNTIME_LOADED:-}" ] && return 0
 _FXA_RUNTIME_LOADED=claude
@@ -32,11 +17,11 @@ runtime_inject_auth() {
 }
 
 # `claude -p` takes the prompt as an argument, newlines intact. A TUI paste let
-# runs idle up to 57 min while they looked healthy; /goal works the same in -p.
-# The launch is a script so that $(cat prompt) expands in the VM, not on the host
-# inside agent.sh's double quotes. Not stdin: a SessionStart hook consumes it.
-# FXA_AGENT_EFFORT (unset: medium; empty: the CLI default) must stay fixed for a run:
-# a change invalidates the prompt cache, and cache reads are 63% of a run's cost.
+# runs idle while they looked healthy; /goal works the same in -p.
+# The launch is a script so that $(cat prompt) expands in the VM, not on the host.
+# Not stdin: a SessionStart hook consumes it.
+# FXA_AGENT_EFFORT must stay fixed for a run: a change invalidates the prompt cache,
+# and cache reads are most of a run's cost.
 runtime_write_prompt() {
   local prompt="$1" workspace_dir="$2"
   local effort=""
@@ -44,7 +29,7 @@ runtime_write_prompt() {
   printf '%s\n' "$prompt" | slot_write "${workspace_dir}/.fxa-auto-prompt.txt"
   local partial="" out="tee -a /workspace/.fxa-auto-claude.jsonl"
   [ "${FXA_SESSION_MODE:-}" = 1 ] && { partial="$_SESSION_CLAUDE_PARTIAL"; out=": > /workspace/.fxa-auto-stream.jsonl; ${_SESSION_CLAUDE_SPLIT}"; }
-  # A team stack: each repo's CLAUDE.md, rules, skills and agents load (lib/trees.sh).
+  # A team stack: each repo's CLAUDE.md, rules, skills and agents load.
   local trees; trees="$({ trees_claude_flags "$(cat "${workspace_dir}/.fxa-trees-untrusted" 2>/dev/null)" < "${workspace_dir}/.fxa-trees.tsv"; } 2>/dev/null || true)"
   slot_write "${workspace_dir}/.fxa-auto-launch.sh" <<LAUNCH
 test -f /workspace/.fxa-auto-token && source /workspace/.fxa-auto-token && rm -f /workspace/.fxa-auto-token
@@ -95,8 +80,8 @@ STEP
 
 runtime_skill_ref() { printf '/%s' "$1"; }
 
-# Claude Code rejects a /goal over 4000 chars. In -p mode the run then ends at
-# once with num_turns 0 and no error flag; `progress` reports it as goal-rejected.
+# Claude Code rejects a /goal that is too long. In -p mode the run then ends at
+# once with num_turns 0 and no error flag.
 runtime_prompt_max_chars() { printf '%s' "${FXA_GOAL_MAX_CHARS:-4000}"; }
 
 # A human attaching to the TUI may need to re-authenticate, so the credential is re-staged.

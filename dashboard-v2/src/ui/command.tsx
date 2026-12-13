@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui command (new-york, cmdk 1.1.1): the command palette, token classes, no search icon.
+// Adapted from shadcn/ui command (new-york): the command palette, token classes, no search icon.
 import { Command as C } from 'cmdk';
 import { Dialog as D } from 'radix-ui';
 import type { ComponentProps } from 'react';

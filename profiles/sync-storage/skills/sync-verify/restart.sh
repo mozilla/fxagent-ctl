@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Restart the local syncserver on the last build and wait for its heartbeat.
 set -uo pipefail
 W="${SYNC_WORKSPACE:-/workspace}"; [ -f "$W/Cargo.toml" ] || W="${SYNC_REPO:-/home/agent/syncstorage}"
 cd "$W" || exit 2

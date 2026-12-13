@@ -1,5 +1,4 @@
-# A team's own runner image: fxa-dev-base plus profiles/<team>/image.sh, as the family fxa-dev-<team>.
-# Build: fxa-sandbox-ctl --backend gce image build --team <team>
+# A team's own runner image: the base image plus the team's image.sh.
 packer {
   required_plugins {
     googlecompute = {

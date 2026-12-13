@@ -1,4 +1,4 @@
-// The Recharts part of OvChart, in its own chunk: Recharts is about half of the Overview first view.
+// The Recharts part of OvChart, in its own chunk: Recharts is large.
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Point, Series } from './chart';
 

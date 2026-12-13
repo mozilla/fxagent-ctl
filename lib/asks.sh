@@ -1,6 +1,5 @@
 #!/bin/bash
-# asks.sh: host actions the agent asks for with 'host: <action> <args>' lines at the end of a turn.
-# The host runs one only when a team admin's own words of that turn name the action and its target,
+# The host runs a host action only when a team admin's own words of that turn name the action and its target,
 # or a team admin taps its card. The runner never holds a token.
 
 _ASKS_MAX=20
@@ -24,7 +23,7 @@ asks_from_queue() {
 # asks_take <key> <events json>   Queue a turn end's asks, with the role of that turn, for the asks job.
 asks_take() {
   local key="$1" asks f="${SESSION_DIR}/${1}.asks.jsonl"
-  # A 'target' line is lib/targets.sh's (targets_events).
+  # A 'target' line is not a host action.
   asks="$(jq -c '[.[] | select(.type == "turn_end" or .type == "question") | (.asks // [])[] | select(test("^target\\s") | not)] | .[0:10]' <<< "$2" 2>/dev/null || echo '[]')"
   [ "$asks" != '[]' ] || return 0
   jq -nc --argjson a "$asks" --arg adm "$(session_get "$key" turn_admin)" --arg who "$(session_get "$key" turn_asker)" \
@@ -40,7 +39,7 @@ _ask_bg() {
   return 0
 }
 
-# _ask_run <cmd...>   The last 3 lines of an ask, as one line. Through a file: a background job of the ask can hold a pipe open.
+# _ask_run <cmd...>   The last lines of an ask, as one line. Through a file: a background job of the ask can hold a pipe open.
 _ask_run() {
   local t; t="$(mktemp)"
   "$@" > "$t" 2>&1 < /dev/null || true
@@ -115,8 +114,8 @@ _asks_jira_ours() {
   [[ "$1" =~ ^${p}-[0-9]+$ ]] || { echo "refused: ${1:-an empty key} is not a ticket of the ${p} project."; return 1; }
 }
 
-# _asks_words <key> <turn> <line>   A team admin's own words of that turn name the action and its exact target:
-# the PR (its URL, owner/repo#N, "PR N", or "#N" with one work repo) or the repo. Records the clause's one use.
+# _asks_words <key> <turn> <line>   A team admin's own words of that turn name the action and its exact target.
+# Records the clause's one use.
 _asks_words() {
   local key="$1" turn="$2" action rest verb a u="" pr slug num url
   [[ "$turn" =~ ^[0-9]+$ ]] || return 1
@@ -141,7 +140,7 @@ _asks_words() {
 }
 
 # _asks_repo_row <owner/repo or its URL>   The team record's row for a repo: "slug path role [base]".
-# A team with no rows (FxA's conf) has its one work repo.
+# A team with no rows has its one work repo.
 _asks_repo_row() {
   local want="${1%.git}" s p r b
   want="${want#https://github.com/}"
@@ -205,7 +204,7 @@ _ask_gh() {
       gh api -X POST "repos/${slug}/pulls/${num}/requested_reviewers" "${who[@]}" >/dev/null 2>&1 \
         && echo "done: asked $(printf '%s ' ${args[@]+"${args[@]}"} | sed 's/ *$//') to review ${url}." || { echo "failed: GitHub refused the review request on ${url}."; return 1; } ;;
     comment)
-      # An allowed card posts the body it showed (_ASKS_BODY, set by asks_confirm), not the file now on the runner.
+      # An allowed card posts the body it showed, not the file now on the runner.
       local body="${_ASKS_BODY:-}"; [ -n "$body" ] || body="$(_ask_comment_body "$key")"
       [ -n "$(tr -d '[:space:]' <<< "$body")" ] || { echo "refused: write the comment to /workspace/.fxa-host-comment.md first."; return 1; }
       # The admin's words name only the action, so the body gets the card's PII check here too.
@@ -287,8 +286,7 @@ _ask_rerun() {
   echo "done: reran the failed jobs of ${n} CI run(s) on ${url}."
 }
 
-# A release ask: 'release train=<N> [sha=..] [dry_run=true|false]' or 'smoke tag=<tag> [environment=stage|production]'.
-# It dispatches only the workflows the team record names, on the team's work repo; the workflow does every release check.
+# A release ask dispatches only the workflows the team record names, on the team's work repo; the workflow does every release check.
 _ASK_RELEASE_KEYS='train sha dry_run flagged'
 
 # _ask_release_inputs <line>   The workflow inputs, one "key=value" a line; fails with the refusal.
@@ -340,7 +338,7 @@ _ask_release_target() {
 }
 
 # _ask_release <key> <line> <who>   Dispatch the workflow once (no retry: a retried dispatch can release twice).
-# A dry run waits for its plan job and puts the plan on the runner at /workspace/.fxa-release-plan.md.
+# A dry run waits for its plan job and puts the plan on the runner.
 _ask_release() {
   local key="$1" line="$2" who="${3:-someone}" action wf slug="${PIPE_REPO_SLUG:-mozilla/fxa}" base="${PIPE_BASE_BRANCH:-main}" kv args=() id url st i job dir
   action="${line%% *}"
@@ -355,7 +353,7 @@ _ask_release() {
   [ -n "$id" ] || { echo "done: started ${wf}, but GitHub gave no run ID: https://github.com/${slug}/actions/workflows/${wf}"; return 0; }
   url="https://github.com/${slug}/actions/runs/${id}"
   if [ "$action" = smoke ]; then
-    # The host follows the run, and the agent hears its result with the CircleCI failures (session_smoke_watch).
+    # The host follows the run, and the agent hears its result.
     touch "${SESSION_DIR}/${key}.watch-${id}"
     [ -n "${_ASKS_NO_JOB:-}" ] || _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session smoke-watch "$key" "$id" "$(_ask_release_get "$line" tag)"
     echo "done: started ${url}. Give the engineer this link to watch it. The host sends the CircleCI link when the tests start, and the result when they end."; return 0
@@ -405,9 +403,7 @@ _ask_release() {
   echo "done: the plan ran (${st#* }): ${url}. Read /workspace/.fxa-release-plan.md and show it.${card:+ For the real run: ${card}}"
 }
 
-# A point ask: 'point train=<N> commits=<sha>,<sha>'. The host cherry-picks each commit with -x onto point/<next tag>
-# from the train-N head, one App-signed commit each (no squash), and opens a draft PR into train-N. Only commits
-# already on main or another train, so a point PR (which needs no approval) holds only reviewed code.
+# A point ask takes only commits already on main or another train, so a point PR (which needs no approval) holds only reviewed code.
 
 # _ask_point_inputs <line>   "<N> <sha> <sha>...", or the refusal.
 _ask_point_inputs() {
@@ -491,7 +487,7 @@ _ask_point_target() {
 
 # _ask_point <line> <who> [key]   Build the branch in a host worktree with no checkout, then push. A conflict stops it
 # before any push. Not retried: a second push or PR create could double up, so a failure says what is left.
-# With the session key, the host then follows the PR to stage (session_release_chain): the one tap covers it.
+# With the session key, the host then follows the PR to stage: the one tap covers it.
 _ask_point() {
   local p root train tag head c d parent branch n=0 skip="" url body="" tok out key="${3:-}"
   p="$(_ask_point_plan "$1")" || { echo "$p"; return 1; }
@@ -530,8 +526,8 @@ _ask_point() {
   echo "done: pushed ${n} commit(s) to ${branch} and opened ${url} (draft) into train-${train}.${skip:+ Skipped, already on the train:${skip}.} When its CI is green, plan with 'host: release train=${train} sha=${parent} dry_run=true'."
 }
 
-# A point merge: 'point-merge train=<N> pr=<n> sha=<head>'. The one merge the host makes: a point PR that the host opened
-# (the App's point/v1.N.P branch into train-N), at the head that passed CI, after a team admin's tap. Then the release.
+# A point merge is the one merge the host makes: a point PR that the host opened, at the head that passed CI,
+# after a team admin's tap.
 
 # _ask_pm_inputs <line>   "<N> <pr> <sha>", or the refusal.
 _ask_pm_inputs() {
@@ -630,7 +626,7 @@ _ask_pii() {
 # so a tap runs exactly what the card shows.
 _asks_card() {
   local key="$1" who="$2" line="$3" action rest target body="" nonce
-  # The card shows 300 characters, and the tap is the consent: no card for a line it cannot show whole.
+  # The tap is the consent: no card for a line the card cannot show whole.
   [ "${#line}" -le 300 ] || { echo "refused: the host line is too long for a card. Ask a team admin to say it in the thread."; return 1; }
   [ "$(_asks_cards "$key" | grep -c . || true)" -lt "$_ASKS_CARDS_MAX" ] \
     || { echo "refused: ${_ASKS_CARDS_MAX} host actions already wait for a team admin. Ask a team admin to say it in the thread."; return 1; }
@@ -700,7 +696,7 @@ asks_confirm() {
   echo "$out"
 }
 
-# _hw_person <slack user> <field>   The team record's value of a field (admin or github) for that Slack user.
+# _hw_person <slack user> <field>   The team record's value of a field for that Slack user.
 _hw_person() {
   jq -r --arg u "$1" --arg f "$2" '[(.admins[]? | . + {admin: true}), (.people[]? // empty)] | map(select(.slack == $u))
     | if $f == "admin" then any(.[]; .admin == true) else (map(.github // empty) | first // "") end' "${FXA_TEAMS_DIR:-}/${PIPE_PROFILE:-}.json" 2>/dev/null || true
@@ -710,10 +706,10 @@ _hw_person() {
 # {op: jira-comment, key} or {op: pr-comment|pr-body, url}, with body. Only a team admin, only the team's Jira project
 # and work repos, and a new PR body only on the App's PRs or the asker's own. The asker's words must name the
 # action and the target, unless an admin tapped the card (confirmed). Prints {ok, url, op}; a failure prints one line
-# that is safe to show. Exit 3 (needs-confirm): the words do not name it, so the bot shows a card.
+# that is safe to show. Exit 3 (needs-confirm): the words do not name it.
 session_host_write() {
   local key="$1" w out="" rc=0 e
-  # 4x the longest body: JSON escapes and multibyte text make the bytes larger than the characters.
+  # A cap above the longest body: JSON escapes and multibyte text make the bytes larger than the characters.
   w="$(head -c 262144)"; e="$(mktemp)"
   out="$(printf '%s' "$w" | _hw_run "$@" 2>"$e")" || rc=$?
   [ "$4" = check ] || jq -nc --arg k "$key" --arg by "$2" --argjson c "$([ "$4" = 1 ] && echo true || echo false)" \
@@ -734,7 +730,7 @@ _hw_run() {
   if [ "$op" = jira-comment ]; then tgt="$(jq -r '.key // ""' <<< "$w")"; else tgt="$(jq -r '.url // ""' <<< "$w")"; fi
   # A check asks whether an admin's tap could run it, so it does not need an admin.
   [ "$conf" = check ] || [ "$(_hw_person "$by" admin)" = true ] || { echo "refused: only a team admin of ${PIPE_PROFILE:-this team} can ask for this." >&2; return 1; }
-  # Not ${body//[[:space:]]/}: bash 3.2 takes minutes on a 60000-character body.
+  # Not ${body//[[:space:]]/}: bash 3.2 takes minutes on a long body.
   [[ "$body" == *[![:space:]]* ]] || { echo "refused: the text is empty." >&2; return 1; }
   [ "${#body}" -le "$([ "$op" = pr-body ] && echo 60000 || echo 8000)" ] || { echo "refused: the text is too long." >&2; return 1; }
   local -a toks=("$tgt")
@@ -800,8 +796,8 @@ _circleci_pipeline() {
   _circleci_get "$t" "https://circleci.com/api/v2/project/gh/${1}/pipeline" | jq -r "[.items[]? | select($2)][0].number // empty" 2>/dev/null || true
 }
 
-# session_smoke_watch <key> <run id> [tag]   Wait for a smoke run on the team's repo (up to 75 min), then queue one host note
-# with its result and its CircleCI workflow links: the turn that sends it adds the failed tests (circleci_digests).
+# session_smoke_watch <key> <run id> [tag]   Wait for a smoke run on the team's repo, then queue one host note
+# with its result and its CircleCI workflow links: the turn that sends it adds the failed tests.
 session_smoke_watch() {
   local key="$1" id="$2" tag="${3:-}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}" st="" i="" log="" num="" pid="" wfs="" t="" links="" since
   [[ "$id" =~ ^[0-9]+$ ]] || return 1
@@ -822,7 +818,7 @@ session_smoke_watch() {
     fi
     sleep 30
   done
-  # The workflow prints "Pipeline: https://app.circleci.com/pipelines/github/<repo>/<n>" in its log.
+  # The workflow prints the CircleCI pipeline link in its log.
   log="$(gh api "repos/${slug}/actions/runs/${id}/jobs" --jq '.jobs[0].id // empty' 2>/dev/null | head -1)"
   # A run that stopped before CircleCI has no link: the grep finds nothing, and the result still goes out.
   [ -z "$log" ] || [ -n "$num" ] || num="$(gh api "repos/${slug}/actions/jobs/${log}/logs" 2>/dev/null | grep -oE "app\.circleci\.com/pipelines/github/${slug}/[0-9]+" | head -1 | sed 's#.*/##' || true)"
@@ -840,7 +836,7 @@ session_smoke_watch() {
   rm -f "$w"
 }
 
-# The PR's checks as one word: pass, fail, run, or none.
+# The PR's checks as one word.
 read -r -d '' _ASKS_CI_JQ <<'JQ' || true
 [.statusCheckRollup[]? | if .__typename == "CheckRun" then (if .status == "COMPLETED" then .conclusion else "RUN" end) else .state end] as $c
 | if ($c | length) == 0 then "none"
@@ -913,14 +909,14 @@ session_release_chain() {
 }
 
 # session_release_watch <key> <run id> <N> <sha> <who>   Follow a real release run: the CircleCI build link of its tag
-# while it runs, then its result, then the smoke tests of the tag. For the chain, and for a real-run card's tap.
+# while it runs, then its result, then the smoke tests of the tag.
 session_release_watch() {
   local key="$1" id="$2" train="$3" sha="$4" who="${5:-someone}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}"
   local i st="" tag="" out="" build=""
   [[ "$id" =~ ^[0-9]+$ && "$train" =~ ^([1-9][0-9]{0,4})?$ && "$sha" =~ ^([0-9a-f]{40})?$ ]] || { rm -f "$w"; return 1; }
   trap "[ ! -e '${w}' ] || { rm -f '${w}'; _chain_note '${key}' 'the host stopped following the release run https://github.com/${slug}/actions/runs/${id} before it ended.'; }" EXIT
   local GH_TOKEN=""; export GH_TOKEN
-  # The tag, the build and the stage wait take about 30 minutes: 2 hours at most.
+  # A cap on the wait: the tag, the build and the stage wait are slow.
   for i in $(seq 120); do
     touch "$w"; GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
     st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"

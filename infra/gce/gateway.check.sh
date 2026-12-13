@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for infra/gce/gateway.sh, with a fake gcloud: deploy sets the network, the secret and
-# the derived values, keeps what .env does not name, and makes the firewall rule only when it is missing.
-#   bash infra/gce/gateway.check.sh
+# Offline check, with a fake gcloud.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

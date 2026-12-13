@@ -17,8 +17,8 @@ for ft in false true; do
 done
 p="$(render codex false)"
 grep -q 'fxa-reviewer' <<< "$p" && bad "codex goal" "names a Claude subagent" || ok "codex goal keeps the general wording"
-# Another team's own steps (its goal.md, here a record's copy) take the place of FxA's 1-8; the shared tail stays.
-# The fixture is the largest goal a record may hold (team_record.py), so the cap holds for every record.
+# Another team's own steps (its goal.md, here a record's copy) take the place of FxA's steps; the shared tail stays.
+# The fixture is the largest goal a record may hold, so the cap holds for every record.
 export FXA_TEAMS_DIR; FXA_TEAMS_DIR="$(mktemp -d)"; trap 'rm -rf "$FXA_TEAMS_DIR"' EXIT; mkdir -p "$FXA_TEAMS_DIR/gt"
 { printf '1. Run sync-verify/verify.sh --run, DO NOT push.\n'; head -c 2510 /dev/zero | tr '\0' 'x'; } > "$FXA_TEAMS_DIR/gt/goal.md"
 p="$(render claude true gt)"

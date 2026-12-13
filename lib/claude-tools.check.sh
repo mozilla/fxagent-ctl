@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # claude-tools.check.sh: a runner's claude gets only the built-in tools runs call, the same on the first
 # turn and each resume (else the cached prefix changes), and an ask gets no skill listing.
-#   Checks lib/mcp-token.sh _CLAUDE_TOOLS_FLAG, lib/runtime-claude.sh, lib/session.sh and lib/answer.sh.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 fail=0; check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$2] got [$3]"; fail=1; fi; }

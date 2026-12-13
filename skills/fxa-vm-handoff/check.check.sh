@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Offline check for check.sh: scratch files, formatting, and the handoff file.
 set -u
 fail=0
 check() { # check <name> <want> <got>

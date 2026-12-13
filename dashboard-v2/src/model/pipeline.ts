@@ -56,7 +56,7 @@ export const merged = memo((s) => [pipe(s), s.feeds.agents], (s): { cards: J[]; 
 export const stopName = (n: unknown): string | null => (/^[a-z0-9][a-z0-9-]{0,62}$/.test(String(n ?? '')) ? (n as string) : null);
 // A stray instance's run name: the agent- prefix goes only from a name in the runner pattern.
 export const strayRun = (n: unknown): string | null => (/^agent-[a-z0-9][a-z0-9-]{0,56}$/.test(String(n ?? '')) ? (n as string).slice(6) : null);
-// Instances up for 2 min with no run or session behind them.
+// Instances up for a while with no run or session behind them.
 export const strays = memo((s) => [merged(s), s.sessions, s.feeds.agents], (s): J[] => {
   const known = new Set(merged(s).cards.map((c) => c.name));
   SS(s).forEach((x) => known.add(x.key));
@@ -225,14 +225,14 @@ export const laneRows = memo((s) => [merged(s), pipe(s), s.sessions, s.viewer, s
   return rows.sort((x, y) => (order[x.kind] ?? 0) - (order[y.kind] ?? 0) || (y.age ?? 0) - (x.age ?? 0));
 });
 
-// "refactor(content-server): retire X" reads as "Retire X" with a content-server tag.
+// A conventional commit title reads as its subject, with its scope as a tag.
 export function laneTitle(raw: unknown): { text: string; tag: string } {
   const m = String(raw ?? '').match(/^(\w+)(?:\(([^)]+)\))?!?:\s*(.+)$/);
   if (!m) return { text: (raw as string) ?? '', tag: '' };
   const t = m[3] ?? '';
   return { text: t.charAt(0).toUpperCase() + t.slice(1), tag: m[2] || m[1] || '' };
 }
-// "7 open PRs labelled auto: 4 in review · 2 in flight · 1 blocked", as GitHub counts them.
+// The open PRs with the pipeline label, by state, as GitHub counts them.
 export function openPrCounts(s: Store): { total: number; parts: string } | null {
   const snap = SNAP(s), open = snap?.open_prs;
   if (!snap || open == null) return null;

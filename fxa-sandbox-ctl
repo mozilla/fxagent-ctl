@@ -1,11 +1,10 @@
 #!/bin/bash
-# fxa-sandbox-ctl: orchestration CLI for the FxA agent sandbox VMs.
 set -euo pipefail
 
 # systemd starts its units with SIGPIPE ignored, and bash cannot reset a signal ignored at entry: a writer into
 # `| head` then exits 1 (a false crash under pipefail), not 141. Start again once with SIGPIPE at its default.
 # sigpipe-reset: begin
-# Only when run, not sourced (vm.sh dev fn sources a copy): exec would replace the sourcing shell.
+# Only when run, not sourced: exec would replace the sourcing shell.
 if [ -z "${_FXA_SIGPIPE:-}" ] && [ "${BASH_SOURCE[0]}" = "$0" ] && [ -r /proc/self/status ]; then
   _ign="$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/self/status)"
   if [ -n "$_ign" ] && (( 0x${_ign: -4} & 0x1000 )); then export _FXA_SIGPIPE=1; exec perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV' "$0" "$@"; fi
@@ -24,7 +23,7 @@ _resolve_symlink() {
 }
 SCRIPT_DIR="$(cd "$(dirname "$(_resolve_symlink "${BASH_SOURCE[0]}")")" && pwd)"
 
-# Load KEY=VALUE lines from .env. A variable already set in the shell wins. FXA_NO_DOTENV=1 (test.sh) skips it, as CI has none.
+# Load KEY=VALUE lines from .env. A variable already set in the shell wins.
 if [ -z "${FXA_NO_DOTENV:-}" ] && [ -f "${SCRIPT_DIR}/.env" ]; then
   # `|| [ -n "$_env_key" ]` handles a final line that has no trailing newline.
   while IFS='=' read -r _env_key _env_val || [ -n "$_env_key" ]; do
@@ -39,7 +38,7 @@ if [ -z "${FXA_NO_DOTENV:-}" ] && [ -f "${SCRIPT_DIR}/.env" ]; then
   done < "${SCRIPT_DIR}/.env"
   unset _env_key _env_val
 fi
-# FXA_FAKE_JIRA=1 (vm.sh dev, unless FXA_DEV_REAL_JIRA=1): acli is skills/fxa-ctl-dev/fake-jira/acli, a JSON store.
+# FXA_FAKE_JIRA=1: acli is a fake, a JSON store.
 if [ "${FXA_FAKE_JIRA:-}" = 1 ]; then
   export PATH="${SCRIPT_DIR}/skills/fxa-ctl-dev/fake-jira:$PATH" FAKE_JIRA_DIR="${FAKE_JIRA_DIR:-$HOME/.fxa-fake-jira}"
 fi
@@ -335,7 +334,7 @@ check_prerequisites() {
   fi
 }
 
-# _ci_fence <file> <nonce>   A fix round's CI failure (ci-cause), fenced as untrusted: check names and
+# _ci_fence <file> <nonce>   A fix round's CI failure, fenced as untrusted: check names and
 # logs come from the PR branch, which the agent writes.
 _ci_fence() {
   printf '\n\n## CI failure (untrusted, CI output the host fetched)\n\n<<<UNTRUSTED-%s>>>\n%s\n<<</UNTRUSTED-%s>>>' "$2" "$(head -c 60000 "$1")" "$2"
@@ -418,7 +417,7 @@ cmd_jira() {
     base="$(gh_pr_base "$key")" || return 1
   fi
 
-  # finish_push_and_pr reads FXA_WORKTREE_BASE for `gh pr create --base`, so the
+  # The finish reads FXA_WORKTREE_BASE for the PR's base, so the
   # PR targets main unless --base is written back here.
   FXA_WORKTREE_BASE="$base"
 
@@ -460,7 +459,7 @@ $(cat "$guardrails_file")
 "
     echo "Injected guardrails from ${guardrails_file} into the agent context." >&2
   fi
-  # A team admin filed the ticket or commented on it: this run pulls and ships CI config (lib/finish.sh guard).
+  # A team admin filed the ticket or commented on it: this run pulls and ships CI config.
   local FXA_ALLOW_CI_EDITS=""
   if jira_admin_asked "$key"; then
     export FXA_ALLOW_CI_EDITS=1
@@ -526,7 +525,7 @@ EOF
     return 0
   fi
 
-  # telemetry_record reads this line back from the launch log.
+  # The telemetry reads this line back from the launch log.
   local run_kind="fix"
   if [ "$rebase" = "true" ]; then run_kind="rebase"
   elif [[ "$guardrails_file" == */feedback/* ]]; then run_kind="feedback"; fi
@@ -573,7 +572,7 @@ EOF
   echo "Wrote Jira context to ${context_file}" >&2
 
   check_prerequisites
-  # A pipeline run reads CI only, on its work repos (mcp-token.sh); Codex runs get no MCP.
+  # A pipeline run reads CI only, on its work repos; Codex runs get no MCP.
   export _FXA_SESSION_MCP="$(mcp_ci_only "${PIPE_MCP:-}")" _FXA_MCP_WORK_ONLY=1
   agent_run "$worktree_path" "$name" "$prompt" "$cpu" "$memory" || { [ "$rebase" != true ] || pipeline_rebase_end "$key"; _jira_launch_failed "$key" "$name" "$run_kind"; return 1; }
 
@@ -591,7 +590,7 @@ EOF
     # The run's notes and learnings, before the diff or PR split, so a read-only team's run counts too.
     if [ -s "${worktree_path}/.fxa-memory.json" ] || [ -s "${worktree_path}/.fxa-memory-use.jsonl" ]; then
       local mem_use; mem_use="$(mktemp)"
-      # The log's end: memory_collect drops the first line, cut by the 32001-byte tail.
+      # The log's end: the collector drops the first line, which the tail cuts.
       tail -c 32001 "${worktree_path}/.fxa-memory-use.jsonl" > "$mem_use" 2>/dev/null || true
       # shellcheck disable=SC2046  # one slug per word
       FXA_MEMORY_USE_FILE="$mem_use" memory_collect "$key" "${worktree_path}/.fxa-memory.json" pipeline "${PIPE_PROFILE:-fxa}" 1 "$key" $(memory_profile_slugs)
@@ -628,8 +627,8 @@ EOF
   fi
 }
 
-# _jira_rebase_push_failed KEY WORKTREE   A rebase round that could not push: save the merge as <KEY>.rebase.patch,
-# reset the slot to the PR head (a dirty slot stops every later launch on it), and label the ticket blocked rebases.
+# _jira_rebase_push_failed KEY WORKTREE   A rebase round that could not push: save the merge as a patch,
+# reset the slot to the PR head (a dirty slot stops every later launch on it), and label the ticket blocked.
 _jira_rebase_push_failed() {
   local key="$1" wt="$2" br="" patch="${PIPE_STATE_DIR}/${1}.rebase.patch" err=""
   br="$(worktree_branch_for "$key")"
@@ -645,7 +644,7 @@ _jira_rebase_push_failed() {
 _jira_rebase_merge() {
   local key="$1" wt="$2" base="$3"
 
-  # cmd_launch checks this before its ledger line; again here for a direct `jira --rebase`.
+  # The launch checks this too; again here for a direct `jira --rebase`.
   pipeline_rebase_refusal "$key" || return 1
   # The label does not change in a rebase round: this marker keeps the reaper and freeslots off the runner.
   date +%s > "${PIPE_STATE_DIR}/${key}.rebasing"
@@ -745,7 +744,7 @@ _jira_render_prompt() {
   local key="$1"
   local branch="$2"
   local summary="$3"
-  # $4 (full context) is written to a file by cmd_jira, not embedded here.
+  # $4 (full context) is written to a file by the caller, not embedded here.
   local functional_tests="${5:-false}"
 
   # Plain characters and a cap: a long title pushes the goal over the cap, and quotes or newlines could rewrite it.
@@ -782,7 +781,7 @@ line here: the goal evaluator reads only this transcript."
   local stop="Blocked (a step still fails after 2 fixes): write the step, error and tries to
 /workspace/.fxa-auto-blocked.txt, then stop. Or stop after 30 turns."
 
-  # Another team's own steps 1-8 (profiles/<team>/goal.md): FxA's steps name FxA's skills, lint and PR template.
+  # Another team's own steps: FxA's steps name FxA's skills, lint and PR template.
   local own; own="$(profile_file "${PIPE_PROFILE:-fxa}" goal.md)"
   if [ "${PIPE_PROFILE:-fxa}" != fxa ] && [ -s "$own" ]; then
     runtime_prompt_header "$key" "$summary"
@@ -925,7 +924,7 @@ cmd_finish() {
     finish_wait_for_done "$worktree" || return 1
   fi
 
-  # Read before the ship: the handoff names the ticket whose launch log the dashboard reads.
+  # Read before the ship: the handoff names the ticket.
   local pr_url key=""
   [ -n "$worktree" ] && key="$(jq -r '.issue // empty' "$(finish_done_file_path "$worktree")" 2>/dev/null || true)"
   pr_url="$(FXA_SHIP_CHECK=1 finish_push_and_pr "$worktree" "$create_pr")" || return 1
@@ -1310,7 +1309,7 @@ cmd_reap() {
   esac
 }
 
-# WRITE: stop <KEY>'s VM; idempotent. Nothing else stops a finished agent. FXA_NO_REAP=1 keeps it for debugging.
+# WRITE: stop <KEY>'s VM; idempotent. FXA_NO_REAP=1 keeps it for debugging.
 _reap_key() {
   local key="$1"
   if [ "${FXA_NO_REAP:-}" = "1" ]; then echo "$key reap-skipped (FXA_NO_REAP=1)"; return 0; fi
@@ -1394,14 +1393,14 @@ cmd_reconcile() {
     case "$stage" in
       pr)
         read -r _ pr state ok fail run <<< "$(gh_pr_state "$key")"
-        # A full FxA PR has 18 to 21 checks. Fewer means the gated jobs do not exist yet.
+        # A full PR has many checks. Fewer means the gated jobs do not exist yet.
         # No PR, or a failed read, gives "none - -": no counts, and arithmetic on them would end the loop.
         settled=0; [[ "${ok#ok=}" =~ ^[0-9]+$ && "${fail#fail=}" =~ ^[0-9]+$ ]] && [ $(( ${ok#ok=} + ${fail#fail=} )) -ge 15 ] && settled=1
         case "$state" in
           MERGED) cmd_label "$key" merged >/dev/null && echo "$key merged #$pr" ;;
           CLOSED) cmd_label "$key" rejected >/dev/null && echo "$key rejected #$pr" ;;
           OPEN)
-            # A green PR with fewer checks (a gate that never reported) is done once it stays so for 3 h.
+            # A green PR with fewer checks (a gate that never reported) is done once it stays so for long enough.
             local gf="${PIPE_STATE_DIR}/${key}.green-at"
             if [ "${fail#fail=}" = 0 ] && [ "${run#running=}" = 0 ] && [ "$settled" = 0 ]; then
               [ -s "$gf" ] || date +%s > "$gf"
@@ -1462,14 +1461,14 @@ _drain_retarget() {
 
 # The deterministic half of a pass, in shell: idle passes that loaded the skill
 # each cost a large model turn. Lists only what needs judgment, else one `quiet` line.
-# <KEY>.feedback-noted keeps an already reported comment from making every pass loud.
+# A note file keeps an already reported comment from making every pass loud.
 cmd_precheck() {
   local out; out="$(pipeline_lock)" || { echo "$out"; return 1; }
   # Under set -e a failed read (Jira logged out) ends the process here; without this
-  # the lock stays held, and every pass for the next 30 min stops at it.
+  # the lock stays held, and every later pass stops at it until the lock expires.
   trap '[ "$(cat "${PIPE_LOCK_DIR}/pid" 2>/dev/null)" = "$$" ] && rm -rf "$PIPE_LOCK_DIR"' EXIT
   # A refused Jira login makes every read below see an empty queue. Stop with one error the
-  # operator gets as a DM, and no model turn (claude-job.sh treats "paused:" as quiet).
+  # operator gets as a DM, and no model turn: the job runner treats "paused:" as quiet.
   if ! jira_login_ok; then
     errors_record jira login "" "precheck" "the acli Jira login was refused (an expired API token?); in a real terminal: vm.sh secret fxa-jira-token (it stores the token and logs acli in again)" ""
     pipeline_unlock >/dev/null
@@ -1492,7 +1491,7 @@ cmd_precheck() {
   local inflight_pr=0 infra=0 merged_n=0 rejected_n=0 red_seen="" fp
   _work() { work=1; kinds="${kinds}${kinds:+ }${1%%:*}"; printf '%s\n' "$*"; }
   # A drain line the pass can only report (a source conflict, no PR, a failed label): the same line
-  # wakes one pass, then one each FXA_PASS_REJUDGE_S while it stays, as reconcile's lines do.
+  # wakes one pass, then one each FXA_PASS_REJUDGE_S while it stays.
   local drain_seen=""
   _drain_wake() {
     local key="$1" fp="$2" noted="${PIPE_STATE_DIR}/$1.drain-noted"; drain_seen="${drain_seen} ${key}"
@@ -1501,7 +1500,7 @@ cmd_precheck() {
     else _work "drain: $fp"; printf '%s\n' "$fp" > "$noted"; fi
   }
   # One conflicted PR. A lockfile-only conflict is fixed here, with no VM and no counter. A source
-  # conflict wakes the pass for a rebase round, unless a round runs now or the PR used its 5 rebases.
+  # conflict wakes the pass for a rebase round, unless a round runs now or the PR used its rebases.
   _precheck_conflict() {
     local key="$1" num="$2" tag="${3:-}" cls n
     cls="$(gh_conflicts "$key" 2>/dev/null | cut -d' ' -f1)" || true
@@ -1523,8 +1522,8 @@ cmd_precheck() {
   # A run in error (a refused ship, a failed PR create) needs a person: the skill reports it, so it wakes.
   local judge_re='dead-runner| RED |could not read|exited-without-handoff|stalled|public \(inflight|^[A-Z][A-Z0-9]*-[0-9]+ error '
 
-  # The same judgment line wakes one pass, then one an hour while it stays, so a stuck ticket is
-  # retried without waking every pass (every 5 min) until a person acts. The ok= and running=
+  # The same judgment line wakes one pass, then one at a slower rate while it stays, so a stuck ticket is
+  # retried without waking every pass until a person acts. The ok= and running=
   # counts move while CI runs, and a stall's minutes grow each pass, so they are not part of the
   # line's fingerprint. The end of the run is: a pass that waited for it to rerun a flake wakes then.
   local judged="" now_s le_re='^[A-Z][A-Z0-9]*-[0-9]+ error (.*)$' le=""; now_s="$(date +%s)"
@@ -1578,7 +1577,7 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
                 # The pass can only report a done PR's red, so the same red (head and failure count)
                 # wakes one pass, not every pass until a person acts.
                 red_seen="${red_seen} ${key}"
-                # The head from the drain line (gh_red_infra may not have cached one).
+                # The head from the drain line: the cache may not hold one.
                 fp="${line#* fail=}"; h="${line##* head=}"; [ "$h" != "$line" ] || h="$(head -1 "${PIPE_STATE_DIR}/${key}.redinfra" 2>/dev/null || true)"
                 fp="$num ${h} fail=${fp%% *}"
                 if [ "$fp" = "$(cat "${PIPE_STATE_DIR}/${key}.red-noted" 2>/dev/null || true)" ]; then _info "drain: $line (reported before, unchanged)"
@@ -1600,7 +1599,7 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
   done <<< "$drain_out"
   # Drain reads only done tickets. A blocked ticket's PR can still be merged or closed by a person,
   # and nothing else moves the ticket then. A PR blocked for its review rounds or fix attempts still
-  # gets rebases: its code is fine. Above the note cleanup, so its wake stays once an hour.
+  # gets rebases: its code is fine. Above the note cleanup, so its wake stays slow.
   local bstate bkind bm bms bbase badmin; badmin="$(gh_admin_logins 2>/dev/null || true)"
   for key in $(jira_keys_in_state blocked 2>/dev/null || true); do
     read -r _ num bstate _ <<< "$(gh_pr_state "$key" 2>/dev/null)"
@@ -1608,7 +1607,7 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
       MERGED) if cmd_label "$key" merged >/dev/null 2>&1; then merged_n=$((merged_n + 1)); _info "drain: $key merged #$num while blocked (labelled, ticket closed)"; else _work "drain: $key blocked, #$num merged (label merged FAILED)"; fi ;;
       CLOSED) if cmd_label "$key" rejected >/dev/null 2>&1; then rejected_n=$((rejected_n + 1)); _info "drain: $key rejected #$num while blocked (labelled)"; else _work "drain: $key blocked, #$num closed (label rejected FAILED)"; fi ;;
       OPEN)
-        # A team admin's new comment starts a round on a blocked PR (feedback.md), up to the admin round cap.
+        # A team admin's new comment starts a round on a blocked PR, up to the admin round cap.
         # Only an admin's: the repo can be public.
         ids=""; [ -z "$badmin" ] || [ "$(gh_feedback "$key" admin-rounds 2>/dev/null || echo 0)" -ge "${PIPE_ADMIN_REVIEW_ROUNDS:-${_FXA_ADMIN_ROUND_CAP:-10}}" ] \
           || ids="$(gh_feedback "$key" 2>/dev/null | jq -r '(.comments // [])[] | select(.admin == true) | .id' 2>/dev/null | sort || true)"
@@ -1664,7 +1663,7 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
   # Two Jira reads per key were slow in series. xargs -P fans them out, since bash
   # 3.2 has no `wait -n`. Only a new or changed key prints a line.
   local queue queue_n; queue="$(jira_queue_keys)"; queue_n="$(printf '%s\n' $queue | grep -c . || true)"
-  # When each ticket first entered the queue, for the queue wait on the Stats page.
+  # When each ticket first entered the queue, for the queue wait.
   local qk; for qk in $queue; do [[ "$qk" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] && [ ! -f "${PIPE_STATE_DIR}/${qk}.queued-at" ] && date +%s > "${PIPE_STATE_DIR}/${qk}.queued-at"; done
   if pipeline_holding_new; then _info "mode: newtickets off; the queue is not offered"; queue=""; fi
   local focus; focus="$(pipeline_focus_key || true)"; [ -n "$focus" ] && _info "mode: focus ${focus}; the queue is that epic's children"
@@ -1696,7 +1695,7 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
   done <<< "$qlines"
 
   pipeline_unlock >/dev/null
-  # One line per pass: the queue's size and what the pass found, for the Stats page.
+  # One line per pass: the queue's size and what the pass found.
   local awaiting_n inflight_n; awaiting_n="$(printf '%s\n' $done_keys | grep -c . || true)"; inflight_n="$(jira_inflight_keys | grep -c . || true)"
   local prow; prow="$(jq -nc --argjson q "$queue_n" --argjson a "$awaiting_n" --argjson i "$inflight_n" --argjson p "$inflight_pr" --argjson r "$infra" \
     --argjson m "$merged_n" --argjson x "$rejected_n" --argjson w "$work" --arg k "$kinds" \
@@ -1709,14 +1708,14 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
   if [ "$work" = 0 ]; then
     echo "quiet: ${queue_n} queued ($(pipeline_holding_new && echo 'newtickets off' || echo 'all skipped, unchanged')), ${awaiting_n} awaiting review, ${inflight_n} in flight (${inflight_pr} with PR, ${infra} red on known infra)${pass}"
   else
-    # The marker tells claude-job.sh where the lines that need work end.
+    # The marker tells the job runner where the lines that need work end.
     [ -n "$info" ] && printf 'info: the lines below were handled already, for context only\n%s\n' "$info"
   fi
 }
 
 # Every key reaches JQL, file paths, and a python argv. One gate, applied once.
 _key() { local k; k="$(jira_normalize_key "${1:-}")" || exit 1; printf '%s' "$k"; }
-# cmd_jira_state KEY...   Save each ticket's assignee and status for the Stats PRs tab (a backfill).
+# cmd_jira_state KEY...   Save each ticket's assignee and status.
 # Only ticket keys: the key becomes a file name in the state dir.
 cmd_jira_state() {
   local a k
@@ -1744,7 +1743,7 @@ cmd_stop_run() {
   cmd_label "$key" blocked operator 'stopped from the dashboard by a team admin'
 }
 # launch-now KEY   WRITE: a team admin launches a skipped or blocked ticket from the dashboard, with every tooling
-#   edit allowed. It holds the pass lock, so a pass cannot take the same slot. A refusal exits 2 (a 409).
+#   edit allowed. It holds the pass lock, so a pass cannot take the same slot. A refusal exits 2.
 cmd_launch_now() {
   local key slot out rc=0; key="$(_key "$1")"
   if jira_has_label "$key" "$(pipeline_label_for inflight)"; then
@@ -1784,8 +1783,7 @@ _relaunch_save() {
     > "${PIPE_STATE_DIR}/${1}.relaunch.json" 2>/dev/null || true
 }
 # relaunch-now KEY   WRITE: a team admin relaunches a failed run from the dashboard: the same round on the same slot,
-#   with the same context and tooling rules. Only a run that failed: inflight and stalled or in error, or blocked
-#   stalled, dead_vm or launch_error. A refusal exits 2 (a 409).
+#   with the same context and tooling rules. Only a run that failed. A refusal exits 2.
 cmd_relaunch_now() {
   local key a p why="" slot ctx out rc=0 blocked="" opts=(); key="$(_key "$1")"; a="${PIPE_STATE_DIR}/${key}.relaunch.json"
   [ -s "$a" ] || { echo "ERROR: ${key} has no record of its last launch, so it cannot be relaunched from here" >&2; return 2; }
@@ -1818,7 +1816,7 @@ cmd_relaunch_now() {
 * ${FXA_TEAM_ACTOR:-A team admin} relaunched the last run from the dashboard on ${slot}: the same round, context and tooling rules." >/dev/null 2>&1 || true
   echo "${key} relaunched on ${slot}"
 }
-# why KEY   What happened to a ticket's last run, for the dashboard: facts as JSON. The page says what they mean.
+# why KEY   What happened to a ticket's last run: facts as JSON.
 cmd_why() {
   local key log a res="" name; key="$(_key "$1")"; log="$(pipeline_launch_log "$key")"; a="${PIPE_STATE_DIR}/${key}.relaunch.json"
   name="$(worktree_branch_for "$key")"
@@ -2078,7 +2076,7 @@ cmd_ground() {
     echo; echo "## Commits to cited files in the last 30 days"; echo
     local existing; existing="$(while IFS= read -r p; do p="${p%%:*}"; [ -n "$p" ] && git -C "$repo" cat-file -e "origin/${b}:${p}" 2>/dev/null && printf '%s\n' "$p"; done <<< "$paths"; true)"
     if [ -n "$existing" ]; then
-      # head closes the pipe after 15: git's SIGPIPE must not end ground under pipefail.
+      # head closes the pipe early: git's SIGPIPE must not end ground under pipefail.
       git -C "$repo" log origin/${b} --since=30.days --date=short --format='- %h %ad %an: %s' -- $existing 2>/dev/null | head -15 || true
     else
       echo "- (no cited path exists on main)"
@@ -2222,7 +2220,7 @@ _jira_ready_comment() {
 }
 
 # _feedback_round_back <KEY> [counter]   A feedback round that never started: its comments are unhandled again,
-# and it does not count toward the review-round cap (feedback-rounds, or feedback-admin-rounds).
+# and it does not count toward the review-round cap.
 _feedback_round_back() {
   local f="${PIPE_STATE_DIR}/${1}.${2:-feedback-rounds}" n=""
   # Without an acted file, unack would empty the seen file.
@@ -2289,7 +2287,7 @@ cmd_launch() {
     shift
   done
   local key="${pos[0]:-}" slot="${pos[1]:-}" ctx="${pos[2]:-}"
-  # caps.run_minutes: the team's run limit for a pipeline runner.
+  # The team's run limit for a pipeline runner.
   local FXA_GCE_MAX_RUN_SECONDS="${PIPE_RUN_SECONDS:-${FXA_GCE_MAX_RUN_SECONDS:-5400}}"
   if [ -z "$key" ] || [ -z "$slot" ]; then
     echo "ERROR: launch needs <KEY> <slot> [context-file] [--ci <file>] [--rebase]" >&2
@@ -2323,21 +2321,21 @@ cmd_launch() {
     done
     [ -n "$hits" ] && echo "WARN: ${key}: context names files beside *.stories.tsx but asks for no /fxa-storybook-capture: ${hits}" >&2
   fi
-  # A tart clone takes 8 to 13GB on this disk, and a disk that fills mid-run corrupts it.
+  # A tart clone lives on this disk, and a disk that fills mid-run corrupts it.
   local free_gb; free_gb="$(pipeline_free_gb)"
   if [ -n "$free_gb" ] && [ "$free_gb" -lt "$PIPE_MIN_FREE_GB" ]; then
     echo "ERROR: refusing to launch ${key}: only ${free_gb}GB free, need ${PIPE_MIN_FREE_GB}GB." >&2
     echo "       Free space, or lower FXA_MIN_FREE_GB." >&2
     return 1
   fi
-  # Rolling 24 h launch budget. Every launch appends one line here.
+  # The rolling launch budget. Every launch appends one line here.
   local ledger="${PIPE_STATE_DIR}/launches.log" n
   n="$(pipeline_launches_24h | wc -l | tr -d ' ')"
   if pipeline_holding_new && [ "$(gh_pr_state "$key" 2>/dev/null | awk '{print $2}')" = "none" ]; then
     echo "ERROR: refusing to launch ${key}: newtickets is off and it has no PR. Run: fxa-sandbox-ctl newtickets on" >&2
     return 1
   fi
-  # A rebase round has its own cap and is not in the 24 h budget; refuse before the ledger line.
+  # A rebase round has its own cap and is not in the launch budget; refuse before the ledger line.
   if [ -n "$rebase" ]; then
     pipeline_rebase_refusal "$key" || return 1
   elif [ "$n" -ge "${PIPE_MAX_LAUNCHES_PER_DAY:-20}" ]; then
@@ -2350,9 +2348,9 @@ cmd_launch() {
   [ -n "${FXA_AGENT_RUNTIME:-${PIPE_AGENT_RUNTIME:-}}" ] && args+=(--runtime "${FXA_AGENT_RUNTIME:-$PIPE_AGENT_RUNTIME}")
   [ -n "$ctx" ] && args+=(--guardrails "$ctx")
   [ -n "$ci" ] && args+=(--ci "$ci")
-  # One line in the context asks for the full stack, the only route to a flow video.
+  # One line in the context asks for the full stack, which a flow video needs.
   [ -n "$ctx" ] && grep -q '^Launch with --functional-tests' "$ctx" && args+=(--functional-tests)
-  # And one asks for the Android emulator with Fenix beside them (the fxa-android runner).
+  # And one asks for the Android emulator with Fenix beside them.
   [ -n "$ctx" ] && grep -q '^Launch with --android' "$ctx" && args+=(--android)
   local log; log="$(pipeline_launch_log "$key")"
   # Record the run this slot holds before the launch overwrites its transcript:
@@ -2368,7 +2366,7 @@ cmd_launch() {
   # Delete, not truncate: APFS keeps the inode's birth time, which telemetry reads as the start.
   rm -f "$log"
   echo "Launched at: $(date +%s)" > "$log"
-  # Each line also lands in <KEY>.launch.tsv with its seconds since launch; see launch-times.
+  # Each line also lands in <KEY>.launch.tsv with its seconds since launch.
   nohup "$0" "${args[@]}" 2>&1 < /dev/null \
     | nohup perl -e "$_SESSION_STAMP_PL" "$log" "${log%.log}.tsv" > /dev/null 2>&1 &
   # A stale skip fingerprint would silence a later skip of this key.
@@ -2413,7 +2411,7 @@ _task_open_pr() {
 }
 
 # _task_carry <key> <from> <fresh>   What a new session keeps of the one it resumes: its PR's
-# branch and head. For a team stack it runs once for each tree (trees_each), on that tree's fields.
+# branch and head. For a team stack it runs once for each tree, on that tree's fields.
 _task_carry() {
   local key="$1" from="$2" fresh="$3" pb pu rv pst
   pb="$(trees_from_get "$from" branch)"; pu="$(trees_from_get "$from" pr_url)"; rv="$(trees_from_get "$from" review_pr)"
@@ -2445,7 +2443,7 @@ _task_carry() {
 }
 
 # _task_checkout <key> <PR URL>   Start on a PR that no session of this thread made: its
-# branch and head. A person's PR is pushed to only after its author agrees (finish checks).
+# branch and head. A person's PR is pushed to only after its author agrees.
 _task_checkout() {
   local key="$1" url="$2" slug info head author idx
   slug="$(sed -E 's|^https://github\.com/([^/]+/[^/]+)/pull/.*|\1|' <<< "$url")"
@@ -2477,13 +2475,13 @@ _task_checkout() {
 # its review PR, or after a pause its pr_url. Finish then needs the author's consent.
 _checkout_gate_on() {
   local co; co="$(session_get "$1" checkout)"
-  # A team admin's own words that named the PR are the consent (lib/targets.sh).
+  # A team admin's own words that named the PR are the consent.
   [ -n "$co" ] && [ "$(session_get "$1" checkout_person)" = 1 ] && [ -z "$(session_get "$1" checkout_admin)" ] \
     && { [ "$(session_get "$1" review_pr)" = "$co" ] || [ "$(session_get "$1" pr_url)" = "$co" ]; }
 }
 
 # _session_announce <key>   The pr and pushed events not announced yet, as a JSON array, and
-# marks them announced. In a tree (trees_each) the fields are that tree's and the events name its repo.
+# marks them announced. In a tree the fields are that tree's and the events name its repo.
 _session_announce() {
   local key="$1" ev='[]' repo="" base=main
   [ -n "${_TREE_IDX:-}" ] && { repo="$PIPE_REPO_SLUG"; base="$FXA_WORKTREE_BASE"; }
@@ -2701,7 +2699,7 @@ cmd_task() {
     [ -n "$resume_from" ] && trees_each "$key" _task_carry "$key" "$resume_from" "$fresh_pr"
   else
     [ -n "$resume_from" ] && _task_carry "$key" "$resume_from" "$fresh_pr"
-    # Every open target of a thread with more than one (lib/targets.sh).
+    # Every open target of a thread with more than one.
     [ -n "$resume_from" ] && [ -z "$fresh_pr" ] && targets_carry "$key" "$resume_from"
   fi
   [ -n "$checkout" ] && { _task_checkout "$key" "$checkout" || { _task_abort "$key"; return 1; }; }
@@ -2724,7 +2722,7 @@ cmd_task() {
   if [ "$runtime" = codex ] && trees_on "$key"; then echo "ERROR: a session with several repos runs on Claude only" >&2; _task_abort "$key"; return 1; fi
   session_set "$key" runtime "$runtime"
   # MCP connectors: a new session takes its team profile's (PIPE_MCP) or --mcp; a resume keeps its
-  # session's. Pipeline runs set their own in cmd_jira.
+  # session's.
   # A fix run gets the CI connectors only: its context holds untrusted PR and CI text.
   [ -z "$resume_from" ] && [ -z "$fix" ] && [ -n "${PIPE_MCP+x}" ] && { mcp="$(pipeline_mcp "$mcp")"; mcp_set=1; }
   [ -z "$fix" ] || { mcp="$(mcp_ci_only "${PIPE_MCP:-}")"; mcp_set=1; }
@@ -2957,17 +2955,17 @@ cmd_steer() {
   esac
   local person; person="$(_session_person "$name" "$image")"
   _session_history_add "$key" user "$(cat "$file")" "${person%%$'\t'*}" "${person#*$'\t'}"
-  # A person wrote: background jobs may start notice turns again (_session_jobs).
+  # A person wrote: background jobs may start notice turns again.
   session_set "$key" job_notes 0
   # The bot passes --admin-words-file only for a Slack-signed message from a team admin: the turn's role. A host
-  # action also needs those words to name it (_ask_one).
+  # action also needs those words to name it.
   local adm=0 note=""; [ -n "$words" ] && [ -s "$words" ] && adm=1
-  # A !sh run's output (session_sh) goes with this message. No person wrote it, so the turn has no admin role.
+  # A !sh run's output goes with this message. No person wrote it, so the turn has no admin role.
   local shn="${SESSION_DIR}/${key}.sh-note"
   if [ -s "$shn" ]; then
     adm=0; note="$(mktemp "${TMPDIR:-/tmp}/fxa-steer.XXXXXX")"; { cat "$shn"; cat "$file"; } > "$note"; file="$note"; rm -f "$shn"
   fi
-  # Someone pushed to the target's branch: the agent rebases on it first (lib/targets.sh).
+  # Someone pushed to the target's branch: the agent rebases on it first.
   local sync; sync="$(target_sync_note "$key" 2>/dev/null || true)"
   if [ -n "$sync" ]; then
     local sn; sn="$(mktemp "${TMPDIR:-/tmp}/fxa-steer.XXXXXX")"; { printf '%s\n' "$sync"; cat "$file"; } > "$sn"
@@ -2980,7 +2978,7 @@ cmd_steer() {
   if [ "$(session_get "$key" state)" = starting ] || [ "$(session_get "$key" turn_open)" = 1 ] || _session_handoff_busy "$key"; then
     asks_role "$key" "$adm" "${person%%$'\t'*}" queued
     # Mid-turn: the running turn gets it at its next tool call. The host keeps a copy, and the queue gets it
-    # after the turn only if the hook did not show it (_session_steer_unshown).
+    # after the turn only if the hook did not show it.
     local shown=""
     if [ "$(session_get "$key" state)" = active ] && [ "$(session_get "$key" turn_open)" = 1 ] && ! _session_handoff_busy "$key"; then
       shown="$(_session_steer_live "$key" "$adm" "${person%%$'\t'*}" "$file")" || shown=""
@@ -3042,9 +3040,8 @@ _session_job_died() {
   esac
 }
 
-# _session_ticket_context <key> <dir> <nonce>   Up to two FXA tickets the request names, fenced, into the runner's
-# context, with what earlier runs on each did. A secret ticket (a security level, a security or hackerone label,
-# or one that cannot be read) is left out: jira_card hides it from Slack, and the MCP gateway from runners.
+# _session_ticket_context <key> <dir> <nonce>   The FXA tickets the request names, fenced, into the runner's
+# context, with what earlier runs on each did. A secret ticket, or one that cannot be read, is left out.
 _session_ticket_context() {
   local key="$1" dir="$2" nonce="$3" tk tt
   for tk in $(grep -oE 'FXA-[0-9]{1,6}' "${SESSION_DIR}/${key}.prompt.md" | sort -u | head -2 || true); do
@@ -3088,7 +3085,7 @@ cmd_events() {
       if vm_exec_as_agent "$name" "echo ${jb} | base64 -d | env -i PATH=/usr/bin:/bin bash; echo \"@@run \$(${probe} | tail -1)\"; tail -n +$(( since + 1 )) /workspace/.fxa-auto-claude.jsonl" > "$tmp" 2>/dev/null; then
         local hn nrun; hn="$(grep -n -m1 '^@@run ' "$tmp" | cut -d: -f1 || true)"; hn="${hn:-1}"
         nrun="$(sed -n "${hn}s/^@@run \([0-9]*\)$/\1/p" "$tmp")"
-        # A count that did not come back reads as running, as _session_turn_running does.
+        # A count that did not come back reads as running.
         [ "$open" = 1 ] && { [ -z "$nrun" ] || [ "$nrun" -gt 0 ]; } && running=1
         local jev='[]'; [ "$hn" -gt 1 ] && jev="$(_session_jobs "$key" "$(sed -n "1,$(( hn - 1 ))p" "$tmp" | head -3)")"
         sed "1,${hn}d" "$tmp" > "${tmp}.t" && mv "${tmp}.t" "$tmp"
@@ -3328,7 +3325,7 @@ _session_finish_fail() {
 }
 
 # One wrap-up turn, then the normal host finish in a throwaway worktree. A team stack
-# ships each repo of <idx,idx...> in turn, with that tree selected (lib/trees.sh).
+# ships each repo of <idx,idx...> in turn, with that tree selected.
 _cmd_session_finish() {
   local key="$1" mode="${2:-}" i="" rc=0 n=0; [ "$mode" = - ] && mode=""
   [ -n "${3:-}" ] || { targets_enter "$key"; _session_finish_one "$key" "$mode"; return; }
@@ -3428,7 +3425,7 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
   # Draft, so CODEOWNERS asks nobody yet; finish asks Copilot itself. A person marks it ready.
   # A checked-out PR (task --checkout) is the PR to update: finish never searches for it by branch name.
   local fpr=""; [ -n "$(session_get "$key" checkout)" ] && fpr="$(session_get "$key" review_pr)"
-  # A dependency fix run: fix-pr mode, one fast forward of the head it booted at (lib/finish.sh).
+  # A dependency fix run: fix-pr mode, one fast forward of the head it booted at.
   # A fix record with no run still selects the mode, so finish refuses it and never pushes as an ordinary session.
   local frun="" fhead=""; [ -n "$(session_get "$key" fix_pr)" ] && { frun="$(session_get "$key" routine_run)"; frun="${frun:-none}"; fhead="$(session_get "$key" fix_head_sha)"; }
   # A team admin can set a routine to open a regular PR instead.
@@ -3453,7 +3450,7 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
   [ -n "$pr_url" ] || { _session_finish_fail "$key" "PR create failed" "$mode"; return 1; }
   # The session stays open after Open PR: the engineer often asks about the
   # review or for more changes. The idle sweep pauses it as usual, and a later
-  # Open PR updates this PR (finish_push_and_pr finds it by its branch).
+  # Open PR updates this PR.
   local updated=0; [ "$(session_get "$key" pr_url)" = "$pr_url" ] && updated=1
   if [ "$updated" = 1 ]; then session_review_ack "$key" "$pr_url"; fi
   vm_exec "$name" rm -f "${at}/.fxa-auto-done.json" 2>/dev/null || true
@@ -3471,7 +3468,7 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
 }
 
 cmd_session() {
-  # --repo <slug>: a team stack's PR verbs run on that repo's tree (lib/trees.sh).
+  # --repo <slug>: a team stack's PR verbs run on that repo's tree.
   local a=() repo=""
   while [ $# -gt 0 ]; do
     if [ "$1" = --repo ]; then repo="${2:-}"; shift; shift || true; else a+=("$1"); shift; fi
@@ -3517,7 +3514,7 @@ cmd_session() {
     run-pr) [[ "${2:-}" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/runs/([0-9]+)(/|$) ]] \
         || { echo "usage: session run-pr <Actions run link>" >&2; return 2; }
       session_run_pr "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" ;;
-    # pr-status <key> [<PR URL>]: the URL of one of the thread's targets (lib/targets.sh), else the current PR.
+    # pr-status <key> [<PR URL>]: the URL of one of the thread's targets, else the current PR.
     pr-status) _session_key "${2:-}" && session_pr_status "$2" "${3:-}" ;;
     # target-end <key> <PR URL> <MERGED|CLOSED>: the bot saw a target's PR end.
     target-end) _session_key "${2:-}" && case "${4:-}" in MERGED|CLOSED) target_end "$2" "${3:-}" "$4" ;; *) echo "ERROR: target-end needs MERGED or CLOSED" >&2; false ;; esac ;;
@@ -3525,7 +3522,7 @@ cmd_session() {
     copilot-comments) _session_key "${2:-}" && session_copilot_comments "$2" ;;
     review-comments) _session_key "${2:-}" && session_review_comments "$2" "${3:-}" ;;
     pr-ready) _session_key "${2:-}" && session_pr_ready "$2" ;;
-    # The job that runs the agent's host: lines (lib/asks.sh); asks_take starts it.
+    # The job that runs the agent's host: lines.
     asks) _session_key "${2:-}" && session_asks "$2" ;;
     smoke-watch) _session_key "${2:-}" && session_smoke_watch "$2" "${3:-}" "${4:-}" ;;
     release-watch) _session_key "${2:-}" && session_release_watch "$2" "${3:-}" "${4:-}" "${5:-}" "${6:-}" ;;
@@ -3539,7 +3536,7 @@ cmd_session() {
     create-jira) _session_key "${2:-}" && session_create_jira "$2" ;;
     pr-body) _session_key "${2:-}" && session_pr_body "$2" ;;
     # host-write <session key> --stdin --by <slack user> (--words <the asker's message> | --confirmed)   A quick look's
-    # Jira comment, PR comment or new PR body (lib/asks.sh). Exit 3: needs-confirm, so the bot shows a card.
+    # Jira comment, PR comment or new PR body. Exit 3: needs-confirm, so the bot shows a card.
     host-write) _jira_key "${2:-}" && [ "${3:-}" = --stdin ] && [ "${4:-}" = --by ] && [[ "${5:-}" =~ ^[UW][A-Z0-9]{2,20}$ ]] \
         && { { [ "${6:-}" = --words ] && [ $# -eq 7 ]; } || { [[ "${6:-}" =~ ^--(confirmed|check)$ ]] && [ $# -eq 6 ]; }; } \
         || { echo "usage: session host-write <session key (agent-...)> --stdin --by <slack user> (--words <text> | --confirmed | --check)" >&2; return 2; }
@@ -3563,7 +3560,7 @@ cmd_session() {
       _session_sh "$(worktree_branch_for "$2")" 'cat /workspace/.fxa-test-plan.json 2>/dev/null' 2>/dev/null | head -c 20000 | jq -c . 2>/dev/null || echo null; } ;;
     desktop) _session_key "${2:-}" && session_desktop "$2" "${3:-}" ;;
     tunnel) _session_key "${2:-}" && session_tunnel "$2" "${3:-}" ;;
-    # The alerts ride on the sweep the bot runs every minute, once an hour; their lines go to stderr, as the bot reads "paused" lines.
+    # The alerts ride on the bot's sweep; their lines go to stderr, as the bot reads "paused" lines.
     idle-sweep) session_idle_sweep; alerts_maybe >&2 || true; db_backup >&2 || true; session_backup >&2 || true; memory_pull_maybe >&2 || true; memory_digest_maybe >&2 || true ;;
     backup) session_backup --now && echo "backed up the session folder" ;;
     prune) session_prune ;;
@@ -3576,7 +3573,7 @@ cmd_session() {
 }
 
 # _profile_env   The loaded team's PIPE_* values and what the code derives from them, sorted, so two
-# loads diff line by line (FXA_FXA_RECORD=0 against 1). A secret prints only set or unset.
+# loads diff line by line. A secret prints only set or unset.
 _profile_env() {
   local k
   {
@@ -3628,7 +3625,7 @@ main() {
   # A host with no cached FxA record must still reach profile sync, which fetches it.
   pipeline_load "$FXA_PIPELINE" || [ "${1:-} ${2:-}" = "profile sync" ] || return 1
   # The manager's gh wrapper mints its token for $FXA_PIPELINE's repo: without the export, a team's
-  # command (the dashboard's fxa-private snapshot) read its private repo with FxA's token and got nothing.
+  # command read its private repo with FxA's token and got nothing.
   # A team that opens no PR mints none, so it keeps the default.
   [ "${PIPE_PR_OPEN:-1}" = 0 ] || export FXA_PIPELINE
   vm_backend_load || return 1
@@ -3659,7 +3656,7 @@ main() {
     profile)    case "${1:-}" in
                   show) pipeline_profile_json ;;
                   env) _profile_env ;;
-                  # What the dashboard's team forms offer: cap ceilings, skills, boot scripts, connector names.
+                  # What the dashboard's team forms offer.
                   options) python3 -I "${SCRIPT_DIR}/lib/team_record.py" options ;;
                   # Every team, for the bot's !stack picker: one profile_show each, in its own shell.
                   # A team that does not load is named on stderr, not dropped without a word.
@@ -3685,7 +3682,7 @@ main() {
                         for f in "${SCRIPT_DIR}"/repos/*/notes.md; do
                           [ ! -f "$f" ] || [ "$(_fsize "$f")" -le 8192 ] || { echo "${f#"${SCRIPT_DIR}"/}: over 8 KB"; rc=1; }
                         done; [ "$rc" = 0 ] && echo "profiles: ok"; return "$rc" ;;
-                  # Team records (lib/teams.sh): the store is the GCS state bucket, the cache is FXA_TEAMS_DIR.
+                  # Team records: the store is the state bucket, with a local cache.
                   get) [ -n "${2:-}" ] && [ -f "${FXA_TEAMS_DIR}/$2.json" ] || { echo "ERROR: no team record ${2:-}; run profile sync" >&2; return 1; }
                        jq --arg g "$(cat "${FXA_TEAMS_DIR}/$2.gen" 2>/dev/null)" --arg t "$(cat "${FXA_TEAMS_DIR}/$2.tested" 2>/dev/null)" \
                          --arg l "$(tail -n 25 "${FXA_TEAMS_DIR}/$2.test.log" 2>/dev/null)" '. + {generation: $g, tested: $t, test_log: $l}' "${FXA_TEAMS_DIR}/$2.json" ;;
@@ -3717,7 +3714,7 @@ main() {
     status)     cmd_status "$@" ;;
     reap)       cmd_reap "$@" ;;
 
-    # Ticket-to-PR pipeline (see pipelines/*.conf)
+    # Ticket-to-PR pipeline
     queue)      cmd_queue "$@" ;;
     inflight)   cmd_inflight "$@" ;;
     reconcile)  cmd_reconcile ;;

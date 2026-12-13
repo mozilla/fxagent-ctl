@@ -1,13 +1,12 @@
 #!/bin/bash
-# worktree.sh: the pool of "fxa-auto" git worktrees (slots) for the agent.
 # Slots are reused because a fresh worktree needs a full yarn install. Each ticket swaps its own branch into a slot.
 
 [ -n "${_FXA_WORKTREE_LOADED:-}" ] && return 0
 _FXA_WORKTREE_LOADED=1
 
 : "${FXA_REPO_DEFAULT:=${HOME}/Desktop/working2/fxa}"
-# A default set here is marked as one, as pipeline_load marks its own: a profile's base
-# (master) and pool (<profile>-auto) then win over it. A value set by hand still wins.
+# A default set here is marked as one: a profile's base
+# and pool then win over it. A value set by hand still wins.
 [ -n "${FXA_WORKTREE_BASE:-}" ] || { FXA_WORKTREE_BASE=main; _FXA_BASE_LOADED=main; }
 [ -n "${FXA_SHARED_WORKTREE_NAME:-}" ] || { FXA_SHARED_WORKTREE_NAME=fxa-auto; _FXA_POOL_LOADED=fxa-auto; }
 
@@ -56,7 +55,7 @@ worktree_shared_path() {
 }
 
 # The lowercased key (PAY-1234 -> pay-1234). Keep this the ONLY branch-name generator: a second one that
-# names branches another way breaks every reader (reap, drain, feedback, progress).
+# names branches another way breaks every reader.
 worktree_branch_for() {
   local key="${1:-}"
   if [ -z "$key" ]; then
@@ -104,8 +103,8 @@ _worktree_agent_for_workspace() {
 # ponytail: one gcloud describe plus one rsync per status read; cache the
 # running check if snapshot gets slow.
 _PULL_MEMO=""
-# worktree_finishing <slot path>   finish is staging and committing on this slot. A finish
-# takes minutes; a marker over 30 min is one a crash left (its RETURN trap never ran).
+# worktree_finishing <slot path>   finish is staging and committing on this slot.
+# An old marker is one a crash left (its RETURN trap never ran).
 worktree_finishing() {
   local mk="${LOG_DIR}/$(basename "$1").finishing"
   # finish can remove the marker between the test and the read: a gone marker is not finishing.
@@ -115,11 +114,11 @@ _worktree_pull_if_remote() {
   [ "${FXA_VM_BACKEND:-tart}" = "gce" ] || return 0
   # finish owns the slot while it stages and commits; a pull now would race it.
   worktree_finishing "$1" && return 0
-  # So does a launch: a --delete pull before the runner has the token would remove it from the slot. Markers over 20 min are ignored.
+  # So does a launch: a --delete pull before the runner has the token would remove it from the slot. An old marker is ignored.
   local mk="${LOG_DIR}/$(basename "$1").launching"
   # The launch can remove the marker between the -f and the stat: no time then means no marker.
   local m; [ -f "$mk" ] && m="$(_mtime "$mk" 2>/dev/null)" && [ -n "$m" ] && [ $(( $(date +%s) - m )) -lt 1200 ] && return 0
-  # Once per 20 s per slot; a string cache because macOS ships bash 3.2.
+  # Once per slot in a short window; a string cache because macOS ships bash 3.2.
   local now hit; now="$(date +%s)"
   hit="$(printf '%s\n' "$_PULL_MEMO" | grep -m1 "^$1 " || true)"
   [ -n "$hit" ] && [ $(( now - $(printf '%s' "$hit" | cut -d' ' -f2) )) -lt 20 ] && return 0
@@ -130,8 +129,8 @@ _worktree_pull_if_remote() {
 $1 ${now}"
 }
 
-# worktree_archive_run_files <slot>   Move the last run's output files out of a slot before a launch, into
-#   $LOG_DIR/scratch/<slot>-<epoch>. The host reads them (blocked reason, verdict, transcript), so a stale one
+# worktree_archive_run_files <slot>   Move the last run's output files out of a slot before a launch.
+#   The host reads them, so a stale one
 #   speaks for the new run. Moved, not deleted: a run with no transcript archive has its only log here.
 worktree_archive_run_files() {
   local f d="${LOG_DIR}/scratch/$(basename "$1")-$(date +%s)" moved=""
@@ -148,9 +147,7 @@ worktree_archive_run_files() {
 }
 
 # worktree_filtered_status <path>
-#   `git status --porcelain` without our own files: .fxa-* (orchestration and
-#   agent scratch, once committed by finish), ai/, .claude/, newKey.json, and
-#   $FXA_DIRTY_IGNORE. Empty output means clean enough.
+#   `git status --porcelain` without our own files. Empty output means clean enough.
 worktree_filtered_status() {
   local path="$1"
   _worktree_pull_if_remote "$path"
@@ -166,7 +163,7 @@ worktree_filtered_status() {
     || true
 }
 
-# List all existing pool worktrees: <parent>/fxa-auto, fxa-auto-2, fxa-auto-3, ...
+# List all existing pool worktrees.
 _worktree_pool_list() {
   local root
   root="$(worktree_repo_root)" || return 1
@@ -185,7 +182,7 @@ worktree_pool_slot_names() {
   done <<< "$(_worktree_pool_list)"
 }
 
-# "Is a VM running there", which is NOT "can a ticket claim it"; see worktree_free_slots.
+# "Is a VM running there", which is NOT "can a ticket claim it".
 worktree_slots() {
   local root parent slot path agent
   root="$(worktree_repo_root)" || return 1
@@ -203,7 +200,7 @@ worktree_slots() {
 #   uppercase keys that still own a slot (the inflight tickets), or empty.
 #   A slot is claimable only when its branch has no owner AND no VM runs on it.
 #   The VM stops when the PR opens, so the ticket still owns the slot during CI.
-#   A leftover VM makes worktree_prepare_for_issue abort, which burns a launch.
+#   A leftover VM makes the next launch abort.
 worktree_free_slots() {
   local owned="${1:-}"
   local root parent slot path branch key
@@ -243,7 +240,7 @@ worktree_release_branch() {
     [ "$(git -C "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null)" = "$branch" ] || continue
     [ -n "$(_worktree_agent_for_workspace "$wt")" ] && continue
     # Unshipped changes: save them as a patch, then clean the slot. Kept, they would
-    # strand the slot (freeslots skips it) or reach the next ticket.
+    # strand the slot or reach the next ticket.
     if [ -n "$(worktree_filtered_status "$wt")" ]; then
       local out; out="${PIPE_STATE_DIR:-$LOG_DIR}/$(worktree_key_for "$branch").leftover-$(date +%s).patch"
       git -C "$wt" add -A -N -- . ':(exclude).fxa-*' ':(exclude).claude' >&2 \
@@ -300,7 +297,7 @@ worktree_acquire_pool_slot() {
   local pool
   pool="$(_worktree_pool_list)"
 
-  # The base name counts as slot 1, so [fxa-auto] gives fxa-auto-2 next.
+  # The base name counts as slot 1.
   local max_suffix=1 has_base=0 suffix name wt
   while IFS= read -r wt; do
     [ -z "$wt" ] && continue
@@ -362,8 +359,7 @@ worktree_create_named() {
   printf '%s\n' "$path"
 }
 
-# Gitignored files, relative to the repo root, that `fxa-start` needs. The gce
-# backend ships the same list into the runner.
+# Gitignored files, relative to the repo root, that `fxa-start` needs.
 worktree_secret_files() {
   cat <<'LIST'
 .env
@@ -498,7 +494,7 @@ _worktree_drop_foreign_merge() {
 # _worktree_resume_branch <path> <branch>   Check out a local branch and sync it to origin.
 _worktree_resume_branch() {
   local path="$1" branch="$2"
-  # A cut-off rebase round leaves its merge open, and a checkout then fails; _jira_rebase_merge resumes it.
+  # A cut-off rebase round leaves its merge open, and a checkout then fails; the rebase round resumes it.
   [ "$(git -C "$path" rev-parse --abbrev-ref HEAD)" = "$branch" ] \
     || git -C "$path" -c core.hooksPath=/dev/null checkout "$branch" >&2 || return 1
   _worktree_sync_to_origin "$path" "$branch"

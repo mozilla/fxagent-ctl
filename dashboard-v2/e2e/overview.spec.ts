@@ -1,4 +1,3 @@
-// The Overview on the basic live fixture; the recent runs come from the v1 Overview page fixture.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 

@@ -1,4 +1,3 @@
-// The Memory tab of a team page: the team's facts from the memory repo's main branch.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarList } from '../../../charts';
 import { postJson } from '../../../live/api';
@@ -26,7 +25,7 @@ export function memErrs(text: unknown) {
   }
   return { errs, other };
 }
-// INDEX.md lists only the facts confirmed in the last 90 days (lib/memory.sh _memory_index); fxa-mem still finds the rest.
+// A copy of the server's index cutoff: older facts are off the index, and a search still finds them.
 export const memCut = (now: number) => new Date(now - 90 * 86400000).toISOString().slice(0, 10);
 export const memMatch = (e: J, q: string) => !q || [e.text, e.why, e.kind, e.scope, ...e.cites.map((c: J) => c.cite)].join(' ').toLowerCase().includes(q.toLowerCase());
 const memWhere = (sc: string) => (sc === 'team' ? 'Team' : sc);
@@ -165,7 +164,7 @@ const MemTable = memo(function MemTable({ rows, cut, busy, arm, edit, del, setAr
   );
 });
 
-// What the memory holds: facts by kind and by scope, and how long ago each was confirmed, against the 90-day index cutoff.
+// What the memory holds: facts by kind and by scope, and how long ago each was confirmed, against the index cutoff.
 const MemCharts = memo(function MemCharts({ entries, cut }: { entries: J[]; cut: number }) {
   const count = (k: (e: J) => string) => Object.entries(entries.reduce<Record<string, number>>((a, e) => { a[k(e)] = (a[k(e)] ?? 0) + 1; return a; }, {}))
     .sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));

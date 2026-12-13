@@ -5,7 +5,7 @@ import type { Tone } from '../../../ui';
 import { cx, TONE } from '../../../ui/tone';
 import { type Chans, RT_VERB, rtChName, rtSched, rtZoneName } from './rt';
 
-// Each start's glyph: a tone and a 24px stroke icon.
+// Each start's glyph: a tone and a stroke icon.
 const GLYPH: Record<string, [Tone | '', ReactNode]> = {
   'code-review': ['info', <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />],
   'perf-review': ['warn', <><path d="M12 13l4-4" /><path d="M3.3 17a9 9 0 1 1 17.4 0" /></>],
@@ -28,7 +28,7 @@ export function Glyph({ tpl }: { tpl: string }) {
 
 const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono">{children}</span>;
 
-// One sentence that says what a routine does: when, what, where it looks, what it makes, where it posts.
+// One sentence that says what a routine does.
 export function Says({ d, chName, chans }: { d: J; chName?: string; chans: Chans | null }) {
   if (d.on === 'pr-label')
     return <>When a dependency PR in <Mono>{d.pr?.repo ?? (d.repos ?? [])[0] ?? 'its repo'}</Mono> asks for help, pushes one fix commit, and posts in {rtChName(d.channel, chName, chans)}.</>;

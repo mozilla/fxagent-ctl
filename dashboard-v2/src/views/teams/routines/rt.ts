@@ -1,4 +1,4 @@
-// Routine logic. Pure: no store, no DOM. rt.test.ts checks it against test/v1-routines.js.
+// Pure: no store, no DOM.
 import { REPO_RE, sentence, usd } from '../../../format';
 import type { J } from '../../../model/base';
 import type { Tone } from '../../../ui';
@@ -19,10 +19,10 @@ export const RT_MODES: [string, string, string][] = [
   ['pr+notes', 'Draft PR with notes', 'The draft PR, plus every finding it did not fix, in the PR description.'],
 ];
 export const RT_FIELDS = ['template', 'name', 'prompt', 'schedule', 'zone', 'repos', 'branch', 'watch', 'channel', 'mode', 'draft', 'pr_ticket', 'max_usd', 'runtime', 'model', 'effort', 'skip_no_commits', 'pr_repo', 'pr_authors', 'pr_label', 'pr_mention', 'pr', 'jira_label', 'jira', 'on'];
-// As lib/routine.py MODELS and EFFORTS; '' is the host's default.
+// A copy of the server's models and efforts; '' is the host's default.
 export const RT_MODELS: [string, string][] = [['', 'Default (Opus 5.5)'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
 export const RT_EFFORTS: [string, string][] = [['', 'Default (Medium)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
-// As lib/routine.py RUNTIMES: each runtime's models and efforts; no runtime is Claude.
+// A copy of the server's runtimes: each runtime's models and efforts; no runtime is Claude.
 export const RT_RUNTIMES: [string, string][] = [['claude', 'Claude'], ['codex', 'Codex']];
 export const RT_PICKS: Record<string, { models: [string, string][]; efforts: [string, string][] }> = {
   claude: { models: RT_MODELS, efforts: RT_EFFORTS },
@@ -238,7 +238,7 @@ export function rtCostHint(sum: J, team: string, d: J, tpls: Start[] | null) {
   const name = d.template === 'blank' ? 'Custom' : (tpls ?? []).find((x) => x.template === d.template)?.name ?? d.template;
   return `${name} runs on this team cost ${usd(lo)} to ${usd(hi)} a run in the last 30 days.`;
 }
-// The routine list from the server: an array today; a {routines, limits} answer gives its limit.
+// The routine list from the server: an array, or a {routines, limits} answer that gives its limit.
 export const rtList = (raw: unknown): { list: J[] | null; limit: number } => {
   if (raw == null) return { list: null, limit: RT_LIMIT };
   if (Array.isArray(raw)) return { list: raw, limit: RT_LIMIT };

@@ -1,5 +1,4 @@
 #!/bin/bash
-# github.sh: PR state, review feedback, branch updates and the GitHub App identity for a pipeline.
 # Nothing here merges or approves a PR.
 
 [ -n "${_FXA_GITHUB_LOADED:-}" ] && return 0
@@ -43,9 +42,9 @@ gh_pr_approver() {
                | .author.login ] | last // empty'
 }
 
-# gh_red_infra <KEY>   Exit 0 and print why when EVERY failing check on the key's open PR matches a PIPE_INFRA_CHECKS
-#   signature ("check-name=log-regex", comma separated). Exit 1 when any failure is unexplained, so a real red check
-#   still reaches a human. Cached per head sha in <KEY>.redinfra, so a failing job's log is fetched once.
+# gh_red_infra <KEY>   Exit 0 and print why when EVERY failing check on the key's open PR matches a known infra
+#   signature. Exit 1 when any failure is unexplained, so a real red check
+#   still reaches a human. Cached per head sha, so a failing job's log is fetched once.
 gh_red_infra() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || return 1
@@ -95,7 +94,7 @@ gh_red_infra() {
 _GH_RERUN_RE='internal server error|502 bad gateway|503 service unavailable|504 gateway time-?out|ECONNRESET|ETIMEDOUT|EAI_AGAIN|connection reset by peer|temporary failure in name resolution|TLS handshake timeout|the runner has received a shutdown signal|lost communication with the server|toomanyrequests|API rate limit exceeded'
 
 # gh_red_rerun <KEY>   When every failed GitHub Actions or CircleCI check on the key's open PR logs an outside fault
-#   (_GH_RERUN_RE), rerun the failed jobs once for that head sha, comment once, and print why. Exit 1 otherwise: a second
+#   rerun the failed jobs once for that head sha, comment once, and print why. Exit 1 otherwise: a second
 #   red on the same sha, another CI, or a refused rerun is a normal red. A match never makes the PR green: the rerun decides.
 gh_red_rerun() {
   pipeline_require || return 1
@@ -110,8 +109,7 @@ gh_red_rerun() {
   gh_rerun_pr "$json" "${PIPE_STATE_DIR}/${key}.reran"
 }
 
-# gh_rerun_pr <pr json> <mark file>   gh_red_rerun's work for one PR of PIPE_REPO_SLUG.
-#   The json has number, headRefOid and statusCheckRollup; the mark file holds the sha it last reran.
+# gh_rerun_pr <pr json> <mark file>   The rerun for one PR. The mark file holds the sha it last reran.
 gh_rerun_pr() {
   local json="$1" mark="$2" num sha
   [ "${PIPE_RERUN_INFRA:-1}" != 0 ] && github_app_enabled 2>/dev/null || return 1
@@ -162,7 +160,7 @@ _This comment is from an AI agent._" >/dev/null 2>&1 || true
 
 # gh_gate_stuck <KEY> [MIN-AGE-SECONDS]   Exit 0 and print the PR url when the PR's only pending checks are the CircleCI
 #   functional-tests approval gate (and the workflow that waits on it), and the head commit is older than MIN-AGE-SECONDS
-#   (default 600). That is a launcher that died before it approved the gate; nothing else approves it.
+#   That is a launcher that died before it approved the gate; nothing else approves it.
 gh_gate_stuck() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || return 1
@@ -181,20 +179,20 @@ gh_gate_stuck() {
       | .url'
 }
 
-# gh_drain <KEYS>   Read-only. For each done key, print a line only when it needs action: "KEY <pr#> MERGED|CLOSED",
-#   or RETARGET, RED, CONFLICT or BEHIND for an open PR. Keep MERGED and CLOSED apart, or the archive claims rejected work landed.
+# gh_drain <KEYS>   Read-only. For each done key, print a line only when it needs action: "KEY <pr#> <state>".
+#   Keep MERGED and CLOSED apart, or the archive claims rejected work landed.
 #   One `gh pr list` covers every ticket, so the cost does not grow with the count.
 gh_drain() {
   pipeline_require || return 1
   local keys="${1:-}"
   [ -n "$keys" ] || return 0
   local map jqx rc=0 own="${PIPE_REPO_SLUG%%/*}"
-  # A fork PR from a branch with a key's name is not ours. isCrossRepository makes the 200-PR list time out (HTTP 504),
+  # A fork PR from a branch with a key's name is not ours. isCrossRepository makes the long list time out,
   # so the list asks for headRepositoryOwner instead, and the branch read asks for both.
   jqx=".[] | select(((.isCrossRepository // false) | not) and ((.headRepositoryOwner.login // \"${own}\") == \"${own}\")) | (${_GH_ROLLUP_JQ}) as \$r | \"\(.headRefName) \(.number) \(.state) \(\$r.ok) \(\$r.fail) \(\$r.run) \(.mergeable) \(.mergeStateStatus) \(.headRefOid) \(.baseRefName)\""
   # `|| rc=$?` keeps `set -e` from killing the function before the guard below.
   # GitHub computes `mergeable` lazily, but the request starts the computation, so one re-poll resolves most UNKNOWNs.
-  # A repo with many checks per PR gets HTTP 504 for 200 rollups: 50 still works, and the branch read below covers the older PRs.
+  # A repo with many checks per PR times out on the long list: a short one still works, and the branch read below covers the older PRs.
   local err lim=200; err="$(mktemp)"
   _gh_drain_fetch() {
     gh pr list --repo "$PIPE_REPO_SLUG" --state all --limit "${1:-200}" \
@@ -221,7 +219,7 @@ gh_drain() {
     br="$(worktree_branch_for "$key")"
     # A here-string, not printf |: awk exits at the first match, and the printf then dies of SIGPIPE.
     line="$(awk -v b="$br" '$1 == b {print $2, $3, $4, $5, $6, $7, $8, $9, $10; exit}' <<< "$map")"
-    # Older than the 200 newest PRs: read the branch alone. A failed read reports nothing, not a false `none`.
+    # Older than the listed PRs: read the branch alone. A failed read reports nothing, not a false `none`.
     if [ -z "$line" ]; then
       line="$(gh pr list --repo "$PIPE_REPO_SLUG" --state all --head "$br" --limit 5 \
         --json number,state,headRefName,statusCheckRollup,mergeable,mergeStateStatus,headRefOid,isCrossRepository,baseRefName -q "$jqx" 2>/dev/null)" \
@@ -236,10 +234,10 @@ gh_drain() {
     read -r num state ok bad run mrg mst sha bref <<<"$line"
     case "$state" in
       OPEN)
-        # A person moved the PR to another base: precheck rebuilds the change there before it reads the rest.
+        # A person moved the PR to another base: report that before the rest.
         if old="$(gh_base_moved "$key" "$bref")"; then echo "$key $num RETARGET $old $bref"; continue; fi
-        # Nothing else re-reads a done PR's checks or mergeability, so report
-        # them here. Never relabel: the cause is often repo infrastructure.
+        # Report a done PR's checks and mergeability here.
+        # Never relabel: the cause is often repo infrastructure.
         if [ "${bad:-0}" -gt 0 ]; then
           echo "$key $num RED ok=$ok fail=$bad running=$run head=${sha:0:12}"
         elif [ "$mrg" = "CONFLICTING" ]; then
@@ -258,17 +256,7 @@ gh_drain() {
   return 0
 }
 
-# gh_feedback <KEY> [sub] ...
-#   (no sub)   list unhandled review comments as JSON
-#   ack        mark every currently-open comment handled
-#   rounds [bump]   read or increment the feedback-round counter (bot rounds)
-#   admin-rounds [bump]   the same for rounds that act on a team admin's comment
-#   acted <id>...   WRITE(local): record the ids this round will fix
-#   thumbsup        WRITE(PR): react 👍 to those ids a later push made outdated, then clear them
-#   decline <id> <reason>   WRITE(PR): reply "Not changed: <reason>" on that comment, once
-#   answer <id> <text>      WRITE(PR): reply <text> on a reviewer's question, once
-#   defer <id> <reason>     WRITE(PR): reply "Not changed yet: <reason>" on a comment the pass left to a person, once
-#
+# gh_feedback <KEY> [sub] ...   With no sub, list the unhandled review comments as JSON.
 # The seen-file holds comment IDs, not a timestamp: a reviewer can edit a comment in place, and that must not resurrect it.
 gh_feedback() {
   pipeline_require || return 1
@@ -361,10 +349,10 @@ gh_feedback() {
 
   # Inline comments, then conversation comments, where reviewers often put the
   # big asks, then review summaries. The `i` and `r` id prefixes tell the
-  # endpoints apart. Bot accounts other than Copilot and CodeRabbit, ours included, and 🤖 notes are not feedback.
+  # endpoints apart. Bot accounts outside the allowlist, ours included, and 🤖 notes are not feedback.
   # An inline comment counts until its thread is resolved, also after a push moved
   # its lines (outdated). Without the thread list, stop: a different comment set would
-  # read as new comments to precheck.
+  # read as new comments.
   local all conv reviews resolved
   resolved="$(gh api graphql -F o="${PIPE_REPO_SLUG%/*}" -F r="${PIPE_REPO_SLUG#*/}" -F n="$pr" -f query='
     query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $n) {
@@ -405,7 +393,7 @@ gh_feedback() {
   done
   [ -n "$ok" ] && all="$(printf '%s' "$all" | jq -c --arg ok "$ok" \
     '($ok | split(" ") | map(select(length > 0))) as $w | map(if (.author | IN($w[])) then .trusted = true else . end)')"
-  # A team admin's comment starts a round even on a blocked PR (precheck), so mark it; a bot is never one.
+  # A team admin's comment starts a round even on a blocked PR, so mark it; a bot is never one.
   # GitHub logins ignore case, so compare them in lowercase.
   all="$(printf '%s' "$all" | jq -c --arg a "$(gh_admin_logins 2>/dev/null | tr '[:upper:]\n' '[:lower:] ' || true)" \
     '($a | split(" ") | map(select(length > 0))) as $w | map(.admin = ((.author | ascii_downcase | IN($w[])) and (.author | endswith("[bot]") | not)) | if .admin then .trusted = true else . end)')"
@@ -440,15 +428,15 @@ gh_feedback() {
   printf '%s\n' "$out"
 }
 
-# team_login_map   "email<TAB>login" lines: the team record's people first, then reporters.tsv
-# (displayName, login, email), the read fallback. Only rows with a valid login.
+# team_login_map   "email<TAB>login" lines: the team record's people first, then the reporters file,
+# the read fallback. Only rows with a valid login.
 team_login_map() {
   jq -r '.people[]? | select(.github) | [.email, .github] | @tsv' "${FXA_TEAMS_DIR:-}/${PIPE_PROFILE:-}.json" 2>/dev/null || true
   awk -F'\t' '$0 !~ /^#/ && $2 ~ /^[A-Za-z0-9-]+$/ { print $3 "\t" $2 }' "${PIPE_STATE_DIR:-}/reporters.tsv" 2>/dev/null || true
 }
 
-# gh_admin_logins   The GitHub logins of the team's admins: the repo's admins on GitHub (read once a day),
-# and each admin email in the team record mapped through team_login_map.
+# gh_admin_logins   The GitHub logins of the team's admins: the repo's admins on GitHub (cached),
+# and each admin email in the team record mapped to a login.
 # An unmapped admin has no login; never guess one.
 gh_admin_logins() {
   local rec="${FXA_TEAMS_DIR:-}/${PIPE_PROFILE:-}.json"
@@ -456,8 +444,8 @@ gh_admin_logins() {
   local cache="${PIPE_STATE_DIR:-}/repo-admins.$(printf '%s' "${PIPE_REPO_SLUG:-}" | tr / _).txt" got="" now
   { if [ -n "${PIPE_REPO_SLUG:-}" ] && [ -n "${PIPE_STATE_DIR:-}" ]; then
       now="$(date +%s)"
-      # A failed read keeps the last list: an empty cache would drop every admin for a day.
-      # It waits an hour before the next try, so a repo that answers 403 costs one read an hour.
+      # A failed read keeps the last list: an empty cache would drop every admin until the next read.
+      # A backoff before the next try: a repo that refuses the read must not cost a read each pass.
       if { [ ! -f "$cache" ] || [ $(( now - $(_mtime "$cache" 2>/dev/null || echo 0) )) -ge 86400 ]; } \
          && [ $(( now - $(_mtime "${cache}.tried" 2>/dev/null || echo 0) )) -ge 3600 ]; then
         got="$(gh api "repos/${PIPE_REPO_SLUG}/collaborators?permission=admin&per_page=100" --paginate --jq '.[].login' 2>/dev/null)" \
@@ -465,7 +453,7 @@ gh_admin_logins() {
       fi
       cat "$cache" 2>/dev/null || true
     fi
-    # The first row for an email wins, so a person's own row beats reporters.tsv.
+    # The first row for an email wins, so a person's own row beats the fallback.
     [ -f "$rec" ] && jq -r '(.admins[]?.email // empty), (.people[]? | select(.admin == true) | .email // empty)' "$rec" 2>/dev/null | tr '[:upper:]' '[:lower:]' \
       | awk -F'\t' 'NR == FNR { a[$0] = 1; next } { e = tolower($1) } (e in a) && !(e in s) { s[e] = 1; print $2 }' - <(team_login_map)
     # A person marked admin names their own login, with or without an email.
@@ -479,8 +467,8 @@ gh_feedback_has_acted() {
   [ -s "${PIPE_STATE_DIR}/${1}.feedback-acted" ]
 }
 
-# The lockfiles the host relock regenerates: yarn.lock always, Cargo.lock when this host has cargo.
-# Any other conflicted file (package-lock.json too) is a source conflict for an agent round.
+# The lockfiles the host relock regenerates.
+# Any other conflicted file is a source conflict for an agent round.
 _gh_lockfile_re() {
   if command -v cargo >/dev/null 2>&1; then echo '(^|/)(yarn\.lock|Cargo\.lock)$'; else echo '(^|/)yarn\.lock$'; fi
 }
@@ -578,7 +566,7 @@ gh_update_branch() {
 }
 
 # Dependency specs that the branch adds or changes in a package.json and that are not a registry range,
-# an npm: alias or a workspace: link (exec:, git, github shorthand, file:, link:, patch:, http). Yarn runs
+# an npm: alias or a workspace: link. Yarn runs
 # some of them while it fetches, and the relock runs on the manager. Prints "<file> <name>@<spec>" per spec.
 _relock_bad_specs() {
   local br="$1" f old
@@ -595,7 +583,6 @@ _relock_bad_specs() {
 
 # gh_relock KEY   Fix a conflict that is only lockfiles, with no agent and no force-push. In a throwaway detached worktree:
 #   merge the PR's base, take its lockfiles, re-resolve the branch's own dependency changes, and push the merge as a fast-forward.
-#   PIPE_RELOCK_CMD overrides the resolver (tests stub it).
 gh_relock() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: relock needs <KEY>" >&2; return 1; }
@@ -603,7 +590,7 @@ gh_relock() {
   br="$(worktree_branch_for "$key")" || return 1
   repo="${PIPE_REPO:-$PWD}"
   base="$(gh_pr_base "$key")" || return 1
-  # _relock_bad_specs reads the base from PIPE_BASE_BRANCH.
+  # The spec check below reads the base from this variable.
   local PIPE_BASE_BRANCH="$base"
 
   conf="$(gh_conflicts "$key" "$base")" || return 1
@@ -653,9 +640,9 @@ gh_relock() {
   echo "${key}: merged origin/${base} and re-resolved its lockfiles; pushed ${br}."
 }
 
-# gh_pr_states_json <KEYS>   PR number, state, title, draft and review status, and the check tally for many keys, as a JSON array.
-#   One call per ticket branch, 8 at a time: a list of the repo's 200 latest PRs costs about 45 s. Prints `null` when a fetch
-#   fails, so the dashboard does not draw "no PR" for every ticket.
+# gh_pr_states_json <KEYS>   PR state, review status and the check tally for many keys, as a JSON array.
+#   One call per ticket branch, in parallel: a list of the repo's latest PRs is slow. Prints `null` when a fetch
+#   fails, so a reader does not take it as "no PR" for every ticket.
 gh_pr_states_json() {
   pipeline_require || return 1
   local keys="${1:-}"
@@ -744,15 +731,14 @@ gh_pr_body_set() {
 # ── GitHub App identity ────────────────────────────────────────
 # The pipeline can act as a GitHub App instead of the operator: the bot authors
 # the commit and the PR, GitHub signs the commit, and the operator's key and
-# login never enter the push path. Active when GITHUB_APP_ID, GITHUB_APP_PEM,
-# and GITHUB_APP_INSTALLATION_ID are all set.
+# login never enter the push path.
 
 github_app_enabled() {
   [ -n "${GITHUB_APP_ID:-}" ] && [ -n "${GITHUB_APP_PEM:-}" ] && [ -n "${GITHUB_APP_INSTALLATION_ID:-}" ]
 }
 
 # github_app_jwt
-#   A 10-minute RS256 JWT for the app itself. Only the app endpoints take it.
+#   A short-lived JWT for the app itself. Only the app endpoints take it.
 _gh_b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
 github_app_jwt() {
@@ -767,7 +753,7 @@ github_app_jwt() {
 # The App JWT as a curl config line, for `_gh_jwt_conf | curl -K - ...`: on stdin, so `ps` never shows it.
 _gh_jwt_conf() { printf 'header = "Authorization: Bearer %s"\n' "$(github_app_jwt)"; }
 
-# _gh_app_installation   The App installation on PIPE_REPO_SLUG, cached for a day: each
+# _gh_app_installation   The App installation on PIPE_REPO_SLUG, cached: each
 # org has its own. When the lookup fails, the configured one; GitHub then refuses a
 # repo that installation does not cover.
 _gh_app_installation() {
@@ -780,7 +766,7 @@ _gh_app_installation() {
   else printf '%s' "$GITHUB_APP_INSTALLATION_ID"; fi
 }
 
-# github_app_login   The App's own GitHub login ("<slug>[bot]"), the author of the PRs it opens. Cached for a day.
+# github_app_login   The App's own GitHub login ("<slug>[bot]"), the author of the PRs it opens. Cached.
 github_app_login() {
   local cache="${TMPDIR:-/tmp}/fxa-github-app-login.${GITHUB_APP_ID:-}" s
   if [ -s "$cache" ] && [ "$(( $(date +%s) - $(_mtime "$cache") ))" -lt 86400 ]; then cat "$cache"; return 0; fi
@@ -791,8 +777,8 @@ github_app_login() {
 
 # github_app_token
 #   An installation token: what `gh` and git use to act as the bot. It covers only
-#   the work repo (PIPE_REPO_SLUG). It lives 60 minutes, so mint it at handoff,
-#   never at launch. Cached for 50 minutes for each installation and repo.
+#   the work repo. It is short-lived, so mint it at handoff,
+#   never at launch. Cached for each installation and repo.
 # _gh_claimed <slug>   The loaded team claims the repo as a work row (or has no rows: its one repo).
 # A record names any repo, so the mint checks the claim, not only the session's tree list.
 _gh_claimed() {
@@ -820,7 +806,7 @@ github_app_token() {
 }
 
 # github_read_token <owner/repo>   An installation token that can only read that one repo, for a git
-# clone or fetch of a private repo. Fails when the App is not installed there. Cached for 50 minutes.
+# clone or fetch of a private repo. Fails when the App is not installed there. Cached.
 github_read_token() {
   local slug="$1" inst cache tok
   [[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 1
@@ -981,8 +967,8 @@ _gh_app_rebuild() {
 #   still be where our tracking ref says (the --force-with-lease rule). Resets the
 #   slot onto the new commit and prints its sha.
 #   FXA_APP_COMMIT_FF=<run>: fix-pr mode, a fast forward of the PR head <parent_sha> only. No rebuild and no
-#   force. The branch is not at <parent_sha>, before or at the PATCH: return 3. The run's push claim
-#   (_prfix_claim_push) is refused because the run was stopped: return 4. Nothing is pushed in both.
+#   force. The branch is not at <parent_sha>, before or at the PATCH: return 3. The run's push claim is
+#   refused because the run was stopped: return 4. Nothing is pushed in both.
 github_app_commit() {
   local wt="$1" branch="$2" parent="$3" msg="$4" first="${5:-}"
   local st path mode sha entries='[]' tree commit remote expect
@@ -1029,7 +1015,7 @@ github_app_commit() {
     fi
     _prfix_claim_push "$FXA_APP_COMMIT_FF" "$commit" || { echo "ERROR: the run was stopped, so nothing was pushed." >&2; return 4; }
     if ! jq -nc --arg s "$commit" '{sha: $s, force: false}' | _gh_app_api PATCH "git/refs/heads/$(_gh_ref_enc "$branch")" >/dev/null; then
-      # A refused PATCH: read the branch back. No answer keeps the claim, and reconcile reads the PR head later.
+      # A refused PATCH: read the branch back. No answer keeps the claim, and a later pass reads the PR head.
       remote="$(printf '' | _gh_app_api GET "git/ref/heads/$(_gh_ref_enc "$branch")" 2>/dev/null | jq -r '.object.sha // empty')"
       if [ "$remote" = "$commit" ]; then :
       elif [ -n "$remote" ] && [ "$remote" != "$parent" ]; then
@@ -1059,9 +1045,8 @@ github_app_commit() {
   printf '%s\n' "$commit"
 }
 
-# pr_card <PR url>   One mozilla/fxa pull request as JSON, for the bot's Work Object card:
-#   {number, title, url, state, draft, author, review, approvers, changers, ci, checks, failed, running,
-#    failing, additions, deletions, files, updated, jira}; null for another repo or when gh cannot read it.
+# pr_card <PR url>   One pull request of the team's repo as JSON, for a card;
+#   null for another repo or when gh cannot read it.
 pr_card() {
   local url="${1:-}"
   [[ "$url" =~ ^https://github\.com/${PIPE_REPO_SLUG:-mozilla/fxa}/pull/[0-9]+/?$ ]] || { echo null; return 0; }
@@ -1081,7 +1066,7 @@ pr_card() {
     || echo null
 }
 
-# gha_digests <text> <nonce>   For each GitHub Actions run or job link of this team's repos in text (at most 2), the
+# gha_digests <text> <nonce>   For each GitHub Actions run or job link of this team's repos in text, the
 # failed steps' log, fenced as untrusted. Runners have no GitHub login, and GitHub serves job logs only to one.
 gha_digests() {
   local nonce="$2" u slug run job log

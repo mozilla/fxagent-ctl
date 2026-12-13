@@ -1,4 +1,3 @@
-// The shell's view of the store: its Zustand StoreApi shape.
 import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import * as model from '../model';
 import { pipe } from '../model/pipeline';
@@ -15,11 +14,11 @@ export type StoreApi<T> = {
 
 export { savePref };
 
-// A side list item: d is the dot tone, find the text that the search matches (default t and m).
+// A side list item: d is the dot tone, find the text that the search matches.
 export type SideItem = { id: string; d: string; t: string; m: string[]; tip?: string; find?: string };
 export type SideGroup = { group?: string; items: SideItem[] };
 
-// The selectors the shell reads. The default is src/model; the e2e passes fixed values.
+// The selectors the shell reads.
 export type Sel = Pick<
   typeof model,
   | 'alerts' | 'health' | 'ovNeeds' | 'sbBadge' | 'teamBadge' | 'beltGroups' | 'beltCount' | 'isWaitingOnHuman'
@@ -71,7 +70,7 @@ export const SelCtx = createContext<Sel>(modelSel);
 export const useStore = () => useContext(StoreCtx);
 export const useSel = () => useContext(SelCtx);
 
-// What the src/model selectors read: not the errors feed, the stream clock, the terminals or the flow.
+// What the model selectors read: not the errors feed, the stream clock, the terminals or the flow.
 export const MODEL = (s: Store): unknown[] => [pipe(s), s.feeds.agents, s.feeds.stats, s.feeds.teams, s.feeds.overview, s.sessions, s.viewer, s.prefs, s.route, s.conn.mode];
 
 // The state for a view that hands all of it to the model: it repaints only when one of parts(s) changes,

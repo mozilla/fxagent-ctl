@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of templates/fxa-mem (search, show, traps, rate and the use log), against a fixture memory folder.
+# Offline check of fxa-mem, against a fixture memory folder.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
 fm() { FXA_MEM_DIR="${FXA_MEM_DIR:-$tmp/mem}" FXA_MEM_USE="${FXA_MEM_USE:-$tmp/use.jsonl}" FXA_MEM_OUT="$tmp/out.json" python3 -I "$here/../templates/fxa-mem" "$@"; }
 
-# _entry <id> <meta> <text> <why>   One block, in the shape of _memory_entry in lib/memory.sh.
+# _entry <id> <meta> <text> <why>   One block, in the shape the memory store writes.
 _entry() { if [ -n "$2" ]; then printf '## %s\n<!-- %s -->\n%s\n\nWhy: %s\n\n' "$1" "$2" "$3" "$4"; else printf '## %s\n%s\n\nWhy: %s\n\n' "$1" "$3" "$4"; fi; }
 d="$tmp/mem/repos/mozilla__fxa"; o="$tmp/mem/repos/mozilla__other"; mkdir -p "$d" "$o"
 {

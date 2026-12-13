@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PostToolUse hook on a GCE runner: shows the main agent the time used and the time left before Google deletes
-# the runner, $1 seconds after boot. One note each 15 minutes, then each 5 in the last 15, so it can plan the end.
+# PostToolUse hook on a GCE runner: shows the main agent the time left before Google deletes
+# the runner, $1 seconds after boot, so it can plan the end.
 limit="${1:-0}"; [ "$limit" -gt 0 ] 2>/dev/null || exit 0
 [ -z "$(jq -r '.agent_id // ""' 2>/dev/null)" ] || exit 0
 read -r up _ < "${FXA_CLOCK_UPTIME:-/proc/uptime}" 2>/dev/null; up="${up%%.*}"; [ "${up:-0}" -gt 0 ] 2>/dev/null || exit 0

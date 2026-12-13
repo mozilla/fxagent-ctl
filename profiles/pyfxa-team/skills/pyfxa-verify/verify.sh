@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify.sh [test file...]   flake8 and the PyFxA unit tests, in a venv. See SKILL.md.
-#   verify.sh --setup          only make the venv (pyfxa-live uses it)
+#   verify.sh --setup          only make the venv
 set -uo pipefail
 cd "${PYFXA_DIR:-/home/agent/pyfxa}" || { echo "pyfxa-verify: no PyFxA checkout" >&2; exit 2; }
 v="${PYFXA_VENV:-/home/agent/.pyfxa-venv}"

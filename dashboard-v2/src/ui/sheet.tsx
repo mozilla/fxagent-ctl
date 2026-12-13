@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui sheet (new-york, radix-ui 1.8.1): the drawer below 1280 and 900 px, token classes, no slide motion.
+// Adapted from shadcn/ui sheet (new-york): the drawer of a narrow page, token classes, no slide motion.
 import { Dialog as D } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { buttonClass } from './button';

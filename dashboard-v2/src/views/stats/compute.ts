@@ -1,4 +1,4 @@
-// The Stats figures. Pure: no store, no DOM.
+// Pure: no store, no DOM.
 import type { J } from '../../model/base';
 import { costPerMerged, inRange } from '../../model/stats';
 import type { StatsFilter } from '../../store/types';
@@ -35,7 +35,7 @@ export type Bucket = { t: number; runs: number; spend: number; low: number; merg
 export const MAX_BUCKETS = 60;
 const mondayOf = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
 
-// Days for a range of 45 days or less, else weeks from Monday. Only the last 60 show, and cut says how many did not.
+// Days for a short range, else weeks from Monday. Only the last MAX_BUCKETS show, and cut says how many did not.
 export function buckets(rows: J[], lo: number, hi: number, now = Date.now()) {
   const first = rows.length ? minOf(rows.map(rowMs)) : now;
   const start = lo === 0 ? first : lo, end = Math.min(hi, now + 1), s0 = Math.min(start, end);
@@ -111,7 +111,7 @@ export function prsData(all: J[], rows: J[], lo: number, hi: number, src: string
   const openAll = all.filter((p) => match(p) && p.state === 'OPEN').sort((a, b) => Date.parse(a.created) - Date.parse(b.created));
   const closed = all.filter((p) => match(p) && p.state === 'CLOSED' && Date.parse(p.closed) >= lo && Date.parse(p.closed) < hi)
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed));
-  // The last 4 full weeks from Monday, oldest first: the week now is partial, so it is left out.
+  // The last full weeks from Monday, oldest first: the week now is partial, so it is left out.
   const WK = 7 * DAY, mon = mondayOf(now);
   const weeks = [4, 3, 2, 1].map((i) => {
     const a = mon - i * WK, b = a + WK, m = all.filter((p) => p.merged && Date.parse(p.merged) >= a && Date.parse(p.merged) < b).length;

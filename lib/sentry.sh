@@ -1,10 +1,8 @@
 #!/bin/bash
-# sentry.sh: one Sentry issue as JSON, for the bot's Work Object card (fxa-agent-bot unfurl.js).
-# The token is the MCP gateway's (fxa-sentry-token, written by fxa-secrets); the card is seen by
-# the whole channel, so it carries the issue, never an event's user, and emails become [email].
+# The token is the MCP gateway's. The whole channel sees the card, so it carries the issue,
+# never an event's user, and emails become [email].
 
-# sentry_card <issue id | short id>   {id, shortId, title, culprit, status, level, project, count,
-#   userCount, firstSeen, lastSeen, permalink, release, hourly}; null when the issue cannot be read.
+# sentry_card <issue id | short id>   The issue as JSON; null when the issue cannot be read.
 sentry_card() {
   local ref="${1:-}" tok base id out
   [[ "$ref" =~ ^([0-9]+|[A-Za-z0-9]+(-[A-Za-z0-9]+)+)$ ]] || { echo "ERROR: '${ref}' is not a Sentry issue id or short id" >&2; return 1; }

@@ -32,8 +32,7 @@ CHROME_CANDIDATES = [
 # Name each diagram by the order it appears in the source.
 NAMES = ["lifecycle", "state-machine"]
 
-# Render direction override, by diagram index. Top-down, the ten stage lifecycle gives a 1:2.6
-# image that scrolls forever in a Slack canvas. The markdown and HTML keep the top-down version.
+# Render direction override, by diagram index: top-down, the lifecycle is too tall for a Slack canvas.
 DIRECTIONS = {0: "LR"}
 
 FLOW_HEADER = re.compile(r"^(\s*flowchart\s+)(TD|TB|LR|RL|BT)\b", re.M)

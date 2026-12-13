@@ -1,11 +1,11 @@
 #!/bin/bash
-# targets.sh: a thread holds a set of targets (a branch, and its PR when it has one), not one branch.
+# A thread holds a set of targets (a branch, and its PR when it has one), not one branch.
 # The record's .targets[] holds each target and .current the index of the one the agent works on.
-# The current target's live fields stay at the top level (branch, pr_url, review_pr, ...), so every
-# reader and writer of those fields keeps working: targets[current] is only a copy, refreshed on read.
+# The current target's live fields stay at the top level, so every reader and writer of those fields
+# keeps working: targets[current] is only a copy, refreshed on read.
 # An old record with no .targets reads as one target (migrate on read, no rewrite).
 # A one-repo session has targets, and so does a team stack with one tree: its tree's fields follow the
-# current target (target_switch). A stack with several trees keeps one branch for each tree (lib/trees.sh).
+# current target. A stack with several trees keeps one branch for each tree.
 
 # The fields of a target that live at the top level while it is current.
 TARGET_FIELDS="branch pr_url review_pr base_sha push_lease checkout checkout_author checkout_person checkout_admin target_path target_base"
@@ -45,7 +45,7 @@ target_switch() {
   _session_write "$key" '.targets = $l | .current = $i | . as $r
     | reduce ($f | split(" "))[] as $k ($r; .[$k] = (($l[$i][$k] // "") | tostring))' \
     --argjson l "$list" --argjson i "$idx" --arg f "$TARGET_FIELDS" || return 1
-  # A stack with one tree: the finish ships the tree's fields, path and base (_tree_enter).
+  # A stack with one tree: the finish ships the tree's fields, path and base.
   # shellcheck disable=SC2016  # jq variables
   [ "$(jq '(.trees // []) | length' "$(_session_file "$key")")" != 1 ] || _session_write "$key" \
     '.trees[0] += {branch, pr_url, review_pr, base_sha, push_lease}
@@ -118,15 +118,14 @@ branch_lock_release() {
 
 # A team admin moves a live session onto another PR or branch of the team's work repo in plain words.
 # The agent ends its turn with 'host: target <ref>'; the host checks the ref and the admin's own words of
-# that turn (lib/turn-words.sh), never the agent's, then gives the target its own worktree on the runner.
+# that turn, never the agent's, then gives the target its own worktree on the runner.
 
 # _target_branch_ok <name>   A branch name that is safe in git, API paths and the runner's shell.
 _target_branch_ok() {
   [[ "$1" =~ ^[A-Za-z0-9._/@+-]+$ ]] && [[ "$1" != *..* ]] && [[ "$1" != -* ]] && git check-ref-format --branch "$1" >/dev/null 2>&1
 }
 
-# _target_parse <ref>   "slug|pr|N" or "slug|branch|name" (slug "" for this team's repo): a PR or branch
-# link, owner/repo#N, #N, PR N, branch <name>, or a plain branch name.
+# _target_parse <ref>   "slug|pr|N" or "slug|branch|name" (slug "" for this team's repo).
 _target_parse() {
   local t="$1" re='^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(pull|tree)/(.+)$' n
   t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"
@@ -202,8 +201,8 @@ _target_worktree() {
     || { echo "the sandbox could not take ${head}"; return 1; }
 }
 
-# _target_send <key> <head> <sha> <repo>   Put /home/agent/.fxa-target/target.bundle with <sha> (branch <head>, from
-#   the host clone) on the runner, unless <repo> there already has it. The runner may not reach a private repo.
+# _target_send <key> <head> <sha> <repo>   Put a bundle with <sha> (branch <head>, from the host clone)
+#   on the runner, unless <repo> there already has it. The runner may not reach a private repo.
 _target_send() {
   local key="$1" head="$2" sha="$3" name root d
   name="$(worktree_branch_for "$key")"
@@ -245,7 +244,7 @@ target_sync_note() {
 
 # session_target <key> <ref>   The agent's 'host: target <ref>' for the turn that just ended. Prints one
 #   line for the thread; fails, with nothing moved, when the ref or the words do not hold.
-#   Run it in a subshell: in a stack with one tree it selects that tree (_tree_enter).
+#   Run it in a subshell: in a stack with one tree it selects that tree.
 session_target() {
   local key="$1" ref="$2" p slug kind n info url head sha base who h idx path old th home
   case "$(trees_count "$key")" in
@@ -300,7 +299,7 @@ session_target() {
   echo "This work is now on ${label}, as a team admin asked."
 }
 
-# targets_enter <key>   The finish ships the current target's worktree, as _tree_enter selects a team tree.
+# targets_enter <key>   The finish ships the current target's worktree.
 targets_enter() {
   local p; p="$(session_get "$1" target_path)"
   [ -n "$p" ] && [ "$p" != /workspace ] || return 0
@@ -315,7 +314,7 @@ targets_events() {
   while IFS= read -r ref; do
     from="$(session_get "$key" branch)"; n="$(jq '(.target_log // []) | length' "$(_session_file "$key")")"
     ok=true; text="$(session_target "$key" "$ref" 2>/dev/null)" || ok=false
-    # took_from: the thread or ticket that held the branch before, told by the bot.
+    # took_from: the thread or ticket that held the branch before.
     ev="$(jq -c --arg t "$text" --argjson ok "$ok" --arg u "$(session_get "$key" pr_url)" --arg b "$(session_get "$key" branch)" --arg c "$(targets_current "$key")" \
       --arg f "$from" --arg o "$(jq -r --argjson n "$n" '(.target_log // [])[$n].took_from // ""' "$(_session_file "$key")")" '
       (map(.type) | index("turn_end")) as $i

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of routine done for an investigation run (_inv_done in lib/routines.sh): the host parses the agent's block,
+# Offline check of routine done for an investigation run: the host parses the agent's block,
 # keeps only real repo paths, runs the PII guard, and posts one comment; anything else fails the run and posts nothing.
 #   bash lib/routines-inv-done.check.sh
 source "$(dirname "$0")/session-check-head.sh"

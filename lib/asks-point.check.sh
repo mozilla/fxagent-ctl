@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The point ask (lib/asks.sh): one cherry-pick -x commit per source commit onto point/<next tag>, on a scratch repo.
+# The point ask: one cherry-pick -x commit per source commit onto point/<next tag>, on a scratch repo.
 # The App's push and gh are stubbed. No network.
 set -u
 fail=0

@@ -43,7 +43,7 @@ export type Cards = {
   cost: { unknown: true } | { unknown: false; manager: string; host: string | null; hostUse: string | null; gceNow: string };
 };
 
-// The three cards: a feed that failed or is old gives '?' or 'unknown', never a 0.
+// The cards: a feed that failed or is old gives '?' or 'unknown', never a 0.
 export function sbCards(s: Store, now = Date.now() / 1000): Cards {
   const g = AGENTS(s), f = ovFloor(s), lo = now - 7 * 86400, st = s.feeds.stats, data = STATS(s), loading = !data && !st?.error;
   const note = loading ? '' : statsNote(s.feeds.stats, now * 1000) || (data ? '' : 'the stats feed could not be read'), statsOk = !!data && !note;

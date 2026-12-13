@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui dialog (new-york, radix-ui 1.8.1): token classes, no open motion, a Close button with a word.
+// Adapted from shadcn/ui dialog (new-york): token classes, no open motion, a Close button with a word.
 import { Dialog as D } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { buttonClass } from './button';

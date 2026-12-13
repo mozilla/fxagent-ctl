@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Offline check that manager setup keeps a grafana-iap an operator disabled off, and turns it on otherwise.
-#   bash infra/gce/grafana-iap.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

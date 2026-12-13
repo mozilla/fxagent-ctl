@@ -1,10 +1,10 @@
-// apply() is pure: sse.ts and poll.ts do the reads and dispatch what they get.
+// apply() is pure: the callers do the reads and dispatch what they get.
 import type { FeedName, FeedState, Prefs, RoutineSummary, Session, Store, Viewer } from '../store/types';
 import { type Bye, type Delta, type ErrorRow, type FeedFrame, type Frame, type Hello, STATS_PARTS, type StatsFrame, type Tail } from './schema';
 
 // The state that only the reducers and the data layer read.
 export type Live = {
-  // Store rows (snapshot, deltas, /api/sessions) that the agents feed does not show yet.
+  // Store rows that the agents feed does not show yet.
   fresh: Record<string, Session>;
   epoch: string | null;
   sid: string | null;

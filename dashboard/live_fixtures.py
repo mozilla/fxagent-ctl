@@ -159,7 +159,7 @@ p.ev("feed", feed("snapshot:example", {"team": {"profile": "example", "name": "E
 p.ev("tail", {"key": "agent-ex0001", "start": 0, "lines": ["Reading the sample page."]})
 p.write("private-team")
 
-# big-burst: many session deltas of 50 rows and tail batches, as after a restart of many runners.
+# big-burst: many session deltas and tail batches, as after a restart of many runners.
 g = S("e5a17c0d", 1000)
 g.hello("s1burst", ADMIN)
 g.ev("snapshot", snapshot())

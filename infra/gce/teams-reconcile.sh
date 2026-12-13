@@ -1,8 +1,7 @@
 #!/bin/bash
 # fxa-teams-reconcile: a pass timer (fxa-pass@<team>) for each active team record with a Jira queue,
 # and none for a record team that is off or gone. Runs as root: the fxa user cannot use systemctl.
-# vm.sh sync installs it as /usr/local/sbin/fxa-teams-reconcile; fxa-teams.path runs it when the
-# teams index changes. A folder team keeps the timer manager-setup.sh gave it.
+# A folder team keeps its timer.
 #   fxa-teams-reconcile [--install]   --install also writes and starts its own units first
 set -uo pipefail
 U="${FXA_USER:-fxa}"; H="${FXA_HOME:-$(getent passwd "$U" 2>/dev/null | cut -d: -f6)}"; H="${H:-/home/$U}"
@@ -32,9 +31,8 @@ UNIT
   systemctl enable -q --now fxa-teams.path
 fi
 
-# _stop_pass <team>   End a pass that is running now: the process tree under the unit's main PID
-# (claude-job.sh, its precheck, claude -p and its tools). Not systemctl kill: KillMode=process keeps
-# the runs a pass launched in the same cgroup, and those are adopted by PID 1, outside this tree.
+# _stop_pass <team>   End a pass that is running now: the process tree under the unit's main PID.
+# Not systemctl kill: KillMode=process keeps the runs a pass launched in the same cgroup, and those are adopted by PID 1, outside this tree.
 _stop_pass() {
   local main all frontier next
   main="$(systemctl show -p MainPID --value "fxa-pass@$1.service" 2>/dev/null)"
@@ -49,7 +47,7 @@ _stop_pass() {
 }
 
 # The record teams that should run a pass, then the folder teams that keep theirs.
-# fxa runs as fxa-pass.timer (the alias fxa-ai-fixme), so a second fxa-pass@fxa.timer would race it.
+# fxa runs as fxa-pass.timer, so a second fxa-pass@fxa.timer would race it.
 want="$(jq -r '.teams // {} | to_entries[] | select(.value.status == "active" and .value.queue == true and (.value.jira // "") != "") | .key' "$I" 2>/dev/null | grep -E "$NAME" | grep -vx fxa || true)"
 keep="$want"
 for f in "$W"/fxa-sandbox-ctl/profiles/*/profile.conf; do

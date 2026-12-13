@@ -21,7 +21,7 @@ export const health = memo((s) => [pipe(s), AGENTS(s), STATE(s), s.conn.mode], (
 });
 
 export type AlertRow = { tone: 'bad' | 'warn'; subject: string; what: string; fix?: string };
-// passQuiet: the timer is on and its next run is over 25 min away, so an old last pass is the schedule
+// passQuiet: the timer is on and its next run is far away, so an old last pass is the schedule
 // (the night, a weekend hour), not a stall. A timer that fires and fails keeps its next run near.
 export const passQuiet = (h: J, now = Date.now() / 1000): boolean =>
   h?.pass_timer === 'on' && typeof h.next_pass_epoch === 'number' && h.next_pass_epoch - now > 1500;

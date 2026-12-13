@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui sonner (sonner 2.0.8): unstyled toasts with token classes, for write results.
+// Adapted from shadcn/ui sonner: unstyled toasts with token classes, for write results.
 import { Toaster as T, type ToasterProps } from 'sonner';
 
 export { toast } from 'sonner';

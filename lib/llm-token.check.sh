@@ -36,7 +36,7 @@ check "revoke expires the token and keeps its spend" "0 0" "$(jq -r '"\(.expires
 check "a revoked run gets a new token" "no" "$([ "$(llm_token_for fxa-1)" = "$t1" ] && echo yes || echo no)"
 # The controller runs with set -euo pipefail: minting must not die of SIGPIPE when head stops tr.
 check "a token mints under pipefail, called bare" "ok" "$(set -euo pipefail; tok=""; tok="$(llm_token_for fxa-pf1)"; llm_token_for fxa-pf2 >/dev/null; echo ok)"
-# A GCE runner's deadline: vm_clone sets it; both tokens of the run end then, a run with none keeps 24 h.
+# A GCE runner's deadline: both tokens of the run end then, and a run with none keeps the default life.
 FXA_MCP_GATEWAY_DIR="$tmp/gw"; now="$(date +%s)"; dl=$(( now + 6000 ))
 tg="$(llm_token_for gce-1)"; mg="$(mcp_token_for gce-1 jira)"
 run_tokens_deadline gce-1 "$dl"

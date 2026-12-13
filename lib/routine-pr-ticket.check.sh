@@ -38,7 +38,7 @@ check "another team's run loads that team first" "other" \
   "$(db_exec "UPDATE routines SET team = 'other' WHERE id = $rr;"; routine_done "$r6" --state ok --session agent-prt006 --pr "$PR" >/dev/null; tail -1 "$tmp/sj" | cut -d'|' -f1)"
 db_exec "UPDATE routines SET team = 'fxa-private' WHERE id = $rr;"
 
-# The tick ends a run the bot missed: its session record has the PR and ended over 10 min ago.
+# The tick ends a run the bot missed: its session record has the PR and ended long enough ago.
 session_live() { return 1; }
 r7="$(run agent-prt007)"
 jq -n --arg p "$PR" '{state: "pr_open", pr_url: $p}' > "$SESSION_DIR/agent-prt007.json"; touch -t 202601010000 "$SESSION_DIR/agent-prt007.json"

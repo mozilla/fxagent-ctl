@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Join pairing frames into one video: the Marionette authority on the left, the supplicant on
-# the right, 3 s a step. Frames are NN-a-<label>.png (authority) and NN-s-<label>.png. See SKILL.md.
+# the right. Frames are NN-a-<label>.png (authority) and NN-s-<label>.png.
 #   pair-video.sh <frames dir> <out.mp4>
 set -euo pipefail
 F="${1:?frames dir}" out="${2:?out.mp4}"

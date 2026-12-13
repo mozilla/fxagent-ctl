@@ -59,7 +59,7 @@ function TestCard({ t, rec }: { t: J; rec: J }) {
   }, [p]);
   useEffect(() => {
     if (st !== 'running') return;
-    // Elapsed time each 10 s; while polling, the state is read again at the same time.
+    // Elapsed time on a timer; while polling, the state is read again at the same time.
     const id = setInterval(() => { tick((n) => n + 1); if (!live) void readTest(p); }, 10000);
     return () => clearInterval(id);
   }, [st, live, p]);
@@ -343,7 +343,7 @@ function Setup({ t }: { t: J }) {
   );
 }
 
-// The team's people, one list: email, Slack user, GitHub username, and the roles admin, start and pr. That team's admins only.
+// The team's people, one list. That team's admins only.
 const ROLES: [string, string][] = [['admin', 'Team admin'], ['start', 'Can start'], ['pr', 'Can open PRs']];
 export function People({ p, open, active = true }: { p: string; open?: boolean; active?: boolean }) {
   const P = useTs((s) => (s.ppl?.team === p ? s.ppl : null)), names = useTs((s) => s.names);

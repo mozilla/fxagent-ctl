@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for team records (lib/team_record.py and the record path of pipeline_load): a record
+# Offline check for team records: a record
 # is data that a validator checks and an allowlist maps, never sourced, and it names no host key.
 set -u
 fail=0
@@ -313,7 +313,7 @@ check "repos[].commits: append lists the repo, squash or no key does not, anothe
   "$(f5 ', "commits": "append"' | sed -n 's/^PIPE_APPEND_REPOS\t//p')|$(f5 '' | grep -c '^PIPE_APPEND_REPOS')|$(f5 ', "commits": "merge"' | grep -c 'repos\[0\].commits must be squash or append')"
 rm -f "$T/f4.json" "$T/f5.json"
 
-# Review rounds and the quiet window: record values load, defaults 2, 10 and 900 s, and FxA's conf keeps them.
+# Review rounds and the quiet window: record values load, the defaults apply, and FxA's conf keeps them.
 f6() { printf '{ "schema": 1, "name": "f6", "repos": [ { "slug": "example/x", "role": "work" } ], "prompts": { "goal_md": "g" }%s }' "$1" > "$T/f6.json"; py validate "$T/f6.json" f6 2>&1; }
 rv() { printf '%s\n' "$1" | sed -n "s/^PIPE_REVIEW_ROUNDS=//p; s/^PIPE_ADMIN_REVIEW_ROUNDS=//p; s/^PIPE_REVIEW_QUIET_S=//p" | tr -d "'" | sort | paste -sd' ' -; }
 check "pr review fields load into PIPE_*, defaults fill the rest, and a conf profile gets the defaults" "1200 20 3|10 2 900|10 2 900" \

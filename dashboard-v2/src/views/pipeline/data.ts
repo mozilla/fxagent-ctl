@@ -2,7 +2,7 @@ import { days, plural } from '../../format';
 import type { J } from '../../model/base';
 import type { Tone } from '../../ui';
 
-// The status tag of a belt: a PR that waits on review 3 days or more needs a look, so it is amber.
+// The status tag of a belt: a PR that waits long on review needs a look, so it is amber.
 export const beltTone = (r: J): Tone | undefined =>
   (({ 'k-live': 'info', 'k-bad': 'bad', 'k-warn': 'warn', 'k-ok': r.group === 'review' && r.age >= 3 ? 'warn' : 'ok' }) as Record<string, Tone>)[r.tone];
 
@@ -95,8 +95,8 @@ export function reviewHold(t: J, lim: J): string[] {
 export const waitDays = (r: J): number | null => days(r.last_human_review?.at ?? r.created ?? r.updated);
 export const WAIT_BINS: [string, number, number][] = [['under 1 day', 0, 1], ['1 to 3 days', 1, 3], ['3 to 7 days', 3, 7], ['7 days or more', 7, Infinity]];
 
-// Monday of the local week of an ISO time, as "Oct 13".
-// One formatter: toLocaleDateString with options builds a new one each call, about 25 µs a row.
+// Monday of the local week of an ISO time, as a short date.
+// One formatter: toLocaleDateString with options builds a new one each call.
 const WEEK_FMT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 export function weekOf(iso: string): { at: number; label: string } {
   const d = new Date(Date.parse(iso));

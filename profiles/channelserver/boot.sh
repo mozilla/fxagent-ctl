@@ -1,9 +1,6 @@
 #!/bin/bash
-# profiles/channelserver/boot.sh: build mozilla-services/channelserver and run it on :8058, and point
-# FxA's content server at it (now if it runs, and at each fxa-start), so a pairing flow uses this build.
-# The controller runs it once as root on the runner, detached, after the egress firewall. Each step
-# is skipped when its result is there. Repo code runs only as agent. Log: /var/log/profile-boot.log.
-# Done: /run/fxa-profile/ready, or failed.
+# Runs once as root on the runner, after the egress firewall. Repo code runs only as agent.
+# Each step is skipped when its result is there.
 set -uo pipefail
 S=/home/agent/channelserver RH=/opt/rust/rustup CH=/opt/rust/cargo
 R=/run/fxa-profile READY=/run/fxa-profile/ready FAIL=/run/fxa-profile/failed
@@ -26,7 +23,7 @@ ru toolchain install stable --profile minimal -c rustfmt -c clippy > /dev/null 2
 chmod -R a+rX /opt/rust
 step "rustc $(RUSTUP_HOME=$RH $CH/bin/rustc --version | cut -d' ' -f2)"
 
-# fxa-start's pm2 passes the shell's env to the content server: each start pairs through :8058.
+# fxa-start's pm2 passes the shell's env to the content server, so each start pairs through this build.
 step "the content server's channel server"
 grep -q '^export PAIRING_SERVER_BASE_URI=' /etc/agent-env.sh || cat >> /etc/agent-env.sh <<'ENV' || die "could not write /etc/agent-env.sh"
 # The FxA Channelserver team: the content server pairs through the local channelserver (profiles/channelserver/boot.sh).

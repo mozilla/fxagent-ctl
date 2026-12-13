@@ -51,7 +51,7 @@ REPO = os.environ.get("FXA_TEAM_REPO") or os.path.dirname(os.path.dirname(os.pat
 SCRIPT = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
 PROMPTS = {"claude_md": ("CLAUDE.md", 8192), "guide_md": ("guide.md", 16384), "goal_md": ("goal.md", 2560)}
-# The goal is the team's steps plus a shared tail of about 1200 chars, and Claude refuses a /goal over 4000.
+# The goal is the team's steps plus a shared tail, and Claude refuses a /goal that is too long.
 # A team's state dir is ~/.claude/state/<name>, so a name the host uses there would give a team the
 # host's own store (llm-proxy holds the run tokens) and each pass would mirror it to GCS.
 # new, all and routines are words in the dashboard's #teams/<team> routes, so no team may take them.
@@ -63,7 +63,7 @@ RESERVED = {"index", "agent-sessions", "agent-sessions-dev", "fxa-ai-fixme", "ll
 EGRESS_DENY = ("pastebin.com", "paste.ee", "hastebin.com", "termbin.com", "ix.io", "dpaste.org", "rentry.co",
                "transfer.sh", "file.io", "0x0.st", "tmpfiles.org", "gofile.io", "wetransfer.com",
                "ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com", "serveo.net", "localhost.run",
-               "webhook.site", "requestbin.com", "pipedream.net", "beeceptor.com", "requestcatcher.com", "interact.sh", "oast.fun")  # index.json is the cache's index
+               "webhook.site", "requestbin.com", "pipedream.net", "beeceptor.com", "requestcatcher.com", "interact.sh", "oast.fun")
 
 
 def catalog():
@@ -132,7 +132,7 @@ def check(rec, name=None):
             bad.append(f"name {n!r} does not match the record's file name {name!r}")
         # pipeline_load reads pipelines/<name>.conf before a record, so an alias name would load that team.
         aliases = {f[:-5] for f in os.listdir(os.path.join(REPO, "pipelines")) if f.endswith(".conf")} if os.path.isdir(os.path.join(REPO, "pipelines")) else set()
-        # During the move to a record, the fxa folder and the fxa record are the same team.
+        # The fxa folder and the fxa record are the same team.
         reserved = RESERVED | aliases | (set(os.environ.get("FXA_RESERVED_TEAMS", "").split()) - {"fxa"})
         if n in reserved:
             bad.append(f"name {n!r} is reserved (a built-in team, or a folder the host keeps under ~/.claude/state)")
@@ -156,7 +156,7 @@ def check(rec, name=None):
         if not EMAIL.fullmatch(str(a.get("email", ""))):
             bad.append(f"admins[{i}].email must be an email address")
 
-    # people: each person's Slack user and GitHub login, found by email; replaces reporters.tsv.
+    # people: each person's Slack user and GitHub login, found by email.
     people = rec.get("people", [])
     if not isinstance(people, list) or len(people) > 500:
         bad.append("people must be a list of at most 500 people")
@@ -299,7 +299,7 @@ def check(rec, name=None):
     # pr.squash_rebase: true makes a rebase round push one commit on the base, not a "Merge main into" commit.
     if "squash_rebase" in pr:
         flag(pr["squash_rebase"], "pr.squash_rebase")
-    # pr.rerun_infra: false stops the one rerun of a red CI job that logs an outside fault (gh_red_rerun).
+    # pr.rerun_infra: false stops the one rerun of a red CI job that logs an outside fault.
     if "rerun_infra" in pr:
         flag(pr["rerun_infra"], "pr.rerun_infra")
     # pr.review_rounds: the automatic fix rounds the bot runs on a PR for review bots and CI; 0 always asks.
@@ -490,10 +490,10 @@ def env(rec):
     yield "PIPE_EGRESS_EXTRA", " ".join(rec.get("egress", {}).get("approved", []))
     # Always set, so a team without connectors gets none, not the bot's FxA set.
     yield "PIPE_MCP", ",".join(rec.get("mcp", []))
-    # The Slack connector reads the team's own channels, not FxA's (the gateway's team_rules).
+    # The Slack connector reads the team's own channels, not FxA's.
     if rec.get("access", {}).get("channels"):
         yield "PIPE_SLACK_CHANNELS", " ".join(rec["access"]["channels"])
-    # The release and smoke ask verbs dispatch only these (lib/asks.sh).
+    # The release and smoke ask verbs dispatch only these.
     if rec.get("release"):
         yield "PIPE_RELEASE_WORKFLOW", rec["release"]["workflow"]
         if rec["release"].get("smoke_workflow"):

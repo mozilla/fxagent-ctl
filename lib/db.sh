@@ -1,21 +1,6 @@
 #!/bin/bash
-# db.sh: the controller's SQLite store. See ai/docs/design-docs/2026-10-02-sqlite-state-design.md.
-#
-# Public API:
-#   db_q <text>          the text as one SQL string literal: the only way text reaches SQL
-#   db_exec <sql>        run statements; returns non-zero on any error
-#   db_json <sql>        rows of one SELECT as a JSON array ([] for none)
-#   db_value <sql>       the value of a query that returns one row and one column, or nothing
-#   db_ingest <tbl> <json>  one log record (errors, llm_calls, mcp_calls, runs, job_costs,
-#                        passes, lessons, error_resolutions); never fails its caller
-#   db_init              create the file and apply the migrations in lib/db/ (PRAGMA user_version)
-#   db_backup [--now]    copy it with SQLite's backup API to the state bucket, at most hourly
-#   db_session <key> <file>  mirror one session record (or drop its row when the file is gone)
-#   db_on                true when the store is usable: the readers' switch while the files remain
-#   cmd_db status | init | backup | import | parity | query <sql>
-#
-# WAL mode and a 5 s busy timeout on every connection, so the dashboard reads
-# while the controller, the bot, the proxy and the gateway write.
+# Text reaches SQL only through db_q.
+# WAL mode and a busy timeout on every connection, so readers read while the writers write.
 
 [ -n "${_FXA_DB_LOADED:-}" ] && return 0
 _FXA_DB_LOADED=1

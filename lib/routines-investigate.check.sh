@@ -95,7 +95,7 @@ out="$(FXA_ROUTINE_NOW=$((N + 90000)) routine_tick --env live 2>>"$tmp/err")"
 check "after 24 h it is skipped, not failed, with no fix, and posts once on the skips list" "skipped|it waited 24 h||true|null" \
   "$(db_value "SELECT state || '|' || reason || '|' || coalesce(json_extract(heads, '$.fix'), '') FROM routine_runs WHERE id = $q10;")|$(jq -r --argjson q "$q10" '.skips[] | select(.run == $q) | "\(.post)|\(.fix)"' <<< "$out")"
 
-# A Slack session's 'host: investigate <KEY>' (inv_ask; lib/asks.sh gates the team admin): a run with no label.
+# A Slack session's 'host: investigate <KEY>' (inv_ask): a run with no label.
 db_exec "DELETE FROM routine_runs;"; PIPE_PROFILE=fxa PIPE_JIRA_SITE=https://jira.example.net; : > "$tmp/log"
 pipeline_key_in_scope() { [ "$1" != FXA-99 ]; }
 check "routines off on the host, a bad key, a ticket out of scope, a secret team: refused, nothing queued" "1|1|1|1|0" \

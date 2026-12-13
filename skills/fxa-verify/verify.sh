@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Plan, then run, the fastest correct checks for the changed files. See SKILL.md.
+# Plan, then run, the fastest correct checks for the changed files.
 #   verify.sh [--run] [--no-types] [--no-lint] [--plan <test-plan.json>] [file...]
 #   verify.sh --revert [test file...]   the tests fail without the fix, pass with it
 #   verify.sh --failed   rerun only the rows that failed or ran nothing last time
 #   verify.sh --stale    as --failed, plus the rows of each file changed after the last verdict
 #   verify.sh --bg <the options above>   start that run in the background
-#   verify.sh wait [seconds]   wait for it (270 s by default, under the cache's 5 min): its verdict,
+#   verify.sh wait [seconds]   wait for it (the default stays under the cache's lifetime): its verdict,
 #                              "still running" (exit 75), or that it died (exit 4)
 # With no files: the working diff against origin/main, untracked files included.
-# With --plan: the specs the test plan names (see /fxa-test-plan) first, then the
+# With --plan: the specs the test plan names first, then the
 # related specs of the changed files as a safety net, then any functional spec.
 set -u
 job="${FXA_VERIFY_JOB_DIR:-${FXA_WORKSPACE:-/workspace}/.fxa-verify-job}"
@@ -118,8 +118,8 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
     packages/fxa-settings)
       add "${pre}$p tests" "$p" "CI=true SKIP_PREFLIGHT_CHECK=true node scripts/test.js --watchAll=false --findRelatedTests $r" ;;
     packages/fxa-auth-server)
-      # Two workers (Jest's default of 3 leaves the VM out of memory); oauth-api one, as in CI (its specs share a DB).
-      # Four Jest projects: integration ignores oauth_api and test/scripts, so each file goes to the project that runs it.
+      # A worker cap: Jest's default leaves the VM out of memory. oauth-api gets one worker: its specs share a DB.
+      # One Jest project per kind: integration ignores oauth_api and test/scripts, so each file goes to the project that runs it.
       unit=(); integ=(); scr=(); oapi=()
       for f in "${code[@]}"; do case "$f" in
         */test/scripts/*.in.spec.ts) scr+=("$f") ;;
@@ -130,7 +130,7 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
       # specs reject it outside dev, so unit runs go without it.
       [ "${#unit[@]}" -gt 0 ] && add "${pre}$p unit" "$p" "env -u SNS_TOPIC_ENDPOINT yarn test --maxWorkers=2 --findRelatedTests $(rel "$p" "${unit[@]}")"
       # The fxa DB has no tables until the patcher runs (fxa-start runs it); without
-      # it the suite waits 63 s and fails on ER_NO_SUCH_TABLE. It is fast and idempotent.
+      # it the suite waits, then fails on ER_NO_SUCH_TABLE. It is fast and idempotent.
       [ "$(( ${#integ[@]} + ${#scr[@]} + ${#oapi[@]} ))" -gt 0 ] && add "${pre}db patches" "." "node packages/db-migrations/bin/patcher.mjs"
       [ "${#integ[@]}" -gt 0 ] && add "${pre}$p integration" "$p" "VERIFIER_VERSION=0 npx jest --selectProjects integration --forceExit --maxWorkers=2 $(rel "$p" "${integ[@]}")"
       [ "${#scr[@]}" -gt 0 ] && add "${pre}$p scripts" "$p" "VERIFIER_VERSION=0 npx jest --selectProjects scripts --forceExit --maxWorkers=2 $(rel "$p" "${scr[@]}")"
@@ -170,7 +170,7 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
       # No tests on main, so a fix adds a jest *.test.js beside the code (root jest, CommonJS, defaults).
       add "${pre}$p tests" "$p" "npx jest --passWithNoTests --findRelatedTests $r" ;;
     apps/payments/next)
-      # All suites fail to transform in the VM on main (checked 2026-09-27); CI covers them, so do not blame the change.
+      # All suites fail to transform in the VM on main; CI covers them, so do not blame the change.
       add "${pre}$p tests" "." "echo 'payments-next jest does not run in the VM on main (babel-jest 30 under jest 29); CI covers it'" ;;
     packages/fxa-content-server)
       add "${pre}$p tests" "." "echo 'content-server has no unit runner; covered by functional tests (/fxa-functional-local)'" ;;
@@ -192,7 +192,7 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
   if [ "$TYPES" = 1 ]; then
     case "$p" in
       packages/fxa-auth-server) add "${pre}$p types" "$p" "npx tsc --noEmit -p tsconfig.build.json" ;;
-      # Both fail on main in the VM (checked 2026-09-27); CI's compile target runs tsc on them.
+      # Both fail on main in the VM; CI's compile target runs tsc on them.
       packages/fxa-profile-server|packages/functional-tests) add "${pre}$p types" "$p" "tsc_files tsconfig.json $r" ;;
       libs/*) for t in tsconfig.lib.json tsconfig.app.json tsconfig.json; do [ -f "$p/$t" ] && { add "${pre}$p types" "$p" "npx tsc --noEmit -p $t"; break; }; done ;;
       *) [ -f "$p/tsconfig.json" ] && add "${pre}$p types" "$p" "npx tsc --noEmit" ;;

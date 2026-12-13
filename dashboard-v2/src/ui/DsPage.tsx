@@ -1,4 +1,4 @@
-// The design system example page at #__ds. main.tsx loads it only in the dev build. The data is fake.
+// The design system example page, in the dev build only. The data is fake.
 import { useEffect, useState, type ReactNode } from 'react';
 import { BarList, Belt, ChartFrame, Gantt, Heatmap, KpiCard, Sankey, Spark, StripPlot, Terminal, Tracker } from '../charts';
 import { Card, CheckBars, Dot, EmptyBox, Kv, Meter, StatTile, Tag, Unknown, type Tone } from './index';

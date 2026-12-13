@@ -498,7 +498,7 @@ def _rows(s, con, f):
 
 # _stats_add_teams
 
-# _stats_teams: the other teams with a state folder, as (name, folder).
+# The other teams with a state folder, as (name, folder).
 def _other_teams(f):
     names = set()
     for d, suf in ((f["profiles"], None), (f["teams"], ".json")):
@@ -809,7 +809,7 @@ class Live:
         self._lock, self._timer, self._diffed = threading.Lock(), None, 0.0
 
     def poke(self):
-        # A timer that waits already covers this change: a steady stream of changes still gives one recompute per 5 s.
+        # A timer that waits already covers this change: a steady stream of changes still gives one recompute per wait.
         with self._lock:
             if self._timer is None:
                 self._timer = threading.Timer(DEBOUNCE_S, self.recompute)

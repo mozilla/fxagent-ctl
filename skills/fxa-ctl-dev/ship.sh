@@ -17,7 +17,7 @@ BOT="$(cd "$BOT" && pwd)"
 ship_tree() {
   local t="$1" n
   [ -z "$(git -C "$t" status --porcelain)" ] || { echo "ship.sh: $t has uncommitted changes; commit them or stash them first" >&2; git -C "$t" status --short | head -5 >&2; return 1; }
-  # dev_tar skips ignored files, so a node_modules link would not ship, but the dev bot then runs no packages.
+  # The deploy skips ignored files, so a node_modules link would not ship, but the dev bot then runs no packages.
   [ ! -L "$t/node_modules" ] || { echo "ship.sh: $t/node_modules is a link; remove it before a deploy" >&2; return 1; }
   git -C "$t" fetch -q origin main
   git -C "$t" rebase -q origin/main || { git -C "$t" rebase --abort 2>/dev/null; echo "ship.sh: $t does not rebase cleanly on origin/main; rebase it by hand" >&2; return 1; }

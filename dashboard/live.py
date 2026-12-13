@@ -19,7 +19,7 @@ import time
 import fxadb
 
 try:
-    import stats  # the in-process port of snapshot --stats
+    import stats
 except ImportError:
     stats = None
 
@@ -44,7 +44,7 @@ def belt_stops(snap, agents):
     by, run = {t.get("key"): t for t in inflight}, {r.get("key") for r in runners}
     waiting = [t for t in inflight if t.get("key") not in run]
     cards = [dict(by.get(r.get("key")) or {}, **r) for r in runners] + [dict(t, ci=True) for t in waiting if t.get("stage") == "pr"]
-    # merged(): a young start with no runner yet is booting, not a fault.
+    # A young start with no runner yet is booting, not a fault.
     cards += [t for t in waiting if t.get("stage") == "starting" and _num(t.get("elapsed_seconds") if t.get("elapsed_seconds") is not None else 1e18) < 600]
     out = [(c.get("key"), 6 if c.get("ci") else STAGE_STOP.get(c.get("stage"), 2)) for c in cards]
     seen = {k for k, _ in out}
@@ -145,7 +145,7 @@ class LiveHub:
         self.flowed = time.time()
         self.closed = False
         self.stats_lock = threading.Lock()
-        # FXA_STATS_INPROC=1 runs the port next to the shell feed and logs their diff each hour; else the hub sends the shell copy.
+        # FXA_STATS_INPROC=1 runs the port next to the shell feed and logs their diff; else the hub sends the shell copy.
         self.differ = stats.Live(None, None, None) if stats and os.environ.get("FXA_STATS_INPROC") == "1" else None
         self.compute = stats.compute if self.differ else (lambda con, files: srv.STATS.read()[0])
         self.parts = stats.parts if stats else stub_parts
@@ -235,12 +235,12 @@ class LiveHub:
         if name == "agents" and "data" in f:
             return dict(f, data=srv.agents_for(f["data"], admin))
         if name.startswith("team-test:"):
-            return f if admin else None  # the log carries runner text, as /api/teams/<t>/test
+            return f if admin else None  # the log carries runner text
         if name.startswith("snapshot:"):
             t, recs = name.split(":", 1)[1], srv.read_records()
             if t not in srv.pipeline_teams(recs) or (recs[t].get("secret") is True and not admin):
                 return None
-            if "data" in f:  # the secret check is above: a None here is a failed first read, which v1 sends with its error
+            if "data" in f:  # the secret check is above: a None here is a failed first read, sent with its error
                 return dict(f, data=srv.team_snapshot(t, f["data"], recs[t], admin, srv.STATE_ROOT))
         return f
 

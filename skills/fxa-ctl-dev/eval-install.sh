@@ -1,26 +1,24 @@
 #!/usr/bin/env bash
 # eval-install.sh: an installed FxA checkout at one base commit, for local evals, so the
-# agent can run tests. Prints its folder. Made once per base, in ~/.cache/fxa-eval/<base>.
+# agent can run tests. Prints its folder. Made once per base.
 #
 #   eval-install.sh <base sha>
 #
-# A clean checkout of the base, node_modules copied copy-on-write (APFS cp -c) from the nearest install, an install
-# with .nvmrc's Node, a build as the runner image does, and every ref past the base hidden (the objects stay).
-# Each run copies this folder again (agent-try.sh --base), so runs never share files.
+# Each run copies this folder again, so runs do not share files.
 set -euo pipefail
 base="${1:?usage: eval-install.sh <base sha>}"
 [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { echo "eval-install.sh: give a full commit sha" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 FXA="${FXA_CLONE:-$ROOT/../fxa}" CACHE="${FXA_EVAL_CACHE:-$HOME/.cache/fxa-eval}"
 dir="$CACHE/$base"
-# build: every workspace package built, as the runner image does (packer/scripts/11-gce-clone.sh),
-# so a test that imports fxa-shared or a lib loads. Like the image, a failed package is not fatal.
+# build: every workspace package built, so a test that imports fxa-shared or a lib loads.
+# A failed package is not fatal.
 build() {
   [ -f "$dir.built" ] && return 0
   echo "== building the workspace packages for ${base:0:10} (once per base)" >&2
   # shellcheck source=/dev/null
   export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"; . "$NVM_DIR/nvm.sh"
-  # The l10n-prime targets need the translations cloned first, as the image does.
+  # The l10n-prime targets need the translations cloned first.
   ( cd "$dir" && { [ -d external/l10n ] || nvm exec "$(cat .nvmrc)" yarn l10n:clone; } \
       && nvm exec "$(cat .nvmrc)" npx nx run-many -t build --all --exclude=fxa-dev-launcher ) > "$dir.build.log" 2>&1 \
     || echo "eval-install.sh: some packages did not build; see $dir.build.log" >&2

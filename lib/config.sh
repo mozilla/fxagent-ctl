@@ -1,18 +1,17 @@
 #!/bin/bash
-# config.sh: constants and defaults for fxa-sandbox-ctl.
 
 # Re-sourcing would fail on the readonly assignments.
 [ -n "${_FXA_CONFIG_LOADED:-}" ] && return 0
 _FXA_CONFIG_LOADED=1
 
-# Two retries with a short backoff, then the caller's own error path. Only for calls that are safe to repeat
-# (reads, label swaps, reactions, pr create); a comment post calls `command gh` or `command acli` directly.
+# A retry, then the caller's own error path. Only for calls that are safe to repeat:
+# a comment post calls `command gh` or `command acli` directly.
 _retry() { local d; for d in 3 9 0; do "$@" && return 0; [ "$d" = 0 ] && return 1; sleep "$d"; done; }
 gh()   { _retry command gh "$@"; }
 acli() { _retry command acli "$@"; }
 
 # _jira_sa   The Jira login is an Atlassian service account: its token works only through the API gateway.
-# With FXA_FAKE_JIRA=1 (the dev bot's fake Jira) the fake acli takes every call, so no REST path runs.
+# With FXA_FAKE_JIRA=1 the fake acli takes every call, so no REST path runs.
 _jira_sa() { [ "${FXA_FAKE_JIRA:-}" != 1 ] && [[ "${PIPE_JIRA_BASIC:-}" == *@serviceaccount.atlassian.com:* ]]; }
 
 # _jira_api   The REST base: the site, or for a service account the gateway with the site's cloud ID.
@@ -62,7 +61,7 @@ else
   # BSD date wants no fraction, and an offset with no colon.
   _epoch_of() { date -j -f '%Y-%m-%dT%H:%M:%S%z' "$(printf '%s' "$1" | sed -E 's/\.[0-9]+//; s/Z$/+0000/; s/([+-][0-9]{2}):([0-9]{2})$/\1\2/')" +%s; }
 fi
-# Free space in whole GB on the file system holding <path> (default /).
+# Free space in whole GB on the file system holding <path>.
 _free_gb() { df -Pk "${1:-/}" | awk 'NR==2 {print int($4 / 1048576)}'; }
 
 # tart and packer may live in ~/bin.
@@ -80,8 +79,8 @@ readonly MIN_HOST_FREE_RAM_MB=4096
 readonly VM_PREFIX="agent"  # VMs are named agent-<name>
 readonly VM_SSH_USER="agent"
 # Not readonly: the gce backend appends an IAP ProxyCommand. Through a proxy, ConnectTimeout also bounds the wait for the
-# ssh banner, and an IAP tunnel often needs more than 5 s for that. ServerAlive stops a tunnel that dies mid-session from
-# hanging the rsync and every pass behind it. Direct (the manager VM, on the private network) connects in under a second,
+# ssh banner, which an IAP tunnel can delay. ServerAlive stops a tunnel that dies mid-session from
+# hanging the rsync and every pass behind it. A direct connection (the manager VM, on the private network) is fast,
 # so it waits less; the margin is for a runner busy with an install, which answers slowly.
 if [ "${FXA_GCE_SSH_DIRECT:-}" = 1 ]; then _ssh_ct=10 _ssh_alive=5; else _ssh_ct=30 _ssh_alive=10; fi
 VM_SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=${FXA_SSH_CONNECT_TIMEOUT:-$_ssh_ct} -o ServerAliveInterval=${_ssh_alive} -o ServerAliveCountMax=3"
@@ -101,20 +100,19 @@ FXA_GCE_MACHINE_TYPE_FUNCTIONAL="${FXA_GCE_MACHINE_TYPE_FUNCTIONAL:-c4a-standard
 # --android: the Android emulator needs KVM, which no Arm or Firecracker runner has. An x86
 # type with nested virtualization, its own image (amd64, the SDK and a Fenix build), a bigger disk.
 FXA_GCE_MACHINE_TYPE_ANDROID="${FXA_GCE_MACHINE_TYPE_ANDROID:-n2-standard-8}"
-# Then c3 (nested virtualization too).
+# The fallback has nested virtualization too.
 FXA_GCE_MACHINE_FALLBACK_ANDROID="${FXA_GCE_MACHINE_FALLBACK_ANDROID-c3-standard-8}"
 FXA_GCE_IMAGE_ANDROID="${FXA_GCE_IMAGE_ANDROID:-fxa-dev-android}"
 FXA_GCE_DISK_GB_ANDROID="${FXA_GCE_DISK_GB_ANDROID:-150}"
-# The FxA Android team (profiles/<this>): an Android run on another team (the FXA pass with
-# --android) also gets its rules, guide and boot.sh, so it has the same context as that team.
+# The FxA Android team: an Android run on another team
+# also gets its files, so it has the same context as that team.
 FXA_ANDROID_TEAM="${FXA_ANDROID_TEAM:-fxa-android}"
 # android_overlay <file>   The Android team's <file> for an Android run on another team, or nothing.
 android_overlay() {
   [ "${FXA_ANDROID:-}" = 1 ] && [ "${PIPE_PROFILE:-fxa}" != "$FXA_ANDROID_TEAM" ] || return 0
-  # The folder's file (boot.sh), else the record's copy (its prompts).
   profile_file "$FXA_ANDROID_TEAM" "$1"
 }
-# Team records (data, never sourced; lib/team_record.py), cached on this host. Each record's prompts go beside it.
+# Team records (data, never sourced), cached on this host. Each record's prompts go beside it.
 FXA_TEAMS_DIR="${FXA_TEAMS_DIR:-${HOME}/.claude/state/teams}"
 # profile_file <team> <file>   The team's own <file>: profiles/<team>/<file>, else its record's copy, else nothing.
 profile_file() {
@@ -123,22 +121,21 @@ profile_file() {
   [ -n "$1" ] && [ -f "$f" ] && printf '%s' "$f"
   return 0
 }
-# android_runner_env   The runner an Android run needs: --android, or a team with PIPE_ANDROID=1.
+# android_runner_env   The runner an Android run needs.
 android_runner_env() {
   export FXA_ANDROID=1 FXA_GCE_MACHINE_TYPE="$FXA_GCE_MACHINE_TYPE_ANDROID" FXA_GCE_IMAGE="$FXA_GCE_IMAGE_ANDROID" \
     FXA_GCE_NESTED=1 FXA_GCE_MACHINE_FALLBACK="$FXA_GCE_MACHINE_FALLBACK_ANDROID" FXA_GCE_DISK_GB="$FXA_GCE_DISK_GB_ANDROID"
 }
 FXA_GCE_NETWORK="${FXA_GCE_NETWORK:-fxa-sandbox}"
-# Manager service account from infra/gce/setup.sh. gcloud reads this variable
+# The manager's service account. gcloud reads this variable
 # on every call, ssh's IAP ProxyCommand included, so one export covers them all.
 FXA_GCE_SERVICE_ACCOUNT="${FXA_GCE_SERVICE_ACCOUNT:-}"
 [ -n "$FXA_GCE_SERVICE_ACCOUNT" ] && export CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT="$FXA_GCE_SERVICE_ACCOUNT"
-# List price of one runner-hour, for the dashboard's burn rate. c4a-standard-4 on demand.
+# List price of one runner-hour.
 FXA_GCE_HOURLY_USD="${FXA_GCE_HOURLY_USD:-0.18}"
-# Always-on infrastructure at list prices, for the dashboard. The manager VM sets
-# its own (e2-standard-4 and 200 GB balanced disk, about 0.16) in its .env; 0 elsewhere.
+# Always-on infrastructure at list prices. The manager VM sets its own in its .env.
 FXA_MANAGER_HOURLY_USD="${FXA_MANAGER_HOURLY_USD:-0}"
-# The Firecracker host while FXA_FC_HOST is set: c3-standard-22, 300 GB SSD, 50 GB boot.
+# The Firecracker host's list price.
 FXA_FC_HOURLY_USD="${FXA_FC_HOURLY_USD:-1.12}"
 # Hard lifetime for a runner. GCE deletes it at this age, whatever the laptop is doing.
 FXA_GCE_MAX_RUN_SECONDS="${FXA_GCE_MAX_RUN_SECONDS:-5400}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Summarize Playwright traces: actions, the failure, console errors, failed requests. See SKILL.md.
+# Summarize Playwright traces: actions, the failure, console errors, failed requests.
 #   trace.sh <trace.zip | dir>    trace.sh --selftest
 exec python3 - "$@" <<'PY'
 import io, json, os, re, sys, tempfile, zipfile

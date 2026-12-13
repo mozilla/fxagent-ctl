@@ -55,7 +55,7 @@ git clone -q "$pub" "$tmp/runner"
 ( cd "$tmp/runner" && git remote set-url origin "$priv" && { git cat-file -e "${ps}^{commit}" 2>/dev/null || git fetch --quiet origin "$ps"; } ) 2>/dev/null
 check "on a clone of the public repo, the fork's commit arrives after the set-url" "commit" "$(git -C "$tmp/runner" cat-file -t "$ps" 2>/dev/null)"
 
-# A team that releases: the pin fetches the last 3 trains and their tags, and nothing for an eval or another team.
+# A team that releases: the pin fetches the last trains and their tags, and nothing for an eval or another team.
 eval "_PIN_TRAINS_SH=$(sed -n "/^_PIN_TRAINS_SH='/,/'\$/p" "$here/agent.sh" | sed '1s/^_PIN_TRAINS_SH=//')"
 rel="$tmp/rel"; git init -q "$rel"; g -C "$rel" commit -q --allow-empty -m base
 for n in 9 10 11 12; do git -C "$rel" branch "train-$n"; g -C "$rel" tag -a -m t "v1.$n.0"; done

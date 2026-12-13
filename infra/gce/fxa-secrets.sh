@@ -5,7 +5,7 @@ P="$(curl -fsS --retry 5 --retry-connrefused -H Metadata-Flavor:Google http://me
 # The error text goes to a root-owned temp file: $C belongs to fxa, so a link planted there would aim root's write.
 E="$(mktemp)"; trap 'rm -f "$E" "$E.get"' EXIT
 # A read at boot can fail before the network or the auth token is ready, and the oneshot unit never runs again:
-# try 5 times (20 s of waits) unless the secret is missing or not granted.
+# retry, unless the secret is missing or not granted.
 get() { local i; for i in 1 2 3 4 5; do
     gcloud secrets versions access latest --secret "$1" --project "$P" 2>"$E.get" && return 0
     grep -qE "NOT_FOUND|PERMISSION_DENIED" "$E.get" && break
@@ -70,16 +70,16 @@ elif command -v acli >/dev/null; then
     || echo "fxa-secrets: the acli Jira login failed" >&2
 fi
 # The same account puts merged tickets in the sprint: acli cannot write the Sprint field,
-# so the controller calls Jira's REST API with these (jira_sprint_add).
+# so the controller calls Jira's REST API with these.
 [ -n "$j" ] && [ -n "$e" ] && [ -f "$W/fxa-sandbox-ctl/.env" ] && printf 'PIPE_JIRA_BASIC=%s:%s\n' "$e" "$j" >> "$W/fxa-sandbox-ctl/.env"
 unset j e
-# The team memory repo's deploy key (lib/memory.sh), when the secret exists; a rebuilt manager keeps writing.
+# The team memory repo's deploy key, when the secret exists; a rebuilt manager keeps writing.
 if [ -n "$m" ]; then
   mkdir -p "$H/.ssh" && printf '%s\n' "$m" > "$H/.ssh/fxa-agent-memory"
   chown fxa:fxa "$H/.ssh" "$H/.ssh/fxa-agent-memory"; chmod 700 "$H/.ssh"; chmod 600 "$H/.ssh/fxa-agent-memory"
 fi
 unset m
-# The key the dashboard gateway signs each user with (dashboard/server.py); none means no team writes.
+# The key the dashboard gateway signs each user with; none means no team writes.
 if [ -n "$h" ]; then put "$C/dashboard-hmac" "$h"; else rm -f "$C/dashboard-hmac"; fi
 unset h
 chown -R fxa:fxa "$C" "$H/.circleci"

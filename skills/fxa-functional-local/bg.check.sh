@@ -7,7 +7,7 @@ check() { # check <name> <want> <got>
   else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi
 }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-export FXA_FUNCTIONAL_JOB_DIR="$tmp/job" FXA_FUNCTIONAL_POLL_S=0.2  # poll fast: the real 5 s makes this check slow
+export FXA_FUNCTIONAL_JOB_DIR="$tmp/job" FXA_FUNCTIONAL_POLL_S=0.2  # poll fast: the real wait makes this check slow
 # The real run after the wait block becomes: sleep <spec seconds>, then PASS, or FAIL for "fail".
 awk '/^if \[ "\$\{1:-\}" = wait \]/ { w = 1 } { print } w && /^fi$/ { exit }' "$(dirname "$0")/run.sh" > "$tmp/run.sh"
 cat >> "$tmp/run.sh" <<'FAKE'

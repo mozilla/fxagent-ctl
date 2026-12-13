@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of github_repo_confirmed_private (lib/github.sh): only an authenticated private == true
+# Offline check of github_repo_confirmed_private: only an authenticated private == true
 # passes; a public repo, an unclear answer and a host with no login all fail, each with its reason.
 #   bash lib/repo-private.check.sh
 set -u

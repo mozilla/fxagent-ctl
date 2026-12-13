@@ -4,7 +4,7 @@ import type { Store } from '../store/types';
 import type { SideGroup } from './store';
 
 // The default export of a view's lazy chunk: its main content, and its side list and details when it has them.
-// sideTools: more filters under the side list's search box. Side: the whole side panel, for a view whose side panel is not a list (the Stats filters).
+// sideTools: more filters under the side list's search box. Side: the whole side panel, for a view whose side panel is not a list.
 export type ViewChunk = { Main: ComponentType; side?: (s: Store) => SideGroup[] | null; right?: (s: Store) => ReactNode | null; sideTools?: ComponentType; Side?: ComponentType };
 
 export type ViewDef = {

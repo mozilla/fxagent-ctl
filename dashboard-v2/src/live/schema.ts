@@ -1,5 +1,4 @@
-// C1, the /api/live event schema: the TS side. dashboard/live_schema.py is the Python side; schema.test.ts
-// fails when the field names in SPECS differ from what `live_schema.py --dump` prints.
+// C1, the /api/live event schema: the TS side. A test fails when the field names in SPECS differ from the Python side's.
 // The guards ignore a field they do not name, so a new server field does not stop the page.
 
 type Check = (v: unknown) => boolean;
@@ -23,7 +22,7 @@ const fits = (s: Spec): Check => (v) =>
 
 export type Viewer = { user: string | null; admin: boolean; teams: string[] };
 export type Hello = { v: 1; epoch: string; sid: string; viewer: Viewer; retention_s: number; max_life_s: number };
-// name is the server Feed name: snapshot, agents, teams, snapshot:<team>, team-test:<team>.
+// name is the server Feed name.
 export type FeedFrame = {
   name: string;
   data?: unknown; // left out when only the error, the age or refreshing changed
@@ -34,7 +33,7 @@ export type FeedFrame = {
   fetched_at: number | null;
 };
 
-// The fields that /api/snapshot sends after the SESSION_UNUSED drop. Other fields can come too.
+// The fields that /api/snapshot sends. Other fields can come too.
 const SESSION_ANY = [
   'base', 'boot_backend', 'boot_s', 'boot_steps', 'booted_at', 'branch', 'busy_s', 'compute_usd', 'finish_notes',
   'fix_actor', 'fix_head_sha', 'fix_pr', 'fix_trigger', 'handoff', 'idle_s', 'jira', 'jira_drafts', 'last_text',
@@ -56,14 +55,14 @@ export type Session = {
 } & { [K in (typeof SESSION_ANY)[number]]?: unknown } & { [field: string]: unknown };
 
 export type Resolved = { at: string; note: string | null };
-// One open or closed signature, as `fxa-sandbox-ctl errors --json` gives it.
+// One open or closed signature.
 export type ErrorRow = {
   sig: string; source: string; kind: string; status: string; message: string; where: string | null; log: string | null;
   count: number; first: string; last: string; keys: string[]; resolved: Resolved | null;
 };
-// stops holds 9 counts, in the LANE_ST order.
+// stops holds one count per stop, in the LANE_ST order.
 export type FlowPoint = { at: number; stops: number[]; merged: number; closed: number };
-// stats is always null: the client reads GET /api/stats?inproc=1 once, then applies the stats frames.
+// stats is null: the client reads the stats copy once, then applies the stats frames.
 export type Snapshot = { feeds: Record<string, FeedFrame>; sessions: Session[]; errors: ErrorRow[]; stats: null; flow: FlowPoint[] };
 
 export const TABLES = ['sessions', 'errors', 'history', 'routines', 'routine_runs', 'routine_tick', 'team_audit'] as const;
@@ -82,7 +81,7 @@ export const STATS_PARTS = [
 export type StatsFrame = { base: string; etag: string; reload?: true; rows_add?: Record<string, unknown>[] } & {
   [K in (typeof STATS_PARTS)[number]]?: unknown;
 };
-// start is the index of lines[0] in the 200-line window.
+// start is the index of lines[0] in the tail window.
 export type Tail = { key: string; start: number; lines: string[] };
 export type Reset = { reason: string };
 export type Ping = { at: number };

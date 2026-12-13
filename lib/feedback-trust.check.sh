@@ -52,7 +52,7 @@ check "an admin's comments are marked admin; a stranger's, Copilot's and CodeRab
   "$(jq -r '[.comments[] | select(.admin) | .id] | join(" ")' <<<"$fb")|$(jq -r '[.comments[] | select(.admin | not) | .id] | join(" ")' <<<"$fb")"
 rm -f "$tmp/reporters.tsv"
 check "with no reporters.tsv nobody is an admin" "0" "$(gh_feedback FXA-1 | jq '[.comments[] | select(.admin)] | length')"
-# Repo admins: read once a day into a cache; a failed read keeps the last list.
+# Repo admins: read into a cache; a failed read keeps the last list.
 _mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 echo outsider > "$tmp/repo-admins.mozilla_fxa.txt"; rm -f "$tmp/admin-reads"
 check "a fresh cache of repo admins counts without a GitHub read" "outsider|0" \

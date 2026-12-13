@@ -75,7 +75,7 @@ export function Details({ s }: { s: State }) {
   );
 }
 
-// LLM use by model for one run, from /api/usage: read when shown, and again every 30 s while shown.
+// LLM use by model for one run: read when shown, and again on a timer while shown.
 export function Usage({ k, s, bars }: { k: string; s: State; bars?: boolean }) {
   useEffect(() => {
     void readUsage(k);

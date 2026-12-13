@@ -9,10 +9,10 @@ import './styles/theme.css';
 
 // The #__ds example page exists only in the dev build: the build drops this branch and the page's chunk.
 const DsPage = import.meta.env.DEV && location.hash === '#__ds' ? lazy(() => import('./ui/DsPage')) : null;
-// The Terminal button of a live session opens #term/<key> in its own window.
+// A live session's terminal, in its own window.
 const termKey = /^#term\/(agent-[a-z0-9]{4,12})$/.exec(location.hash)?.[1];
 const TermPage = termKey ? lazy(() => import('./views/sessions/TermPage')) : null;
-// Watch the agent on a pipeline row opens #lane/<KEY> in its own window.
+// A pipeline run's terminal, in its own window.
 const laneKey = /^#lane\/([A-Z][A-Z0-9]*-[0-9]{1,9})$/.exec(location.hash)?.[1];
 const LaneTerm = laneKey ? lazy(() => import('./views/pipeline/LaneTerm')) : null;
 

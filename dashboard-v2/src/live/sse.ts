@@ -1,4 +1,4 @@
-// One EventSource per tab; on failure it polls, probes the sign-in, or waits offline.
+// One EventSource per tab.
 import type { Store } from '../store/types';
 import { getJson, postJson } from './api';
 import { type Env, loadStats, loadSummary, startPoller } from './poll';
@@ -109,17 +109,17 @@ export function startLive(env: Omit<Env, 'tails'>): Live {
     }
   }
 
-  // Only shown terminals stream: the server reads at most 8 keys for this stream.
+  // Only shown terminals stream, and the server caps the keys of one stream.
   function sendTails() {
     const sid = env.getState().live.sid;
     if (es && sid) void postJson('/api/live/tails', { sid, keys: tails.slice(0, 8) });
   }
 
-  // The dead-stream rule: pings come every 15 s, so 45 s with no event is a dead stream.
+  // The dead-stream rule: a stream with no event for several ping intervals is dead.
   const dead = setInterval(() => {
     if (es && opened && Date.now() - Math.max(opened, env.getState().conn.lastEventAt) > DEAD_MS) { close(); open(); }
   }, 5000);
-  // A tab hidden for 120 s closes its stream and sleeps; on show it opens with since, after the retry_s of a bye.
+  // A tab hidden for long closes its stream and sleeps; on show it opens with since, after the retry_s of a bye.
   const vis = () => {
     clearTimeout(timers.hidden);
     if (document.hidden) { timers.hidden = setTimeout(() => { asleep = true; close(); poll(false); clearTimeout(timers.retry); }, HIDDEN_MS); return; }

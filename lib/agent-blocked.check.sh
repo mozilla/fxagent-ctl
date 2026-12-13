@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # agent-blocked.check.sh: a run that cannot pass a step writes .fxa-auto-blocked.txt and stops,
 # and progress reports it as agent-blocked with its first line, not as a run to relaunch.
-#   Checks lib/pipeline.sh _pipeline_stalled_reason and the goal in fxa-sandbox-ctl.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
 fail=0; check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$2] got [$3]"; fail=1; fi; }

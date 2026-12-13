@@ -1,8 +1,6 @@
 #!/bin/bash
-# errors.sh: one log of every failure the host sees, for finding and fixing bugs.
-# The log is JSON lines in the pipeline state dir. Each write also copies it to GCS (errors/<host>.jsonl in the state
-# bucket), so a triage later reads every host's errors. Nothing trims it. Each line has a signature, so the same bug
-# in many sessions groups into one row.
+# Each write also copies the log to GCS, so a triage later reads every host's errors.
+# Each line has a signature, so the same bug in many sessions groups into one row.
 
 [ -n "${_FXA_ERRORS_LOADED:-}" ] && return 0
 _FXA_ERRORS_LOADED=1
@@ -15,15 +13,14 @@ ERRORS_URI="${FXA_ERRORS_URI-${FXA_GCE_PROJECT:+gs://${FXA_GCE_PROJECT}-fxa-ai-f
 # GCS has no append, and a host never overwrites another host's errors.
 errors_push() {
   [ -n "$ERRORS_URI" ] && [ -s "$ERRORS_FILE" ] || return 0
-  # At most once a minute: a runner that stops answering fails every 5 s poll.
+  # A cap: a runner that stops answering fails every poll.
   local stamp="${ERRORS_FILE}.pushed"
   if [ "${1:-}" != --now ] && [ -f "$stamp" ] && [ $(( $(date +%s) - $(_mtime "$stamp") )) -lt 60 ]; then return 0; fi
   touch "$stamp"
   gcloud storage cp -q "$ERRORS_FILE" "${ERRORS_URI}/$(hostname -s).jsonl" >/dev/null 2>&1
 }
 
-# errors_sig <where> <message>   Stable across sessions: line numbers, keys,
-# tickets, paths, hashes and numbers are masked before hashing.
+# errors_sig <where> <message>   Stable across sessions: the parts that change between them are masked before hashing.
 errors_sig() {
   local w m
   w="$(printf '%s' "$1" | sed -E 's/:[0-9]+//g')"
@@ -35,7 +32,7 @@ errors_record() {
   local src="$1" kind="$2" key="$3" where="$4" msg="${5:0:600}" log="${6:-}"
   mkdir -p "$(dirname "$ERRORS_FILE")" 2>/dev/null || return 0
   # One short line per write: an O_APPEND write this size lands whole, so
-  # concurrent writers (the bot, jobs, polls) need no lock.
+  # concurrent writers need no lock.
   local line; line="$(jq -nc --arg at "$(date -u +%FT%TZ)" --arg s "$src" --arg k "$kind" --arg key "$key" --arg w "$where" \
     --arg m "$msg" --arg l "$log" --arg sig "$(errors_sig "$where" "$msg")" \
     '{at: $at, source: $s, kind: $k, key: (if $key == "" then null else $key end), where: $w,
@@ -62,9 +59,9 @@ errors_err_trap() {
   # SIGTERM: a stop or a service restart (a promote) killed the command; that is not a bug here.
   [ "$rc" = 143 ] && return 0
   declare -F "${cmd%%[[:space:]]*}" >/dev/null 2>&1 && return 0
-  # The same in a subshell: ( own_function ... ), as the --repo path's ( _tree_enter ... && cmd_session ... ).
+  # The same in a subshell: ( own_function ... ).
   [[ "$cmd" =~ ^\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*) ]] && declare -F "${BASH_REMATCH[1]}" >/dev/null 2>&1 && return 0
-  # The same, assigned: x="$(own_function ...)", as key="$(_key "$1")" on a bad ticket key.
+  # The same, assigned: x="$(own_function ...)".
   [[ "$cmd" =~ ^(local[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\"?\$\(([A-Za-z_][A-Za-z0-9_]*) ]] \
     && declare -F "${BASH_REMATCH[2]}" >/dev/null 2>&1 && return 0
   local where="${BASH_SOURCE[1]##*/}:${BASH_LINENO[0]} ${FUNCNAME[1]}" kind=crash
@@ -78,14 +75,8 @@ errors_err_trap() {
 }
 
 # cmd_errors   Grouped by signature: count, first and last seen, sessions.
-#   errors            open signatures (new, or seen again after a resolve)
-#   errors --all      every signature
-#   errors --json     every signature, for the dashboard
-#   errors show SIG   every occurrence of one signature
-#   errors resolve SIG [note]   mark it fixed; it reopens if it happens again
-#   errors push       copy this host's log to GCS now (the bot uses this)
 # _errors_rows   One row per signature, newest first: from the store when it is up, else the file.
-# An unresolved signature with no hit for FXA_ERRORS_QUIET_DAYS (7) is quiet: a replaced message or a fixed
+# An unresolved signature with no hit for the quiet window is quiet: a replaced message or a fixed
 # cause never resolves itself. A new hit makes it open again.
 _errors_rows() {
   local qd="${FXA_ERRORS_QUIET_DAYS:-7}"; [[ "$qd" =~ ^[0-9]+$ ]] || qd=7

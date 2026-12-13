@@ -1,6 +1,5 @@
 #!/bin/bash
-# llm-token.sh: per-run tokens for fxa-llm-proxy (infra/llm-proxy/proxy.py).
-# With FXA_LLM_PROXY_URL set, a runner holds one of these instead of the
+# Per-run tokens for the LLM proxy: a runner holds one of these instead of the
 # Anthropic API key; the proxy swaps in the key and counts the run's spend.
 [ -n "${_FXA_LLM_TOKEN_LOADED:-}" ] && return 0
 _FXA_LLM_TOKEN_LOADED=1
@@ -40,9 +39,8 @@ llm_token_for() {
   printf '%s\n' "$tok"
 }
 
-# A GCE runner is deleted at a fixed time (max-run-duration), with no agent_stop to revoke its
-# tokens. vm_clone writes runs/<run>.deadline (that time + 10 min) in each token dir; a token made
-# or reused for the run expires then, not after the 24 h default.
+# A GCE runner is deleted at a fixed time, with no agent_stop to revoke its tokens.
+# A token made or reused for the run expires at the run's deadline, not after the default.
 # _run_deadline <dir> <run>   The run's deadline when it is still ahead, else nothing.
 _run_deadline() {
   local d; d="$(tr -dc 0-9 2>/dev/null < "$1/runs/$2.deadline" || true)"

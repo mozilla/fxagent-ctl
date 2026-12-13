@@ -1,5 +1,5 @@
 #!/bin/bash
-# host-setup.sh: prepare a GCE host with nested virtualization to run Firecracker slots. Run once as root; safe to run again.
+# Run once as root; safe to run again.
 set -euo pipefail
 FC_VERSION="${FC_VERSION:-v1.17.0}"
 KERNEL_VERSION="${KERNEL_VERSION:-6.18}"
@@ -67,8 +67,8 @@ sysctl -q --system
 iptables -t nat -C POSTROUTING -s 10.42.16.0/24 ! -d 10.42.0.0/16 -j MASQUERADE 2>/dev/null \
   || iptables -t nat -A POSTROUTING -s 10.42.16.0/24 ! -d 10.42.0.0/16 -j MASQUERADE
 [ -f /fc/host_key ] || ssh-keygen -t ed25519 -N "" -q -f /fc/host_key -C fc-host
-# Keep the snapshot near main: a session on an old one fetches, and installs for 40 s or more after a yarn.lock change.
-# Installed by hand beside this script: fc, fc-make-snapshot and fc-idle-stop (idle-stop.sh); fxa-sandbox-ctl fc install puts fc-refresh and its toolchain script.
+# Keep the snapshot near main: a session on an old one fetches, and installs again after a yarn.lock change.
+# This script does not install the programs that the units below run.
 cat > /etc/systemd/system/fc-refresh.service <<'UNIT'
 [Unit]
 Description=Refresh the Firecracker snapshot when main moved
@@ -85,7 +85,7 @@ OnUnitActiveSec=30min
 [Install]
 WantedBy=timers.target
 UNIT
-# The host stops itself after 30 idle minutes (idle-stop.sh), so no controller decides for the others.
+# The host stops itself when it is idle, so no controller decides for the others.
 cat > /etc/systemd/system/fc-idle-stop.service <<'UNIT'
 [Unit]
 Description=Power off after 30 minutes with no Firecracker slot in use

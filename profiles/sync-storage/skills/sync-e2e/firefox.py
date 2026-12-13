@@ -7,9 +7,9 @@ from fxa import core, crypto
 from marionette_driver.marionette import Marionette
 from e2e import AUTH, confirm
 
-# Every runner image and the snapshot set FIREFOX_BINARY (06-agent-init.sh, refresh.sh): no path of one backend here.
+# The runner sets FIREFOX_BINARY: no path of one backend here.
 FIREFOX = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("FIREFOX_BINARY", "/opt/firefox-nightly/firefox")
-PREFS = {  # the "local" set of fxa-dev-launcher/profile.mjs, which the desktop Firefox uses too
+PREFS = {  # FxA's "local" dev prefs
     "identity.fxaccounts.auth.uri": AUTH, "identity.fxaccounts.allowHttp": True,
     "identity.fxaccounts.remote.root": "http://localhost:3030/",
     "identity.fxaccounts.remote.oauth.uri": AUTH, "identity.fxaccounts.remote.profile.uri": "http://localhost:1111/v1",
@@ -54,7 +54,7 @@ def runs(path):
 
 
 def main():
-    # Exit 4: the runner, not the change, lacks a Firefox. verify.sh skips the row and tells the operator.
+    # Exit 4: the runner, not the change, lacks a Firefox.
     why = runs(FIREFOX)
     if why:
         print(f"this runner's Firefox ({FIREFOX}) does not start: {why}")

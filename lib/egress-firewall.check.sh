@@ -47,7 +47,7 @@ check "a stopped but loaded unit still gets the loopback limit" "goaws.service|m
 check "a unit that is not installed is skipped" "goaws.service|redis-server.service" "$(limited mysql.service)"
 rm -f "$tmp_s" "$tmp_s.set"
 
-# After the firewall, the agent's DNS filter runs with the allowed hosts, from templates/agent-dns.sh.
+# After the firewall, the agent's DNS filter runs with the allowed hosts, from its template.
 # The calls tell apart by their third word: env for the firewall, bash for the DNS step.
 log="$(mktemp)"
 vm_exec() { if [ "$3" = bash ]; then printf 'dns %s|%s\n' "${*:8}" "$(printf %s "$7" | base64 -d | head -c 34 | tr '\n' ' ')" >> "$log"; else echo fw >> "$log"; fi; }
@@ -130,7 +130,7 @@ FXA_EGRESS_ALLOW_ALL=1 fw_run >/dev/null; FXA_EGRESS_ALLOW_ALL=0
 check "an allow-all run leaves IPv6 open" "-A OUTPUT -o lo -j ACCEPT" "$(paste -sd'|' "$fw/ip6tables.rules")"
 rm -rf "$log" "$fake" "$bin" "$fw"
 
-# fxa-dns-refused (templates/agent-dns.sh): the asked names that are not on the list, plain names only.
+# fxa-dns-refused: the asked names that are not on the list, plain names only.
 d="$(mktemp -d)"; printf 'server=/crates.io/1.1.1.1\n' > "$d/conf"
 printf 'Dec 11 04:14:34 dnsmasq[1]: query[%s] %s from 127.0.0.1\n' A ads.mozilla.org AAAA ads.mozilla.org A index.crates.io A notcrates.io A '$(id).evil' A ads.mozilla.org.c.proj.internal > "$d/log"
 check "the refused names: most asked first, none from the list, none that is not a plain name" "ads.mozilla.org notcrates.io" \

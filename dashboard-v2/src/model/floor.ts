@@ -51,7 +51,7 @@ export const ovFloor = memo((s) => [floorRows(s)], (s): J => {
   return { tiles, atWork: tiles.filter((t: J) => t.kind !== 'free' && t.alive).length, slots: f.slots, admin: f.admin };
 });
 
-// "fxa-auto-4, 5, 6": a run of slot names with one prefix shows the prefix once.
+// A run of slot names with one prefix shows the prefix once.
 export function slotList(l: unknown[]): string {
   const m = l.map((x) => String(x).match(/^(.*?)(\d+)$/)), pre = m[0]?.[1];
   return l.length > 1 && m.every((x) => x && x[1] === pre) ? [l[0], ...m.slice(1).map((x) => x![2])].join(', ') : l.join(', ');

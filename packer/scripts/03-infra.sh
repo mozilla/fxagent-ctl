@@ -1,5 +1,4 @@
 #!/bin/bash
-# 03-infra.sh: MySQL 8.0, nginx, Redis, Firestore emulator, goaws, Cloud Tasks emulator
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
@@ -17,7 +16,7 @@ default-authentication-plugin = mysql_native_password
 # FxA uses utf8mb4
 character-set-server = utf8mb4
 collation-server = utf8mb4_bin
-# Cap buffer pool to prevent MySQL from consuming too much RAM on 8GB VMs
+# Cap buffer pool to prevent MySQL from consuming too much RAM
 innodb_buffer_pool_size = 256M
 MYCNF
 

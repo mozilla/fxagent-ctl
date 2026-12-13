@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for FxA as a team record (lib/pipeline.sh, profile env): behind FXA_FXA_RECORD=1 the
+# Offline check for FxA as a team record: behind FXA_FXA_RECORD=1 the
 # record loads with FxA's old host names, and profile env shows the same values as the conf, except
 # the keys that may differ. The conf still wins while the switch is off.
 #   bash lib/fxa-record.check.sh

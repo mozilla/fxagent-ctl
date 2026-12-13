@@ -15,7 +15,7 @@ import {
 const H2 = ({ children }: { children: ReactNode }) => <h2 className="m-0 mb-s2 flex flex-wrap items-baseline gap-s2 text-heading">{children}</h2>;
 const Note = ({ children }: { children: ReactNode }) => <span className="text-sub font-normal text-faint">{children}</span>;
 
-// Each run, newest first: the result, the trigger, the time, the cost, the session, the PR and the SHAs.
+// Each run, newest first.
 function Runs({ rows, d }: { rows: J[]; d: J }) {
   if (!rows.length) return <p className="empty m-0">No runs yet.</p>;
   return <div className="flex flex-col">{rows.map((x) => {
@@ -47,7 +47,7 @@ function Runs({ rows, d }: { rows: J[]; d: J }) {
   })}</div>;
 }
 
-// Each live run of a pr-label routine with its PR: Running, Queued, In line behind #m, or Waiting: the gate.
+// Each live run of a pr-label routine with its PR and its place in line.
 function Lives({ c, r }: { c: Ctl; r: J }) {
   const line = rtLine(r);
   if (!line.length) return <EmptyBox>No run is live. A run starts when a dependency PR asks for help.</EmptyBox>;

@@ -63,7 +63,7 @@ export function tileOf(t: J): Tile {
 
 export const RUN_KIND: Record<string, string> = { pipeline: 'pipeline run', slack: 'Slack session', answer: 'quick answer', pass: 'pass', depfix: 'dependency fix' };
 
-// Runs started in each of the last 24 local hours; passes are the scheduler's, not counted.
+// Runs started per local hour over the last day; passes are the scheduler's, not counted.
 const HOUR_FMT = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
 export function ovHours(rows: J[], now = Date.now()) {
   const h0 = new Date(now); h0.setMinutes(0, 0, 0);
@@ -75,7 +75,7 @@ export function ovHours(rows: J[], now = Date.now()) {
   return { b, tot, text };
 }
 
-// Runs by local weekday and hour over the last 28 days (4 of each weekday), passes not counted.
+// Runs by local weekday and hour over the last weeks, passes not counted.
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export function ovWeek(rows: J[], now = Date.now()) {
   const lo = daysBack(now, 28)[27]!, n = WEEKDAYS.map(() => Array<number>(24).fill(0));
@@ -103,7 +103,7 @@ export function capOf(t: J, el: number, days: { t: number }[]) {
   return { pct: (100 * b.month_usd) / b.month_cap, tone: over ? 'bad' as const : e > b.month_cap ? 'warn' as const : undefined, over, day: day?.t ?? null, end: e };
 }
 
-// LLM spend from the proxy log: 14 UTC dates, 0 when absent, by the top 3 models and the rest.
+// LLM spend from the proxy log by UTC date, 0 when absent, by the top models and the rest.
 export function ovLlm(L: J, now = Date.now()) {
   const keys = [...Array(14)].map((_, i) => new Date(now - (13 - i) * DAY).toISOString().slice(0, 10)), by = new Map<string, number>((L.days ?? []).map((d: J) => [d.day, d.usd || 0]));
   const perDay = Array.isArray(L.models) && L.models.some((x: J) => x.day);
@@ -124,7 +124,7 @@ export function ovLlm(L: J, now = Date.now()) {
   return { days, top, rest, perDay, top3, hr: L.hour_usd };
 }
 
-// Per team, the spend of each of the last 30 local days, oldest first.
+// Per team, the spend of each recent local day, oldest first.
 export function teamSpark(rows: J[], now = Date.now()): Record<string, number[]> {
   const ds = daysBack(now, 30).reverse(), at = new Map(ds.map((t, i) => [t, i])), out: Record<string, number[]> = {};
   rows.forEach((r) => { const i = at.get(localDay(rowMs(r))); if (i == null) return; (out[r.profile || 'fxa'] ??= Array<number>(30).fill(0))[i]! += r.usd || 0; });

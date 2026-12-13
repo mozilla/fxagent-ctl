@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Pin Claude Code and Codex to their latest npm releases in the one pin file, then check the pins:
 #   bash skills/fxa-ctl-dev/bump-cli.sh
-# Then commit, ship.sh and promote: the promote starts the snapshot refresh.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"; f="$root/packer/scripts/03b-toolchain.sh"
 npm="${FXA_BUMP_NPM:-npm}"

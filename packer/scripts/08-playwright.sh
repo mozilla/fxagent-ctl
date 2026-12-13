@@ -1,5 +1,4 @@
 #!/bin/bash
-# 08-playwright.sh: Playwright system dependencies for functional tests
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 

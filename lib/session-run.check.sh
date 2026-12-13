@@ -17,7 +17,7 @@ check "a resumed session's step names the earlier base" "on the earlier base at 
 
 check "the cap is FXA_SESSION_MAX without slots" "2" "$(FXA_FC_HOST= FXA_SESSION_MAX=2 _session_cap)"
 check "with slots it is at least the slot count" "4 6" "$(FXA_FC_HOST=h FXA_SESSION_MAX=2 _session_cap) $(FXA_FC_HOST=h FXA_SESSION_MAX=6 _session_cap)"
-# The GCS pause marker is read once per 30 s; this host's own pause clears the cache.
+# The GCS pause marker read is cached; this host's own pause clears the cache.
 gcloud() { echo x >> "$tmp/gcs-reads"; case "$2" in cat) [ -f "$tmp/gcs-marker" ] && cat "$tmp/gcs-marker" ;; cp) cat > "$tmp/gcs-marker" ;; rm) rm -f "$tmp/gcs-marker" ;; esac; }
 _SESSIONS_PAUSE_URI=gs://b/sessions/PAUSED; rm -f "$tmp/gcs-reads"
 sessions_paused >/dev/null; sessions_paused >/dev/null
@@ -124,7 +124,7 @@ _session_usage_close agent-us02 stopped
 check "a session that never booted gets only the reason" "stopped|" "$(session_get agent-us02 stop_reason)|$(session_get agent-us02 runner_s)"
 _session_res_peaks agent-us01 "1.5 4000 40"; _session_res_peaks agent-us01 "0.7 9000 35"; _session_res_peaks agent-us01 ""
 check "resource peaks keep the highest of each" '{"load1":1.5,"mem_mb":9000,"disk_pct":40}' "$(session_get agent-us01 res_peak)"
-# The proxy's call log keeps 90 days.
+# The proxy's call log drops old rows.
 mkdir -p "$tmp/proxy"; printf '%s\n' '{"at":"2020-01-01T00:00:00Z","usd":1}' "{\"at\":\"$(date -u +%FT%TZ)\",\"usd\":2}" > "$tmp/proxy/usage.jsonl"
 FXA_LLM_PROXY_DIR="$tmp/proxy" FXA_MCP_GATEWAY_DIR="$tmp/none" session_prune >/dev/null
 check "prune drops proxy calls older than 90 days" "2" "$(jq -r .usd "$tmp/proxy/usage.jsonl")"
@@ -174,7 +174,7 @@ check "prune drops proxy calls older than 90 days" "2" "$(jq -r .usd "$tmp/proxy
   check "saved: no bucket, no call" "0" "$(wc -l < "$calls" | tr -d ' ')"
   exit "$fail" ) || fail=1
 
-# A pause nobody came back to in a day is closed: stopped, reason inactive. A fresh one stays.
+# A pause nobody came back to for too long is closed: stopped, reason inactive. A fresh one stays.
 now_s=$(date +%s)
 printf '{"key":"agent-day1","state":"paused","last_activity":%s}\n' "$(( now_s - 90000 ))" > "$SESSION_DIR/agent-day1.json"
 printf '{"key":"agent-day2","state":"paused","last_activity":%s}\n' "$(( now_s - 60 ))" > "$SESSION_DIR/agent-day2.json"
@@ -291,7 +291,7 @@ check "diffstat: the watch turns it into a live event" '{"type":"diffstat","file
     "$( (set -eo pipefail; _session_pack_media C3:3.000003 "$tmp/pm5.tgz"; echo 0) 2>/dev/null)"  # no || here: it turns set -e off
   exit "$fail" ) || fail=1
 
-# session_boots: recent boots with their slow steps (4 s or more), newest last, and the median.
+# session_boots: recent boots with their slow steps, newest last, and the median.
 now_s=$(date +%s)
 printf '{"key":"agent-bt01","profile":"fxa","boot_backend":"firecracker","booted_at":"%s","boot_s":"45.2","boot_steps":"[{\\"step\\":\\"restoring\\",\\"s\\":3},{\\"step\\":\\"checking out the commit\\",\\"s\\":36.1}]"}' "$(( now_s - 7200 ))" > "$tmp/agent-bt01.json"
 printf '{"key":"agent-bt02","profile":"monitor","boot_backend":"firecracker","booted_at":"%s","boot_s":"12.5","boot_steps":[{"step":"restoring","s":2.8}]}' "$(( now_s - 3600 ))" > "$tmp/agent-bt02.json"

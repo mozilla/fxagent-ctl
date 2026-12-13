@@ -48,7 +48,7 @@ check "a tick past sweep_min sweeps again" "2" "$(grep -c '^pr list' "$tmp/log")
 db_exec "DELETE FROM routine_runs WHERE routine_id = $rid;"
 
 # A slow GitHub. 20 red PRs, each call 2 s, a budget of 8 s: the tick still answers its claimed run, the sweep stops at
-# its budget and keeps sweep_pr, and the next tick continues after it. (The live values are 90 s and 30 s for each call.)
+# its budget and keeps sweep_pr, and the next tick continues after it.
 # The budget leaves about 3 s for the tick's own work before the first PR, so a busy test host still sweeps one PR.
 d="$(dir slow)"; rm -f "$d"/pr/*.json
 for i in $(seq 1 20); do jq --argjson n $((91000 + i)) --arg h "$(printf '%040d' $((91000 + i)))" '.number = $n | .headRefOid = $h | .url = "https://github.com/mozilla/fxa/pull/\($n)"' "$fx/pr/90002.json" > "$d/pr/$((91000 + i)).json"; done

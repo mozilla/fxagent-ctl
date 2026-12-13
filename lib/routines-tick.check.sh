@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Offline check of the routine tick (epic i168, slice 3), on a fixed clock (FXA_ROUTINE_NOW).
+# Offline check of the routine tick, on a fixed clock (FXA_ROUTINE_NOW).
 #   bash lib/routines-tick.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 command -v sqlite3 >/dev/null || { echo "skip: needs sqlite3"; exit 0; }
-# The check costs a few thousand jq and sqlite3 starts: its seven parts run at once, each with its own store.
+# The check costs a few thousand jq and sqlite3 starts: its parts run at once, each with its own store.
 if [ -z "${_TICK_PART:-}" ]; then
   for p in 1 2 3 4 5 6 7; do _TICK_PART=$p bash "$0" > "$tmp/part$p" 2>&1 & eval "pid$p=\$!"; done
   for p in 1 2 3 4 5 6 7; do eval "wait \$pid$p" || fail=1; cat "$tmp/part$p"; done
@@ -41,7 +41,7 @@ session_stop() { cat >/dev/null 2>&1 || true; echo "$1" >> "$tmp/stopped"; sessi
 st() { db_value "INSERT INTO routine_runs (routine_id, period, state, session, started_at) VALUES ($rr, 'r$RANDOM$RANDOM', $(db_q "$1"), $( [ -n "$2" ] && db_q "$2" || echo NULL ), $3); SELECT last_insert_rowid();"; }
 s_of() { db_value "SELECT state || '|' || coalesce(reason, pr_url, '') FROM routine_runs WHERE id = $1;"; }
 printf 'Finding: the handler logs user@example.com and ghp_abcdefghijklmnop1234 in plain text.\n' > "$tmp/report.md"
-# The pr-label routine of parts 4, 5 and 6.
+# The pr-label routine that several parts share.
 rpf_mk() { mk fxa "daily 09:00" '{"name": "Dep fix", "on": "pr-label", "mode": "pr", "pr": {"repo": "mozilla/fxa", "authors": ["dependabot[bot]"]}}'; }
 
 if [ "$_TICK_PART" = 1 ]; then
@@ -129,7 +129,7 @@ db_exec "UPDATE routine_runs SET state = 'ok' WHERE routine_id = $w1;"
 _routine_profile() { echo "$OPEN"; }
 _routine_head() { cat "$tmp/head" 2>/dev/null || echo "$H1"; }
 
-# A run waits for a slot: unclaimed for 20 min, then starts; another's slots stay full and it fails at 30 min (D16).
+# A run waits for a slot: unclaimed at first, then starts; another's slots stay full and it fails at the limit (D16).
 r9="$(mk fxa "daily 13:00")"; echo 1 > "$tmp/free"
 check "a run with no free slot stays unclaimed at 20 min" "0|0" "$(tick $((T + 14400 + 1200)) | jq '.runs | length')|$(rows "$r9")"
 echo 5 > "$tmp/free"
@@ -304,7 +304,7 @@ rp="$(mk fxa "daily 16:00")"
 db_exec "INSERT INTO routine_runs (routine_id, period, state, heads, started_at) VALUES ($rp, '2026-10-18', 'stopped', json('{\"mozilla/fxa\": {\"start\": null, \"head\": \"$H1\"}}'), $((T - 86400)));"
 check "after a stopped run with the same head, the next run still runs, from no start" "1|null" \
   "$(tick $((T + 25200 + 60)) | jq --argjson r "$rp" '[.runs[] | select(.routine == $r)] | length')|$(db_value "SELECT coalesce(json_extract(heads, '$.\"mozilla/fxa\".start'), 'null') FROM routine_runs WHERE routine_id = $rp AND state = 'claimed';")"
-# Reconcile waits 10 min after a session ends, so a late done still lands; after that it fails the run.
+# Reconcile waits after a session ends, so a late done still lands; after that it fails the run.
 NOWR="$(date +%s)"
 echo '{"key":"agent-late01","state":"stopped"}' > "$tmp/agent-late01.json"; gl="$(st started agent-late01 $((NOWR - 60)))"
 routine_reconcile "$NOWR" live
@@ -398,7 +398,7 @@ FXA_ROUTINE_NOW=$((NOWR + 601)) routine_tick --env live >/dev/null
 check "the live tick leaves a dev run with no live session record alone" "started|" "$(s_of "$gv")"
 FXA_ROUTINE_NOW=$((NOWR + 602)) routine_tick --env dev >/dev/null
 check "the dev tick fails its own run with no session record" "failed|the run's session is gone" "$(s_of "$gv")"
-# A run whose routine row is gone (routines_clear_name) is still the live tick's to end.
+# A run whose routine row is gone is still the live tick's to end.
 ro="$(mk fxa "weekly sun 03:00")"
 go="$(db_value "INSERT INTO routine_runs (routine_id, period, state, session, started_at) VALUES ($ro, 'manual-10', 'started', 'agent-orph01', $((NOWR - 60))); SELECT last_insert_rowid();")"
 db_exec "DELETE FROM routines WHERE id = $ro;"
@@ -412,7 +412,7 @@ FXA_ROUTINE_NOW=$((NOWR + 604)) routine_tick --env dev >/dev/null
 check "a run claimed under live stays the live tick's after its routine moves to dev" "started|" "$(s_of "$ge")"
 
 # A bot that restarts between the claim and the start (--resume on its first tick): a claimed run with no
-# session, in its 10 min, starts again; an old one is left to reconcile, and the other env's run is not touched.
+# session, inside its window, starts again; an old one is left to reconcile, and the other env's run is not touched.
 NC=$((NOWR + 2000)); rcl="$(mk fxa "weekly sun 01:00")"
 gc="$(db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, started_at) VALUES ($rcl, 'manual-12', 'schedule', 'claimed', $((NC - 120))); SELECT last_insert_rowid();")"
 check "a tick with no --resume does not answer a claimed run again" "0" "$(FXA_ROUTINE_NOW=$NC routine_tick --env live | jq --argjson g "$gc" '[.runs[] | select(.run == $g)] | length')"
@@ -458,7 +458,7 @@ FXA_ROUTINE_NOW=$((T + 21 * 3600)) routine_runnow fxa "$rqn" >/dev/null
 check "a refused queued run of a routine with no channel does not post" "false" \
   "$(_routine_profile() { echo "$BOTH"; }; tick $((T + 21 * 3600 + 30)) | jq -r --argjson r "$rqn" '.skips[] | select(.routine == $r) | .post')"
 
-# A queued run with no free runner for 60 min fails with that reason, not one that blames the tick.
+# A queued run with no free runner for too long fails with that reason, not one that blames the tick.
 rw="$(mk fxa "weekly sun 05:00")"
 qn="$(db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, started_at) VALUES ($rw, 'manual-8', 'manual', 'queued', $((T - 3660))); SELECT last_insert_rowid();")"
 echo 1 > "$tmp/free"; tick "$T" >/dev/null; echo 5 > "$tmp/free"
@@ -512,7 +512,7 @@ check "a stop of the claimed row says the fix is being pushed" "ERROR: The fix i
 db_exec "UPDATE routine_runs SET state = 'ok' WHERE id IN ($fd, $fb);"
 
 # The queued claim loop for a fix row (a pr-label routine): every gate keeps it queued with heads.fix.wait, and the
-# target check against the fake gh (lib/testdata/prfix) skips a PR with a new commit before any claim.
+# target check against the fake gh skips a PR with a new commit before any claim.
 db_exec "UPDATE routine_runs SET state = 'stopped' WHERE state IN ('queued','claimed','started');"
 rpf="$(rpf_mk)"
 fq() { # fq <head sha> [trigger]   A queued fix row on PR 90001; prints its id.
@@ -579,7 +579,7 @@ if [ "$_TICK_PART" = 5 ]; then
 # Routine and run 1 as part 1 leaves them, for "a row with no fix makes no call".
 r1="$(mk fxa)"; tick $((T + 30)) >/dev/null; db_exec "UPDATE routine_runs SET state = 'ok';"; rpf="$(rpf_mk)"
 # A16 prfix_report: the PR comment of a fix row is one fixed text with its next step, for each state and why. The
-# comment and the label are stubbed here (lib/github-app.check.sh checks them on the fixture).
+# comment and the label are stubbed here.
 prfix_comment() { printf 'comment %s %s %s\n' "$1" "$2" "$3" >> "$tmp/pc"; [ -z "${PC_FAILS:-}" ]; }
 prfix_label() { echo "label $*" >> "$tmp/pc"; }
 fr() { # fr <state> [fix keys json]   A fix row of the pr-label routine on PR 90001 at head PA; prints its id.
@@ -651,7 +651,7 @@ check "A26b: a kill after the PATCH: 10 min after the claim, the PR at pending_s
 check "a claim under 10 min old waits; one whose PR is not at pending_sha fails" "started|failed" "$(s_of "$r3f" | cut -d'|' -f1)|$(s_of "$r4f" | cut -d'|' -f1)"
 check "a moved branch is report, a pushed one ok, and only the real failures are operator errors" "report|ok|2" \
   "$(s_of "$r5f" | cut -d'|' -f1)|$(s_of "$r6f" | cut -d'|' -f1)|$(grep -c . "$tmp/errs")"
-# The 120 min stop of a live session races its finish: a push claim that lands during session_stop keeps the row
+# The time-limit stop of a live session races its finish: a push claim that lands during session_stop keeps the row
 # started, and the next tick ends it from the PR head (fake gh: PA) once the push window passes.
 db_exec "UPDATE routine_runs SET state = 'stopped' WHERE state = 'started';"
 rec agent-fxr007 active; r7f="$(fx started agent-fxr007 '{}' $((N - 7300)))"
@@ -662,7 +662,7 @@ rec agent-fxr007 active; r7f="$(fx started agent-fxr007 '{}' $((N - 7300)))"
     "$s1|$(db_value "SELECT state || '|' || json_extract(heads, '$.fix.new_sha') FROM routine_runs WHERE id = $r7f;")"
   exit "$fail" ) || fail=1
 
-# A18: a queued fix row waits up to 24 h, not 60 min: then it ends skipped with why expired, posts once on the skips
+# A18: a queued fix row waits longer than a queued run: then it ends skipped with why expired, posts once on the skips
 # list, records no operator error, and its head is free for a new request.
 db_exec "UPDATE routine_runs SET state = 'stopped' WHERE state IN ('queued','claimed','started');"
 x1="$(db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, started_at, heads) VALUES ($rpf, 'pr-90001-$PA', 'label', 'queued', $((N - 7200)),
@@ -680,12 +680,12 @@ fi
 if [ "$_TICK_PART" = 6 ]; then
 rpf="$(rpf_mk)"
 # A15, A17, A19: each state change edits the App's one comment, through the real prfix_comment on a copy of the fixture
-# (the stub API writes there, as in lib/github-app.check.sh). The tick repairs the comment of each fix row.
+# (the stub API writes there). The tick repairs the comment of each fix row.
 ( eval "$(sed -n '/^_prfix_comment_id() {/,/^}/p;/^prfix_comment() {/,/^}/p;/^prfix_label() {/,/^}/p;/^PRFIX_MARK=/p' "$SANDBOX_ROOT/lib/github.sh")"
   cp -R "$SANDBOX_ROOT/lib/testdata/prfix" "$tmp/pf"; export PATH="$SANDBOX_ROOT/lib/testdata/prfix/bin:$PATH" PRFIX_DIR="$tmp/pf" GITHUB_APP_ID=123456
   echo '[]' > "$tmp/pf/api/repos/mozilla/fxa/issues/90003/comments.json"; echo '[]' > "$tmp/pf/api/repos/mozilla/fxa/issues/90004/comments.json"
   github_app_enabled() { true; }
-  # The sweep has its own check (lib/prfix-sweep.check.sh): here it must not queue the fixture's labelled PRs.
+  # The sweep has its own check: here it must not queue the fixture's labelled PRs.
   db_exec "UPDATE routines SET swept_at = 9999999999 WHERE json_extract(data, '$.on') = 'pr-label';"
   _gh_app_api() {
     local body f; body="$(cat)"; echo "$1 $2 $(jq -r '.body // "" | split("\n")[1] // ""' <<< "${body:-{\}}" 2>/dev/null)" >> "$tmp/app"

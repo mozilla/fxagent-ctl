@@ -62,7 +62,7 @@ function Copy({ text, label }: { text: string; label: string }) {
   );
 }
 
-// Time since the last hit on a log axis from 1 minute (right) to 30 days (left).
+// Time since the last hit on a log axis, newest on the right.
 const LO = Math.log(60), HI = Math.log(30 * 86400);
 function Recency({ age, word }: { age: number | null; word: string }) {
   const p = age == null ? null : Math.min(1, Math.max(0, (Math.log(Math.max(age, 60)) - LO) / (HI - LO)));

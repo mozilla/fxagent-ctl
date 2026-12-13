@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Offline check that manager.sh sync runs one at a time: a second sync waits, then stops with nothing changed.
-#   bash infra/gce/sync-lock.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

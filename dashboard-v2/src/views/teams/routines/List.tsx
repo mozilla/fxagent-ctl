@@ -119,7 +119,7 @@ export function AskPr({ c, r }: { c: Ctl; r: J }) {
   );
 }
 
-// The next runs of the schedule routines in the next 7 days, one row per routine.
+// The next runs of the schedule routines in the coming days, one row per routine.
 function NextWeek({ c }: { c: Ctl }) {
   const t0 = c.now / 1000, t1 = t0 + 7 * 86400;
   const rows = c.list.filter((r) => !r.paused && r.data.on !== 'pr-label').map((r) => ({

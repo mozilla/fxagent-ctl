@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Offline check for stack.sh argument parsing and the env that restart builds.
 set -u
 fail=0
 check() { # check <name> <want> <got>

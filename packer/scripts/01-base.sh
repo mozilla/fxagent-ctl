@@ -1,5 +1,4 @@
 #!/bin/bash
-# 01-base.sh: system packages for FxA development
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive

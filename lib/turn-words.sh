@@ -1,13 +1,10 @@
 #!/bin/bash
-# turn-words.sh: a team admin's own words, for each turn. The host acts outside the session's own scope only
+# A team admin's own words, for each turn. The host acts outside the session's own scope only
 # when the words of the turn that asked name the action and the exact target. The agent reads untrusted text
-# (PR comments, CI logs, Jira), so nothing it writes counts. The bot passes only a Slack-signed message from a
-# team admin or the operator (--admin-words-file), and the file stays on the host.
-#   <key>.admin-words.jsonl    {turn, user, ts, text}, append only
-#   <key>.admin-words.q.jsonl  rows for a queued message, which get the turn id when the queue goes out
-#   <key>.words-used           the clause hashes that allowed an action: one clause, one use
+# (PR comments, CI logs, Jira), so nothing it writes counts. The words file stays on the host.
+# One clause allows one action, once.
 
-# words_add <key> <file> <turn or q>   Append the bot's row ({user, ts, text}) for that turn.
+# words_add <key> <file> <turn or q>   Append the bot's row for that turn.
 words_add() {
   local f="${SESSION_DIR}/${1}.admin-words.jsonl"
   [ -n "${2:-}" ] && [ -s "$2" ] || return 0
@@ -33,8 +30,7 @@ words_turn() { local n; n="$(session_get "$1" turns 2>/dev/null || true)"; [[ "$
 # words_match <key> <turn> <action> <token>...   Prints "<user> <clause hash>" and records the use when one
 #   admin clause of that turn starts with a verb of the action and holds one of the exact target tokens, and
 #   its message has no negation. Fails otherwise: the caller then refuses, or asks for a tap.
-#   A token is literal (a PR URL, owner/repo#N, "#N", "PR N", "branch <name>"): the caller decides which
-#   tokens count for the session (#N only with one work repo).
+#   A token is literal: the caller decides which tokens count for the session.
 words_match() {
   local key="$1" turn="$2" action="$3" f="${SESSION_DIR}/${1}.admin-words.jsonl" verbs hit
   shift 3

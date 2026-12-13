@@ -1,19 +1,16 @@
 #!/bin/bash
-# refresh.sh [--force]: when main moved, bring the build guest's clone to main,
-# install only when yarn.lock moved, and take a new snapshot with the stack
-# running. Run as root on the host; fc-refresh.timer runs it. New slots restore
-# the newest snapshot; running slots keep theirs. The two newest are kept.
+# refresh.sh [--force]: when main moved, bring the build guest's clone to main and take a new snapshot.
+# Run as root on the host. New slots restore the newest snapshot; running slots keep theirs.
 set -euo pipefail
 exec 9> /fc/run/refresh.lock
 flock -n 9 || { echo "a refresh is already running"; exit 0; }
-# Each run's outcome, for fxa-sandbox-ctl fc status: systemd's Result reads success again after
-# every boot, and the host boots on demand. refresh.ok marks the last good run.
+# Each run's outcome goes to a file: systemd's Result reads success again after every boot, and the host boots on demand.
 outcome() { printf 'result=%s\nat=%s\n' "$([ "$1" = 0 ] && echo success || echo failed)" "$(date +%s)" > /fc/run/refresh.status; [ "$1" != 0 ] || touch /fc/run/refresh.ok; }
 trap 'outcome $?' EXIT
 # A stop (systemctl stop, the host shutting down) is a failed run: without these, the EXIT trap sees 0.
 trap 'exit 143' TERM; trap 'exit 130' INT
 fc=/usr/local/sbin/fc
-# The image's toolchain script holds the Claude Code and Codex pins; fxa-sandbox-ctl fc install puts it beside this one.
+# The image's toolchain script holds the Claude Code and Codex pins.
 toolchain=/usr/local/share/fxa/03b-toolchain.sh
 CLAUDE_CODE_VERSION="$(sed -n 's/^CLAUDE_CODE_VERSION=//p' "$toolchain")"
 CODEX_VERSION="$(sed -n 's/^CODEX_VERSION=//p' "$toolchain")"
@@ -21,7 +18,7 @@ CODEX_VERSION="$(sed -n 's/^CODEX_VERSION=//p' "$toolchain")"
 cur="$(cat /fc/snap/latest/commit 2>/dev/null || echo none)"
 cur_cc="$(cat /fc/snap/latest/claude-code 2>/dev/null || echo none)"
 cur_cx="$(cat /fc/snap/latest/codex 2>/dev/null || echo none)"
-# Any change to the guest scripts or to this script's own guest steps needs a new snapshot, not only the two pins.
+# Any change to the guest scripts or to this script's own guest steps needs a new snapshot, not only the pins.
 ts="$(cat /usr/local/sbin/fc-refresh /usr/local/share/fxa/*.sh | sha256sum | cut -c1-16)"; cur_ts="$(cat /fc/snap/latest/toolchain 2>/dev/null || echo none)"
 new="$(git ls-remote https://github.com/mozilla/fxa.git refs/heads/main | cut -f1)"
 [[ "$new" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: could not read main" >&2; exit 1; }
@@ -33,14 +30,14 @@ cp --reflink=always "$(readlink -f /fc/snap/latest)/rootfs.ext4" /fc/build/rootf
 # On any failure, shut the guest down cleanly; systemd would kill it mid-write.
 trap 'rc=$?; "$fc" ssh 0 "sudo sync; sudo systemctl poweroff" >/dev/null 2>&1 || true; sleep 8; outcome $rc' EXIT
 "$fc" boot
-# agent-init appends to /etc/agent-env.sh at boot, so wait for it. A failed unit never turns active: give up after 300 s, so the run records a failure.
+# agent-init appends to /etc/agent-env.sh at boot, so wait for it. A failed unit never turns active: the wait has a limit, so the run records a failure.
 w0="$(date +%s)"; until [ "$("$fc" ssh 0 'systemctl is-active agent-init fxa-gce-checkout' 2>/dev/null | grep -cx active)" = 2 ]; do [ $(( $(date +%s) - w0 )) -lt 300 ] || { echo "ERROR: agent-init not done after 300s: $("$fc" ssh 0 'systemctl is-active agent-init fxa-gce-checkout' 2>&1 | tr '\n' ' ')" >&2; exit 1; }; sleep 2; done
 # The image build wrote the lock hash as root; the agent keeps it current from here.
 "$fc" ssh 0 'sudo chown agent:agent /home/agent/.image-lock-hash'
 want="$(curl -fsSL "https://raw.githubusercontent.com/mozilla/fxa/${new}/.nvmrc")"
 tc="$("$fc" ssh 0 "sudo bash -s -- ${want//[^0-9.v]/}" < "$toolchain")"
 echo "$tc"
-# The guest's stdout is not trusted: keep only plain versions, which the controller's alerts read.
+# The guest's stdout is not trusted: keep only plain versions.
 cc="$(sed -n 's/^claude \([0-9][0-9.]*\)$/\1/p' <<< "$tc" | head -1)"; cx="$(sed -n 's/^codex \([0-9][0-9.]*\)$/\1/p' <<< "$tc" | head -1)"
 "$fc" ssh 0 "sudo -u agent bash -s -- $new" <<'GUEST'
 set -euo pipefail
@@ -72,11 +69,11 @@ GUEST
 # The snapshot's stack uses CI's location override and Nightly's env; images before them lack the lines.
 "$fc" ssh 0 'sudo bash -s' <<'GUEST'
 grep -q GEODB_LOCATION_OVERRIDE /etc/agent-env.sh || cat >> /etc/agent-env.sh <<'ENV'
-# As CI sets it (.circleci/config.yml), so a spec that passes here passes there.
+# As CI sets it, so a spec that passes here passes there.
 export GEODB_LOCATION_OVERRIDE='{"location": {"countryCode": "US", "postalCode": "85001"}}'
 ENV
 grep -q '^export FIREFOX_BINARY=' /etc/agent-env.sh || cat >> /etc/agent-env.sh <<'ENV'
-# Firefox Nightly (03b-toolchain.sh), the authority for the v2 pairing and Marionette specs.
+# Firefox Nightly, the authority for the v2 pairing and Marionette specs.
 export FIREFOX_BINARY=/opt/firefox-nightly/firefox
 # Current Nightly refuses Marionette's chrome commands without this.
 export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1
@@ -86,12 +83,12 @@ GUEST
 fxa_start="$(sed -n "/^cat > \/usr\/local\/bin\/fxa-start <<'FXASTART'$/,/^FXASTART$/p" /usr/local/share/fxa/09-fxa-services.sh | sed '1d;$d')"
 [ -n "$fxa_start" ] || { echo "ERROR: no fxa-start in /usr/local/share/fxa/09-fxa-services.sh: run fxa-sandbox-ctl fc install" >&2; exit 1; }
 "$fc" ssh 0 'sudo tee /usr/local/bin/fxa-start > /dev/null && sudo chmod 755 /usr/local/bin/fxa-start' <<< "$fxa_start"
-# The image has no apt lists: without the update the install finds no package, and each boot then installs dnsmasq itself (about 30 s).
+# The image has no apt lists: without the update the install finds no package, and each boot then installs dnsmasq itself.
 "$fc" ssh 0 'sudo bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq make perl unzip watchman dnsmasq-base fonts-ubuntu fonts-roboto" > /dev/null 2>&1' \
   || echo "WARN: the snapshot's packages did not install; each boot installs dnsmasq itself"
 # Firefox, so a session can change it and hand back a diff (15-firefox.sh). A failure keeps the snapshot's earlier build and never blocks the FxA refresh.
 "$fc" ssh 0 'sudo -u agent bash -s' < /usr/local/share/fxa/15-firefox.sh || echo "WARN: the Firefox build failed; the snapshot keeps the earlier one"
-# The CMS for `stack.sh strapi` (16-fxa-strapi.sh, which the GCE image runs too). Not started.
+# The CMS for `stack.sh strapi`. Not started.
 [ -f /usr/local/share/fxa/16-fxa-strapi.sh ] && { "$fc" ssh 0 'sudo -u agent bash -lc "source /etc/agent-env.sh; bash -s"' < /usr/local/share/fxa/16-fxa-strapi.sh \
   || echo "WARN: the fxa-strapi install failed; stack.sh strapi installs it at session time"; }
 "$fc" ssh 0 'sudo sync; sudo systemctl poweroff' || true
@@ -103,7 +100,7 @@ echo "$new" > "/fc/snap/${name}/commit"
 echo "$cc" > "/fc/snap/${name}/claude-code"
 echo "$cx" > "/fc/snap/${name}/codex"
 echo "$ts" > "/fc/snap/${name}/toolchain"
-# Keep the two newest; a slot already restored keeps its memory and disk copy.
+# Old snapshots go; a slot already restored keeps its memory and disk copy.
 ls -1dt /fc/snap/2*/ 2>/dev/null | tail -n +3 | xargs -r rm -rf
 [ -d /fc/snap/v1 ] && [ "$(readlink /fc/snap/latest)" != /fc/snap/v1 ] && rm -rf /fc/snap/v1
 echo "snapshot ${name} at ${new:0:10}"

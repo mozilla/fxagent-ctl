@@ -1,13 +1,13 @@
 #!/bin/bash
 # Runs as root on a session runner: a Linux desktop a person can open through
-# noVNC. Safe to run again; it ends with the private IP and the VNC password.
+# noVNC. Safe to run again.
 #
-# The desktop user `viewer` cannot read /home/agent (the agent's login lives
-# there), sees the repo read-only at /srv/workspace, and reaches only this VM.
+# The desktop user cannot read the agent's home (the agent's login lives
+# there), sees the repo read-only, and reaches only this VM.
 # The agent cannot reach the VNC ports, so it cannot watch or drive the desktop.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-# The page Firefox opens ($3): the profile's PIPE_DESKTOP_URL, else FxA.
+# The page Firefox opens ($3), else FxA.
 home="${3:-http://localhost:3030/}"
 [[ "$home" =~ ^http://localhost:[0-9]+/$ ]] || { echo "ERROR: the desktop page must be http://localhost:<port>/" >&2; exit 1; }
 
@@ -46,7 +46,7 @@ iptables -C OUTPUT -m owner --uid-owner "$a" -o lo -p tcp -m multiport --dports 
 
 # The desktop is for looking at the FxA stack: start it when it is not running
 # (the agent starts it only when a request needs it). It runs as the agent,
-# as when the agent starts it, and takes about two minutes.
+# as when the agent starts it.
 if ! ss -ltn | grep -q ':3030 ' && ! pgrep -u agent -f fxa-start >/dev/null; then
   sudo -u agent bash -c 'cd /workspace && nohup setsid bash -c "source /etc/agent-env.sh && fxa-start" > /workspace/.fxa-auto-stack-start.log 2>&1 < /dev/null & disown'
   echo "stack=starting"
@@ -59,9 +59,9 @@ if [ ! -s /root/.desktop-password ]; then
 fi
 pw="$(cat /root/.desktop-password)"
 
-# The full-screen page (templates/novnc-fxa.html), passed in base64 as $1.
+# The full-screen page, passed in base64 as $1.
 [ -n "${1:-}" ] && printf '%s' "$1" | base64 -d > /usr/share/novnc/fxa.html
-# The mail viewer the proxy serves at /__inbox (templates/inbox-viewer.html), as $2.
+# The mail viewer the proxy serves, as $2.
 [ -n "${2:-}" ] && printf '%s' "$2" | base64 -d | install -m 644 -o agent -g agent /dev/stdin /tmp/inbox-viewer.html
 
 # Firefox for the desktop: no first-run terms or welcome, the local stack as

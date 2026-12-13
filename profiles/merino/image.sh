@@ -1,17 +1,14 @@
 #!/bin/bash
-# profiles/merino/image.sh: what the fxa-dev-merino image adds to fxa-dev-base, so that merino-py's
-# local services and integration tests run on a runner: rootless Docker for the agent user, the
-# service images, and the tools and caches that boot.sh would otherwise fetch at each boot.
-# Rootless on purpose: the daemon and the containers run as agent, so the egress firewall (by
-# user) covers them, and the Docker socket is not root. Packer runs this once as root
-# (packer/team.pkr.hcl), with boot.sh beside it. A failed self-test fails the build.
+# Runs once as root in the image build. A failed self-test fails the build.
+# Rootless Docker on purpose: the daemon and the containers run as agent, so the egress firewall (by
+# user) covers them, and the Docker socket is not root.
 set -euo pipefail
 D="$(cd "$(dirname "$0")" && pwd)" S=/home/agent/merino-py U="$(id -u agent)"
 step() { echo "== $(date -u +%T) $*"; }
 as_agent() { sudo -u agent -H bash -c "source /etc/agent-env.sh && cd $S && $1" < /dev/null; }
 
 step "remove what only the FxA stack uses"
-# About 26 GB: the checkouts and their caches. MySQL and the emulators stay: the runner's boot starts them.
+# MySQL and the emulators stay: the runner's boot starts them.
 rm -rf /home/agent/fxa /home/agent/firefox /home/agent/fxa-strapi /home/agent/ecosystem-platform \
   /home/agent/.mozbuild /home/agent/.yarn /home/agent/.nx /home/agent/.npm
 df -h / | tail -1
@@ -45,7 +42,7 @@ grep -q '^# Merino: rootless Docker' /etc/agent-env.sh || cat >> /etc/agent-env.
 # Merino: rootless Docker (profiles/merino/image.sh).
 export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
 ENV
-# The base image's VIRTUAL_ENV is FxA's glean venv; boot.sh does the same for a runner from an older image.
+# The base image's VIRTUAL_ENV is FxA's glean venv.
 grep -q '^# Merino: no FxA venv' /etc/agent-env.sh || printf '# Merino: no FxA venv (profiles/merino/image.sh).\nunset VIRTUAL_ENV\n' >> /etc/agent-env.sh
 sudo -u agent -H bash -c "source /etc/agent-env.sh && dockerd-rootless-setuptool.sh install" < /dev/null
 for _ in $(seq 30); do sudo -u agent -H bash -c "source /etc/agent-env.sh && docker info" > /dev/null 2>&1 && break; sleep 2; done

@@ -23,7 +23,7 @@ EMAILS='^[^@,; ]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(,[^@,; ]*@[A-Za-z0-9.-]+\.[A-Za-z
 
 # The env to set: the bucket and the manager URL are derived; the rest only when .env names them.
 want_env() {
-  # FXA_MANAGER_ZONE, as vm.sh: FXA_GCE_ZONE is the runners' zone.
+  # FXA_MANAGER_ZONE: FXA_GCE_ZONE is the runners' zone.
   local ip; ip="$(gcloud compute instances describe fxa-manager --zone "${FXA_MANAGER_ZONE:-us-central1-b}" --project "$P" --format='value(networkInterfaces[0].networkIP)')"
   [[ "$ip" =~ ^[0-9.]+$ ]] || { echo "ERROR: no private IP for fxa-manager" >&2; return 1; }
   printf 'DESKTOP_BUCKET=%s;MANAGER_URL=http://%s:8787' "${P}-fxa-ai-fixme" "$ip"

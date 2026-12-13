@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# PostToolUse hook on the runner: shows the main agent each message that the host put in /workspace/.fxa-steer/
-# while its turn runs (cmd_steer). After the turn, the host sends each file that is still here in the next turn,
-# so a file this hook misses, or a hook the agent turns off, loses nothing.
+# PostToolUse hook on the runner: shows the main agent each message that the host left while its turn runs.
+# After the turn, the host sends each file that is still here, so a file this hook misses loses nothing.
 in="$(cat)"
 # A subagent's tool call: the message is for the main agent, so the file waits for its next tool call.
 [ -z "$(jq -r '.agent_id // ""' <<< "$in" 2>/dev/null)" ] || exit 0

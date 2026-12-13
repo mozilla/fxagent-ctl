@@ -90,7 +90,7 @@ check "red, then green, then the same red again: the pass wakes" "drain:" "$(q)"
   check "a changed drain line (a new PR) wakes the pass" "1" "$(cmd_precheck 2>&1 | grep -c '^drain: FXA-9 91 CONFLICT')"
   check "the same line after the rejudge time wakes it again" "1" "$(FXA_PASS_REJUDGE_S=0 cmd_precheck 2>&1 | grep -c '^drain: FXA-9 91 CONFLICT')"
   exit "$fail" ) || fail=1
-# Info lines come after work lines, under one "info:" marker: claude-job.sh routes on the lines above it.
+# Info lines come after work lines, under one "info:" marker: the job script routes on the lines above it.
 pipeline_focus_key() { echo FXA-1; }; echo ccc > "$tmp/sha"
 cmd_precheck > "$tmp/pre" 2>&1
 check "work, then the info marker, then the held-back info" "drain|info:|mode: focus FXA-1" "$(cut -c1-5 "$tmp/pre" | sed -n 1,2p | paste -sd'|' -)|$(sed -n 3p "$tmp/pre" | cut -c1-17)"

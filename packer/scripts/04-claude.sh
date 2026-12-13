@@ -1,5 +1,4 @@
 #!/bin/bash
-# 04-claude.sh: Bun for Claude Code's plugins (03b-toolchain.sh installs Claude Code)
 set -euo pipefail
 
 # Several Claude Code plugins (such as claude-mem) ship hooks that call `bun`; without it each tool call logs a hook error.

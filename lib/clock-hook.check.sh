@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for hooks/fxa-clock.sh (the runner's clock note) and for the agent's problem report at finish.
+# Offline check for the runner's clock note and for the agent's problem report at finish.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

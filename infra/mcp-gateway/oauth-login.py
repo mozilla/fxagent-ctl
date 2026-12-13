@@ -54,7 +54,7 @@ def main():
     if not mine or (only and set(only) - set(mine)):
         sys.exit("oauth-login: no OAuth connector named %s in %s" % (" ".join(sorted(set(only) - set(mine))) or "", CONFIG))
     issuer_of = {s["url"]: s.get("oauth_issuer") or ISSUER for n, s in connectors.items() if n in mine}
-    # A server that allows only a registered callback (ArgoCD's Dex: localhost:9382) names its port.
+    # A server that allows only a registered callback names its port.
     port_of = {s.get("oauth_issuer") or ISSUER: int(s.get("oauth_callback_port") or 0) for n, s in connectors.items() if n in mine}
 
     got = {}

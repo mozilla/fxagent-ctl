@@ -59,7 +59,7 @@ server() {
 
 use() { ln -sfn "$W/builds/$1" "$W/current"; }
 
-# One load into the build's results, with 2 retries: a hung load is the runner, not the build.
+# One load into the build's results, with retries: a hung load is the runner, not the build.
 load() {
   local b="$1" flow="$2" out k
   use "$b"

@@ -1,4 +1,4 @@
-# The macOS half of the checks, apart from checks.yml: vm.sh promote waits for checks only, since the live bot runs on Ubuntu.
+# A workflow of its own: a promote waits only for the Ubuntu checks, since the live bot runs on Ubuntu.
 # A red run here still marks the commit red on GitHub.
 name: macos
 on:
@@ -22,7 +22,7 @@ jobs:
         with:
           repository: vbudhram/fxa-agent-bot
           path: bot
-      # The image's python3 is Homebrew's newest (3.15); the laptop runs 3.14, and the proxy tests fail only on 3.15.
+      # The image's python3 is Homebrew's newest, where the proxy tests fail; the pin is the laptop's version.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
@@ -47,10 +47,10 @@ jobs:
         env:
           FXA_CHECK_SHARD: ${{ matrix.shard }}
           FXA_BOT_REPO: ${{ github.workspace }}/bot
-          # Each finished check prints a line, and a hung one fails at 5 min, so the log names it.
+          # Each finished check prints a line, so the log names a hung one.
           FXA_CHECK_PROGRESS: '1'
-          # The page probes test the page in Chrome, not bash 3.2, and the Ubuntu jobs run them. Here they took 5.5 of the 6.5 min.
+          # The page probes test the page in Chrome, not bash 3.2, and the Ubuntu jobs run them.
           CHROME: none
-          # page.check.sh took 223 to 300 s on the slow macOS runner; a hang still fails at 600 s.
+          # A slow check must pass on the macOS runner; a hang still fails.
           FXA_CHECK_TIMEOUT: '600'
           FXA_CHECK_VERBOSE: '1'

@@ -1,8 +1,6 @@
 #!/bin/bash
-# 13-android.sh: the fxa-dev-android image only (FXA_ANDROID=true): Firefox for Android (Fenix)
-# built from source and an x86_64 emulator. Firefox Nightly, the pairing authority, is in every image (03b-toolchain.sh).
-# Measured on n2-standard-8 (2026-10-15): clone 2.5 min, bootstrap 1 min, build 8 min,
-# Fenix 9 min; about 35 GB more disk. The build needs about 15 GB of RAM.
+# The fxa-dev-android image only (FXA_ANDROID=true): Firefox for Android (Fenix)
+# built from source and an x86_64 emulator. The build is heavy on RAM and disk.
 set -euo pipefail
 [ "${FXA_ANDROID:-false}" = true ] || { echo "==> not the android image; skipped"; exit 0; }
 export DEBIAN_FRONTEND=noninteractive
@@ -10,7 +8,7 @@ A=/home/agent
 
 echo "==> Emulator libraries"
 # The emulator loads X11 and GL libraries even with -no-window.
-# 07-cleanup.sh already removed the apt lists, so fetch them again and remove them after.
+# An earlier step removed the apt lists, so fetch them again and remove them after.
 apt-get update -qq
 apt-get install -y -qq libx11-xcb1 libxcb1 libxcb-cursor0 libgl1 libegl1 libpulse0 libnss3 libxcomposite1 \
   libxcursor1 libxdamage1 libxi6 libxtst6 libxkbfile1 libasound2t64 libxkbcommon-x11-0 xvfb > /dev/null
@@ -37,7 +35,7 @@ EOF
 ./mach --no-interactive bootstrap --no-system-changes --application-choice mobile_android_artifact_mode > /tmp/android-bootstrap.log 2>&1 \
   || { tail -30 /tmp/android-bootstrap.log; exit 1; }
 # Fenix accepts web channel messages only from listed hosts; the local stack is http://localhost.
-# Not in the tree yet (FxA docs/pairing/README.md). skip-worktree hides it from git diff and status,
+# The tree does not list it. skip-worktree hides it from git diff and status,
 # so a Fenix patch never carries it (a local commit would: the patch is diffed from the merge-base).
 python3 - <<'PY'
 import json, subprocess
@@ -57,7 +55,7 @@ apk=obj-android/gradle/build/mobile/android/fenix/app/outputs/apk/debug/fenix-x8
 unzip -p "$apk" assets/extensions/fxawebchannel/manifest.json | grep -q localhost \
   || { echo "==> ERROR: the Fenix build has no localhost web channel match"; exit 1; }
 ln -sfn "$PWD/$apk" ~/fenix-debug.apk
-# The gradle and Kotlin daemons keep about 14 GB; a runner needs that RAM for the stack.
+# The gradle and Kotlin daemons keep much RAM; a runner needs it for the stack.
 ./mach gradle --stop > /dev/null 2>&1 || true
 
 # The bootstrapped AVD is a CI leftover (a /builds/worker path, android-24): write one for the installed image.

@@ -1,4 +1,4 @@
-// The store read as the v1 globals (AGENTS, STATE, STATS...), so each port keeps the v1 code line for line.
+// The store read as the v1 globals, so each port keeps the v1 code line for line.
 import type { Session, Store } from '../store/types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the feeds are loose JSON; the golden tests pin each result

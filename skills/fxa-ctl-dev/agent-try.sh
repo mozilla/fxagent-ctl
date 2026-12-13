@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # agent-try.sh: try the runner's agent setup on the laptop, against a scratch copy of
-# FxA: no VM and no deploy. It gets what a Slack session's runner gets: the subagents
-# (agents/), the allowlisted skills, and the first prompt with the guide and the
-# request in it. It does not get the stack, Linux, the firewall or the proxy, so test
+# FxA: no VM and no deploy. It does not get the stack, Linux, the firewall or the proxy, so test
 # those with `fxa-sandbox-ctl session try` on the manager.
 #
 #   agent-try.sh [--then <text>]... [--keep] [--dry-run] [--base <sha>] [--runtime claude|codex] <request>
@@ -10,11 +8,11 @@
 # --then sends a follow-up turn; --keep leaves the scratch copy; --dry-run builds the
 # copy and the prompt, prints where they are, and does not call Claude.
 # --base: the copy is at that commit as if it were main, with no ref past it and no
-# remote to fetch from (an eval; see eval-local.sh). --runtime codex: the prompt names
-# skills the Codex way; with it, only --dry-run (eval-local.sh runs Codex). --from <dir>:
-# start from that installed checkout (eval-install.sh) instead of a bare clone.
-# FXA_CLONE (default ~/Desktop/working2/fxa) is the clone the scratch copy shares
-# objects with; FXA_TRY_NO_FETCH=1 skips fetching main (for the offline check).
+# remote to fetch from. --runtime codex: the prompt names
+# skills the Codex way; with it, only --dry-run. --from <dir>:
+# start from that installed checkout instead of a bare clone.
+# FXA_CLONE is the clone the scratch copy shares
+# objects with; FXA_TRY_NO_FETCH=1 skips fetching main.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 FXA="${FXA_CLONE:-$HOME/Desktop/working2/fxa}"
@@ -40,7 +38,7 @@ ws="$(mktemp -d "${TMPDIR:-/tmp}/fxa-try.XXXXXX")"; ws="$(cd "$ws" && pwd -P)"
 [ -n "$keep$dry" ] || trap 'rm -rf "$ws"' EXIT
 repo="$ws/fxa"
 # A shared clone: fast, its own config, and a push that goes nowhere.
-# --from: an installed checkout (eval-install.sh), copied copy-on-write so tests can run.
+# --from: an installed checkout, copied copy-on-write so tests can run.
 if [ -n "$from" ]; then cp -c -R "$from" "$repo"
 else git clone -q --shared --no-checkout --single-branch --no-tags "$FXA" "$repo"; fi
 git -C "$repo" config remote.origin.pushurl "no-push://agent-try"

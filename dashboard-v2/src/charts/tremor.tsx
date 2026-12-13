@@ -1,4 +1,4 @@
-// Adapted from the Tremor Raw KPI card, BarList, SparkAreaChart and Tracker (tremorlabs/tremor, recharts 3.10.1):
+// Adapted from the Tremor Raw KPI card, BarList, SparkAreaChart and Tracker (tremorlabs/tremor):
 // project tokens in place of the Tremor palette, no first-paint motion, and words for every tone.
 import { Card, Tag } from '../ui';
 import { cx, FILL } from '../ui/tone';
@@ -58,10 +58,10 @@ export function BarList({ label, items, format = String, color = 'chart-1' }: Ba
   );
 }
 
-// Plain SVG, not the Recharts area chart: Recharts is about 80 KB gzip, too much for a sparkline in the first view.
+// Plain SVG, not the Recharts area chart: Recharts is too large for a sparkline in the first view.
 export function Spark({ label, values, format = String, color = 'chart-1' }: SparkProps) {
   const max = Math.max(0, ...values.map((v) => v ?? 0)) || 1, n = Math.max(1, values.length - 1);
-  // One line joins the days with a value: with gaps, a day alone between two empty days drew nothing. y goes from 23 (zero) up to 2 (the max).
+  // One line joins the days with a value: with gaps, a day alone between two empty days drew nothing.
   const pts = values.flatMap((v, i) => (v == null ? [] : [[(i / n) * 100, 23 - (v / max) * 21] as const]));
   const line = pts.map(([x, y]) => `${x},${y}`).join(' ');
   // In place of a "Show as table" disclosure, which does not fit in a table row: the words give every value.

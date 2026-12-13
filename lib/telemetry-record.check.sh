@@ -51,7 +51,7 @@ telemetry_record FXA-2 >/dev/null 2>&1
 check "an archive older than 30 days is pruned when the next run is kept" "no|1" \
   "$([ -e "$tmp/state/transcripts/FXA-0-20200101T000000Z.claude.tgz" ] && echo yes || echo no)|$(ls "$tmp/state/transcripts" | grep -c '^FXA-2-')"
 check "a session transcript's 1-hour cache writes are priced at 2x input" "8" "$(jq -r 'select(.issue == "FXA-2") | .cost_usd' "$PIPE_RUNS_FILE")"
-# A 1-hour count above the write count (a bad transcript) is clamped to it, as the proxy does: 1M writes, 2M "1-hour", still $8.
+# A 1-hour count above the write count (a bad transcript) is clamped to it: 1M writes, 2M "1-hour", still $8.
 mkdir -p "$tmp/slot3"
 echo '{"type":"assistant","message":{"id":"m3","model":"claude-opus-5-5","usage":{"input_tokens":0,"output_tokens":1,"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_1h_input_tokens":2000000}}}}' > "$tmp/slot3/.fxa-auto-session.jsonl"
 _telemetry_worktree_for_key() { echo "$tmp/slot3"; }; echo "Run kind: fix" > "$(pipeline_launch_log FXA-3)"

@@ -1,5 +1,4 @@
 #!/bin/bash
-# telemetry.sh: token, cost, and run accounting for a pipeline.
 
 [ -n "${_FXA_TELEMETRY_LOADED:-}" ] && return 0
 _FXA_TELEMETRY_LOADED=1
@@ -16,7 +15,7 @@ jq -s "[.[] | select(.message.usage != null)] as \$m
       cache_read: (\$m|map(.message.usage.cache_read_input_tokens // 0)|add) }" "$f"
 REMOTE
 
-# jq that sums the stream-json transcript in the slot (.fxa-auto-claude.jsonl). The `result` event's modelUsage is the
+# jq that sums the stream-json transcript in the slot. The `result` event's modelUsage is the
 # authoritative count and includes subagent models. A run that died before that event falls back to the sum of its
 # assistant messages, which undercounts subagents but is never empty.
 read -r -d '' _TELEMETRY_LOCAL <<'LOCAL' || true
@@ -47,8 +46,8 @@ def sum_models: to_entries | map(.value) |
   end
 LOCAL
 
-# jq for Claude Code's session transcript (.fxa-auto-session.jsonl, fetched at
-# handoff). One line per message with FINAL usage. Dedupe on message id: a
+# jq for Claude Code's session transcript.
+# One line per message with FINAL usage. Dedupe on message id: a
 # message with several content blocks appears once per block.
 read -r -d '' _TELEMETRY_SESSION <<'SESSION' || true
 [.[] | select(.type=="assistant" and .message.usage != null and .message.model != "<synthetic>")]
@@ -64,7 +63,7 @@ read -r -d '' _TELEMETRY_SESSION <<'SESSION' || true
     models: ($models | with_entries(.value |= del(.n))), source: "session" }
 SESSION
 
-# jq for a Codex session log (~/.codex/sessions/.../rollout-*.jsonl). The
+# jq for a Codex session log. The
 # token_count events carry the CUMULATIVE total, so the last one is the run.
 # OpenAI's input_tokens includes the cached part; split it so the row means the
 # same thing as a Claude row: input = uncached, cache_read = cached.
@@ -104,14 +103,12 @@ telemetry_usage() {
 
 # List pricing in USD per 1M tokens: input, output, cache_write, cache_read.
 # Priced at record time, because reconstructing later means guessing which
-# pricing applied on the day. Source: platform.claude.com/docs/en/about-claude/pricing
-# (read 2026-09-01). cache_write is the 5-minute rate (1.25x input); a 1-hour write is priced 2x input where it is counted.
+# pricing applied on the day. Source: platform.claude.com/docs/en/about-claude/pricing.
+# cache_write is the short-lived rate; a 1-hour write costs more where it is counted.
 #
-# Order matters: the fable-5-1 row must precede the fable-5 glob. Fable 5.1 is
-# the one model whose cache reads are 0.025x input, not 0.1x. Likewise opus-5-5
-# must precede the opus-5 glob, and sonnet-5-5 the sonnet-5 one: its cache reads
-# are 0.05x input. Haiku 5.5 bills prompts over 100K at 5x; this sums tokens
-# across calls, so it uses the base rate (the proxy prices each call).
+# Order matters: a more specific row must precede the glob that also matches it,
+# because its cache-read rate differs. A model that bills long prompts at a higher
+# rate uses the base rate here: this sums tokens across calls (the proxy prices each call).
 _telemetry_price_for() {
   case "$1" in
     claude-fable-5-2*) echo "8.00 40.00 10.00 0.20" ;;
@@ -123,8 +120,7 @@ _telemetry_price_for() {
     claude-sonnet-5*)  echo "2.00 10.00 2.50 0.20" ;;
     claude-haiku-5-5*) echo "0.10  0.50 0.125 0.01" ;;
     claude-haiku-4-5*) echo "1.00  5.00 1.25 0.10" ;;
-    # OpenAI list prices, developers.openai.com/api/docs/pricing (read 2026-09-15):
-    # input 10, output 50, cache write 12.50, cached input 1.00.
+    # OpenAI list prices, developers.openai.com/api/docs/pricing.
     gpt-6-astra*)      echo "10.00 50.00 12.50 1.00" ;;
     *) echo "" ;;
   esac
@@ -159,7 +155,7 @@ _telemetry_worktree_for_key() {
 
 # _telemetry_strictness <worktree> <base-ref>   (changed paths on stdin)
 #   "strict", "loose", "mixed", or "" when no source file changed. A .ts/.tsx file is strict unless its package's tsconfig.json
-#   on the base ref turns `strict` or `noImplicitAny` off (tsconfig.base.json sets strict: true). Plain .js is loose.
+#   on the base ref turns `strict` or `noImplicitAny` off. Plain .js is loose.
 _telemetry_strictness() {
   local wt="$1" base="$2" f pkg cfg n_strict=0 n_loose=0
   while IFS= read -r f; do
@@ -196,8 +192,8 @@ _telemetry_proxy_cost() {
     | jq -c 'select(length > 0) | {usd: (map(.usd) | add * 100 | round / 100), models: (map({key: .model, value: (.usd * 100 | round / 100)}) | from_entries)}'
 }
 
-# _telemetry_keep_transcript <KEY> <slot> <launched_at>   Keep each run's transcript 30 days, as a Slack
-# session's is: the slot holds only its last run's. Best effort: a failure never fails the record.
+# _telemetry_keep_transcript <KEY> <slot> <launched_at>   Keep each run's transcript for a while:
+# the slot holds only its last run's. Best effort: a failure never fails the record.
 _telemetry_keep_transcript() {
   local f="${2:+$2/.fxa-auto-session.jsonl}" d="${PIPE_STATE_DIR:-}/transcripts" ts t
   [ -n "${PIPE_STATE_DIR:-}" ] && [ -n "$f" ] && [ -s "$f" ] && mkdir -p "$d" 2>/dev/null || return 0
@@ -220,8 +216,7 @@ telemetry_record() {
   local log; log="$(pipeline_launch_log "$key")"
   # The launch log's birth time is the run's identity: the launcher deletes the
   # log before every launch, so no two runs of a key share it. Recording is
-  # idempotent on (issue, launched_at), which lets `launch` record the run a
-  # slot still holds and lets `done` record it again without a second row.
+  # idempotent on (issue, launched_at), so a second record of a run adds no row.
   local launched_at=0 strict=""
   [ -f "$log" ] && launched_at="$(pipeline_launch_started "$log" 2>/dev/null || echo 0)"
   if [ "$launched_at" != "0" ] && [ -s "$PIPE_RUNS_FILE" ] \
@@ -305,8 +300,8 @@ print(max(0,int(end-start)) if start else 0)" "$log" "${done_file:-}" "$launched
     cost='{"cost_usd":null,"priced":null}'
   fi
 
-  # The transcript holds only the main agent, and its subagents are about half the real cost. The proxy logs every call, so its
-  # total wins when it has this run; the transcript's price stays beside it. 2 minutes of slack for the last call.
+  # The transcript holds only the main agent, not its subagents. The proxy logs every call, so its
+  # total wins when it has this run; the transcript's price stays beside it. Some slack for the last call.
   local proxy="" to
   to=$(( launched_at + ${secs:-0} + 120 )); [ "${secs:-0}" -gt 0 ] || to="$(date +%s)"
   [ "$launched_at" != "0" ] && proxy="$(_telemetry_proxy_cost "$key" "$launched_at" "$to" 2>/dev/null || true)"
@@ -395,7 +390,7 @@ telemetry_costs() {
 
 # telemetry_merge_comment <KEY>   The comment posted when a ticket is labelled merged: what landed, how long the agent runs
 #   took, which models, and the API-list-price estimate. A ticket with no rows gets a one-line comment, not invented numbers.
-#   Deliberately says nothing about how the runs were billed. PIPE_MERGE_USAGE=0 (jira.usage: false) leaves only the head.
+#   Deliberately says nothing about how the runs were billed. PIPE_MERGE_USAGE=0 leaves only the head.
 telemetry_merge_comment() {
   pipeline_require || return 1
   local key="${1:-}" pr="${2:-}"

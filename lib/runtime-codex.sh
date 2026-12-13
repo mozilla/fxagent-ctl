@@ -1,12 +1,8 @@
 #!/bin/bash
-# runtime-codex.sh: OpenAI Codex as the agent inside the VM. Same contract as runtime-claude.sh.
-# `codex exec` is a subprocess that exits on its final message: no TUI and no prompt to paste, and
-# `--output-schema` makes that final message the handoff JSON, so the handoff cannot be forgotten.
 
 [ -n "${_FXA_RUNTIME_LOADED:-}" ] && return 0
 _FXA_RUNTIME_LOADED=codex
 
-# The skill list is shared with Claude (same SKILL.md format, same allow-list). Only the destination differs.
 runtime_setup_config() {
   local name="$1" full_name
   full_name="$(vm_name "$name")"
@@ -110,7 +106,7 @@ runtime_inject_auth() {
   local workspace_dir="$1" auth="${CODEX_HOME_DIR}/auth.json"
   # With the LLM proxy on, runners hold no credential of their own. Codex would
   # carry the ChatGPT tokens (a refresh token included) onto the runner, so it
-  # waits for its route through the proxy (infra/llm-proxy).
+  # waits for its route through the proxy.
   if [ -n "${FXA_LLM_PROXY_URL:-}" ]; then
     echo "ERROR: Codex cannot run while FXA_LLM_PROXY_URL is set: it would put the ChatGPT login on the runner." >&2
     echo "       Its route through the LLM proxy is not built yet." >&2
@@ -152,8 +148,8 @@ runtime_write_prompt() {
 
 # Runs inside screen's `bash -c '<cmd>; exec bash'`, so no single quotes here.
 # stdin is redirected explicitly: codex exec blocks forever on an open non-TTY
-# stdin. The handoff lands in .tmp and is moved only when non-empty, keeping the
-# atomic guarantee _handoff_settled relies on. tee keeps a durable log; screen
+# stdin. The handoff lands in .tmp and is moved only when non-empty, so no reader
+# sees a partial handoff. tee keeps a durable log; screen
 # scrollback dies with the session.
 runtime_launch_cmd() {
   local start="test -f /workspace/.fxa-auto-codex-auth.json && mkdir -p /home/agent/.codex && mv /workspace/.fxa-auto-codex-auth.json /home/agent/.codex/auth.json && chmod 600 /home/agent/.codex/auth.json; source /etc/agent-env.sh; cd /workspace; codex exec"

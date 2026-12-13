@@ -1,24 +1,8 @@
 #!/bin/bash
-# pipeline.sh: pass state and settings for a ticket-to-PR pipeline.
-#
-# A pipeline is a profile: profiles/<name>/profile.conf, the older pipelines/<name>.conf, or a team record.
-#
-# Public API:
-#   pipeline_load [NAME]        Source profiles/<NAME>/profile.conf or pipelines/<NAME>.conf (default: fxa-ai-fixme)
-#   pipeline_label_for STATE    Print the label for a lifecycle state
-#   pipeline_free_gb            Free GB on /
-#   pipeline_lock / _unlock     One pass at a time
-#   pipeline_pause / _resume    Kill switch: lock refuses while a PAUSED marker exists
-#   pipeline_skip KEY [reason]  Record an admission skip; prints comment|silent <n>
-#   pipeline_skipped [KEY]      List recorded skips
-#   pipeline_skip_prune         Drop records whose ticket left the queue (queue keys on stdin)
-#   pipeline_attempts KEY [bump]  Read or increment the real-fix attempt counter
-#   pipeline_rebases KEY [bump]   Read or increment the rebase-round counter (cap _FXA_REBASE_CAP)
-#   pipeline_progress KEY       What the launcher actually did (authoritative)
 
 [ -n "${_FXA_PIPELINE_LOADED:-}" ] && return 0
 _FXA_PIPELINE_LOADED=1
-# Automatic rounds per PR (CI-fix attempts, review rounds): PRODUCT.md says they stop at 2. Not a profile key.
+# Automatic rounds per PR (CI-fix attempts, review rounds). Not a profile key.
 _FXA_ROUND_CAP=2
 # Rebase rounds per PR have their own counter: a conflict is main's churn, not a failed fix.
 _FXA_REBASE_CAP=5
@@ -28,11 +12,11 @@ _FXA_ADMIN_ROUND_CAP=10
 _FXA_REVIEW_QUIET_S=900
 
 : "${FXA_PIPELINE:=fxa-ai-fixme}"
-# Team records (lib/team_record.py), cached on this host; config.sh sets the same default.
+# Team records, cached on this host.
 : "${FXA_TEAMS_DIR:=${HOME}/.claude/state/teams}"
 
 # Keys only the controller sets: a team that set them would move its state, locks or mirror,
-# read a credential, or run a command on the host. pipeline_load derives them from the name.
+# read a credential, or run a command on the host.
 PIPE_HOST_KEYS="PIPE_NAME PIPE_STATE_DIR PIPE_LOCK_DIR PIPE_POOL_NAME PIPE_REPO PIPE_RUNS_FILE PIPE_COSTS_FILE PIPE_STATE_URI PIPE_PAUSE_URI PIPE_JIRA_BASIC PIPE_RELOCK_CMD PIPE_RELOCK_SIGN PIPE_LOCK_STALE_SECONDS PIPE_JIRA_SITE PIPE_SECRET_TICKETS"
 # pipeline_conf_lint <conf>   A profile may hold only comments, KEY=value with one word or one
 # quoted string, and the rows of a KEY=( ... ) array. No command substitution, no second command.
@@ -77,9 +61,8 @@ pipeline_profile_names() {
   { pipeline_folder_teams; ls "$FXA_TEAMS_DIR" 2>/dev/null | sed -n 's/\.json$//p' | grep -vx index || true; } | awk '!seen[$0]++'
 }
 
-# _pipeline_team_jira <name>   A team with its own Jira credential (secrets.jira, "email:token" in Secret
-# Manager): PIPE_JIRA_BASIC for its REST calls, and FXA_ACLI_HOME, a home that holds its own acli login.
-# Both live under ~/.config/fxa/teams/<name> (mode 700), not in the state dir, which is mirrored to GCS.
+# _pipeline_team_jira <name>   A team's own Jira credential: exports PIPE_JIRA_BASIC and FXA_ACLI_HOME.
+# Both live outside the state dir, which is mirrored to GCS.
 _pipeline_team_jira() {
   local d="${FXA_TEAMS_SECRET_DIR:-${HOME}/.config/fxa/teams}/$1" basic sum
   ( umask 077; mkdir -p "$d/acli-home" ) || return 1
@@ -91,7 +74,7 @@ _pipeline_team_jira() {
   fi
   basic="$(cat "$d/jira.basic")"
   sum="$(printf '%s' "$basic" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
-  # A service account has no acli login: jira.sh sends its calls to REST.
+  # A service account has no acli login.
   if ! [[ "$basic" == *@serviceaccount.atlassian.com:* ]] && [ "$(cat "$d/acli.sum" 2>/dev/null)" != "$sum" ]; then
     printf '%s' "${basic#*:}" | HOME="$d/acli-home" command acli jira auth login --site "$(s="${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}"; echo "${s#https://}")" --email "${basic%%:*}" --token >/dev/null 2>&1 \
       || { echo "ERROR: team $1: acli refused its Jira credential (${PIPE_JIRA_SECRET})" >&2; return 1; }
@@ -181,13 +164,12 @@ pipeline_load() {
   if [ "${PIPE_ANDROID:-}" = 1 ]; then
     _pipe_runner_save FXA_ANDROID FXA_GCE_MACHINE_TYPE FXA_GCE_IMAGE FXA_GCE_NESTED FXA_GCE_MACHINE_FALLBACK FXA_GCE_DISK_GB; android_runner_env
   fi
-  # A team with profiles/<team>/image.sh runs on its own image (image build --team <team>).
+  # A team with profiles/<team>/image.sh runs on its own image.
   if [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-$name}/image.sh" ]; then
     _pipe_runner_save FXA_GCE_IMAGE FXA_TEAM_IMAGE; export FXA_GCE_IMAGE="fxa-dev-${PIPE_PROFILE:-$name}" FXA_TEAM_IMAGE=1
   fi
-  # PIPE_REPOS: one row per repo, "slug path role [base]", role work, dep, data or ref; base
-  # defaults to PIPE_BASE_BRANCH. The first work row is the session's repo; the old single values
-  # come from the rows. Every work row goes in PIPE_WORK_ROWS ("slug path [base]"): what a stack may pick.
+  # PIPE_REPOS: one row per repo. The first work row is the session's repo; the old single values
+  # come from the rows. Every work row goes in PIPE_WORK_ROWS: what a stack may pick.
   PIPE_WORK_ROWS=()
   if [ -n "${PIPE_REPOS+x}" ]; then
     local row slug path role base deps="" paths=" "
@@ -225,14 +207,14 @@ pipeline_load() {
   PIPE_STALL_MINUTES="${PIPE_STALL_MINUTES:-20}"
   # A conf profile has no review fields: the record's defaults.
   PIPE_REVIEW_ROUNDS="${PIPE_REVIEW_ROUNDS:-2}" PIPE_ADMIN_REVIEW_ROUNDS="${PIPE_ADMIN_REVIEW_ROUNDS:-10}" PIPE_REVIEW_QUIET_S="${PIPE_REVIEW_QUIET_S:-900}"
-  # Every team's tickets are on one Jira site; the REST calls (sprint, attachments) need it.
+  # One Jira site for the teams: the REST calls need it.
   PIPE_JIRA_SITE="${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}"
-  # One label for every team: pipeline_jira_scope keeps each queue to its own project.
+  # One label for every team: the Jira scope keeps each queue to its own project.
   PIPE_LABEL_PREFIX="${PIPE_LABEL_PREFIX:-ai-fixme}"
   # The label an engineer adds: the prefix, except for a secret team, whose states have their own prefix.
   PIPE_QUEUE_LABEL="${PIPE_QUEUE_LABEL:-$PIPE_LABEL_PREFIX}"
   PIPE_QUEUE_JQL="${PIPE_QUEUE_JQL:-labels = \"${PIPE_QUEUE_LABEL}\" AND statusCategory != Done ORDER BY created ASC}"
-  # Every clone and its pool are in ~/Desktop/working2: each profile needs its own pool name, or its slots are FxA's.
+  # The clones and their pools share one folder: each profile needs its own pool name, or its slots are FxA's.
   PIPE_POOL_NAME="${PIPE_POOL_NAME:-${PIPE_PROFILE}-auto}"
   # Every other team mirrors its state and has its own pause marker beside FxA's, from its name.
   if [ "$PIPE_PROFILE" != fxa ]; then
@@ -251,10 +233,10 @@ pipeline_load() {
     PIPE_COSTS_FILE="${FXA_FIXME_COSTS:-$PIPE_COSTS_FILE}"
     PIPE_MIN_FREE_GB="${FXA_MIN_FREE_GB:-$PIPE_MIN_FREE_GB}"
   fi
-  # Another team's PR asks the repo's default reviewers (CODEOWNERS), not fxa-devs, unless its
-  # profile names a team. FxA, and a team set by hand, keep finish's own default.
+  # Another team's PR asks the repo's default reviewers, unless its profile names a team.
+  # FxA, and a team set by hand, keep the default.
   [ "$PIPE_PROFILE" = fxa ] || [ -n "${FXA_PR_TEAM+x}" ] || export FXA_PR_TEAM="${PIPE_PR_TEAM:-}"
-  # worktree.sh, finish and the rest of ctl read the FXA_* names, so keep them in step.
+  # Other code reads the FXA_* names, so keep them in step.
   export FXA_REPO="$PIPE_REPO" _FXA_REPO_LOADED="$PIPE_REPO" \
     FXA_SHARED_WORKTREE_NAME="$PIPE_POOL_NAME" _FXA_POOL_LOADED="$PIPE_POOL_NAME" \
     FXA_WORKTREE_BASE="$PIPE_BASE_BRANCH" _FXA_BASE_LOADED="$PIPE_BASE_BRANCH"
@@ -283,7 +265,7 @@ pipeline_label_for() {
   esac
 }
 
-# diff: a read-only profile's run finished as a patch for a person to review (finish_diff_only).
+# diff: a read-only profile's run finished as a patch for a person to review.
 pipeline_states() { printf '%s\n' public inflight done blocked merged rejected diff; }
 
 pipeline_free_gb() {
@@ -335,9 +317,8 @@ pipeline_queue_jql() {
   printf '%s%s AND (%s)%s' "${k:+parent = $k AND }" "$s" "$f" "$o"
 }
 
-# _pipeline_secret_labels   The labels that mark a ticket secret, as a quoted JQL list: PIPE_SECRET_LABELS
-# (a team may set its own), else security and hackerone, the MCP gateway's and the Slack card's rule.
-# An empty setting is not "none": every team keeps these two. A bad label fails the read.
+# _pipeline_secret_labels   The labels that mark a ticket secret, as a quoted JQL list. A team may add
+# its own, and an empty setting is not "none": the built-in labels stay. A bad label fails the read.
 _pipeline_secret_labels() {
   local l out="" seen=" "
   for l in security hackerone ${PIPE_SECRET_LABELS:-}; do
@@ -444,8 +425,8 @@ pipeline_lock() {
   fi
   if [ -d "$PIPE_LOCK_DIR" ]; then
     local age; age=$(( $(date +%s) - $(_mtime "$PIPE_LOCK_DIR" 2>/dev/null || echo 0) ))
-    # A pass takes under 10 min, so an older lock is a dead session. The pid
-    # inside is the `lock` call's own and already gone, so age is the only signal.
+    # An old lock is a dead session. The pid inside is the `lock` call's own
+    # and already gone, so age is the only signal.
     if [ "$age" -lt "${PIPE_LOCK_STALE_SECONDS:-1800}" ]; then
       echo "locked: another pass started ${age}s ago (pid $(cat "${PIPE_LOCK_DIR}/pid" 2>/dev/null || echo '?'))"
       return 1
@@ -455,7 +436,7 @@ pipeline_lock() {
   fi
   mkdir "$PIPE_LOCK_DIR" 2>/dev/null || { echo "locked: lost the race"; return 1; }
   echo $$ >"${PIPE_LOCK_DIR}/pid"
-  # Every pass takes the lock, so this stamp is the one sure liveness signal.
+  # A pass takes the lock first, so this stamp is a sure liveness signal.
   date +%s >"${PIPE_STATE_DIR}/last-pass"
   echo "acquired"
 }
@@ -469,9 +450,8 @@ pipeline_unlock() {
 }
 
 # ── State mirror ───────────────────────────────────────────────
-# PIPE_STATE_URI (gs://bucket/prefix) mirrors the state dir. Push runs at every
-# unlock. Pull is manual: it could roll back a launch log that is still growing.
-# Left out: the lock, the pause marker, reporters.tsv (emails), temp files, and the run transcripts (large, kept 30 days here only).
+# PIPE_STATE_URI mirrors the state dir. Pull is manual: it could roll back a launch log that is still growing.
+# Left out: what belongs to one host, emails, and the large run transcripts.
 _pipeline_state_exclude='^(pass\.lock(/.*)?|PAUSED|reporters\.tsv|transcripts/.*|.*\.tmp)$'
 pipeline_state_push() {
   pipeline_require || return 1
@@ -522,13 +502,13 @@ _pipeline_skip_fingerprint() {
 }
 
 # _pipeline_one_line <text...>   One clean line for a state file: escape sequences and other control
-# characters go, tabs and newlines become one space, and it is cut at 300 characters.
+# characters go, tabs and newlines become one space, and it is cut short.
 _pipeline_one_line() {
   printf '%s' "$*" | LC_ALL=C sed $'s/\x1b\\[[0-9;?]*[ -/]*[@-~]//g; s/\x1b[@-_]//g' | tr '\t\n\r' '   ' \
     | LC_ALL=C tr -d '\000-\037\177' | tr -s ' ' | cut -c1-300   # ponytail: GNU cut counts bytes, so a long non-ASCII reason can lose its last character
 }
 
-# pipeline_env   The loaded team's PIPE_* settings, one per line; a login (PIPE_JIRA_BASIC) or token never prints.
+# pipeline_env   The loaded team's PIPE_* settings, one per line; a login or token never prints.
 pipeline_env() {
   local v
   for v in $(compgen -v PIPE_ | LC_ALL=C sort); do
@@ -537,13 +517,12 @@ pipeline_env() {
   done
 }
 
-# The kinds of a blocked label and of an admission skip (the pass skill names them; lib/skill-kinds.check.sh reads these).
+# The kinds of a blocked label and of an admission skip. The pass skill names them, and a check reads these lines.
 _PIPE_BLOCKED_KINDS="stalled dead_vm attempts rounds rebases refused_ship frozen launch_error operator"
 _PIPE_SKIP_KINDS="needs_decision underspecified depends_on already_done"
 
-# pipeline_blocked_why <KEY> <state> [kind] [reason...]   Why the ticket is blocked, for the Board: one
-# "epoch<TAB>kind<TAB>reason" line in <KEY>.blocked-why, cleared by any other state. A kind is a whole
-# argument from _PIPE_BLOCKED_KINDS, else "other". It never fails the label: a problem is a WARN.
+# pipeline_blocked_why <KEY> <state> [kind] [reason...]   Keep why the ticket is blocked in <KEY>.blocked-why;
+# any other state clears it. An unknown kind becomes "other". It never fails the label: a problem is a WARN.
 pipeline_blocked_why() {
   local k state="${2:-}" kind=other reason f t at; k="$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')"
   [[ "$k" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "WARN: no blocked reason kept: '${1:-}' is not a ticket key" >&2; return 0; }
@@ -571,7 +550,7 @@ pipeline_skip() {
   local kind=""; [ $# -gt 1 ] && [[ " $_PIPE_SKIP_KINDS " == *" ${1:-} "* ]] && { kind="$1"; shift; }
   local reason; reason="$(_pipeline_one_line "$*")"
   local f="${PIPE_STATE_DIR}/${key}.skipped"
-  rm -f "${PIPE_STATE_DIR}/${key}.held"  # a plain skip replaces a hold; pipeline_hold writes it again after
+  rm -f "${PIPE_STATE_DIR}/${key}.held"  # a plain skip replaces a hold
   local fp; fp="$(_pipeline_skip_fingerprint "$key")"
   # An empty hash means the ticket read failed. Comment rather than record a
   # fingerprint that would silence a real change later.
@@ -637,7 +616,7 @@ pipeline_skipped() {
 }
 
 # pipeline_skip_changed <KEY>
-#   Read-only twin of pipeline_skip, for the quiet-pass probe. Print `new` or
+#   Read-only twin of pipeline_skip. Print `new` or
 #   `changed` and exit 0, or exit 1 when the ticket is the same as the record.
 pipeline_skip_changed() {
   pipeline_require || return 1
@@ -730,7 +709,7 @@ pipeline_rebasing_keys() {
 }
 
 # pipeline_rebasing KEY   True while a rebase round holds the ticket: <KEY>.rebasing is younger than
-# FXA_REBASE_TTL_S (7200). The label does not change in a round, so this marker owns the runner.
+# FXA_REBASE_TTL_S. The label does not change in a round, so this marker owns the runner.
 pipeline_rebasing() {
   local f="${PIPE_STATE_DIR}/${1:-}.rebasing" at=""
   at="$(cat "$f" 2>/dev/null || true)"
@@ -753,7 +732,7 @@ _pipeline_stalled_reason() {
 
   name="$(worktree_branch_for "$key" 2>/dev/null)" || return 1
   wt="$(_telemetry_worktree_for_key "$key" 2>/dev/null || echo '')"
-  # 1. DEFINITIVE. Both runtimes exit when done, so a VM with no agent process
+  # 1. DEFINITIVE. A runtime exits when done, so a VM with no agent process
   #    and no handoff file is a run that ended without one.
   local alive_rc=0
   if [ -n "$wt" ] && vm_is_running "$name" 2>/dev/null; then
@@ -765,7 +744,7 @@ _pipeline_stalled_reason() {
     if [ -s "${wt}/.fxa-auto-blocked.txt" ]; then
       printf 'agent-blocked: %s' "$(head -1 "${wt}/.fxa-auto-blocked.txt" | tr -cd 'A-Za-z0-9 ._:/,-' | tr -s ' ' | cut -c1-120)"; return 0
     fi
-    # A run with no turn: /goal was refused (over 4000 chars, or a host setting), with no error flag. On gce the transcript is on the runner.
+    # A run with no turn: /goal was refused, with no error flag. On gce the transcript is on the runner.
     local res=""
     if [ "${FXA_VM_BACKEND:-tart}" = gce ]; then
       res="$(vm_exec_as_agent "$name" "grep -h '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null | tail -1" 2>/dev/null || true)"
@@ -781,7 +760,7 @@ _pipeline_stalled_reason() {
   [ "$elapsed" -ge $(( ${PIPE_STALL_MINUTES:-20} * 60 )) ] || return 1
   [ -n "$wt" ] || return 1
   if [ "${FXA_VM_BACKEND:-tart}" = gce ]; then
-    # Ask the runner for the two counts: a pull of the whole tree takes over a minute, and every dashboard refresh asks.
+    # Ask the runner for the two counts: a pull of the whole tree is slow, and this runs often.
     local out
     out="$(vm_exec_as_agent "$name" "cd /workspace && { git status --porcelain | grep -vcE '^\?\? \.fxa-' || true; } && git log --oneline 'origin/${FXA_WORKTREE_BASE}..HEAD' | wc -l" 2>/dev/null)" || return 1
     files="$(printf '%s\n' "$out" | sed -n 1p | tr -dc '0-9')"
@@ -824,8 +803,7 @@ pipeline_progress() {
   if grep -qE "Pushing |Committing and pushing" "$log"; then echo "$key pushed"; return 0; fi
   if grep -q "Squashing " "$log"; then echo "$key squashing"; return 0; fi
   if grep -q "Watching for" "$log"; then
-    # Stall detection lives here because reconcile reads `progress` for every
-    # inflight key, so it cannot be skipped.
+    # Stall detection lives here: the progress of each inflight key is read, so it cannot be skipped.
     local started elapsed reason
     started="$(pipeline_launch_started "$log" 2>/dev/null || echo 0)"
     elapsed=$(( $(date +%s) - started ))
@@ -845,7 +823,7 @@ pipeline_progress() {
   echo "$key starting ${sub}"
 }
 
-# pipeline_launches_24h   The launch ledger's epochs from the last 24 h, oldest first (cmd_launch's budget).
+# pipeline_launches_24h   The launch ledger's epochs from the last 24 h, oldest first.
 pipeline_launches_24h() {
   local ledger="${PIPE_STATE_DIR}/launches.log"
   # awk exits 2 on a missing file, which ends the launch silently under set -e.
@@ -860,20 +838,19 @@ _pipeline_next_pass() {
   command -v systemctl >/dev/null 2>&1 || return 0
   local u v; u="$(_pipeline_timer_unit)"
   systemctl is-active -q "$u" 2>/dev/null || { echo off; return 0; }
-  # Only Linux hosts have systemctl, so GNU date reads its "Sun 2026-10-18 17:04:00 UTC"; @<epoch> also works.
+  # Only Linux hosts have systemctl, so GNU date reads its time; @<epoch> also works.
   v="$(systemctl show -p NextElapseUSecRealtime --value "$u" 2>/dev/null)" || return 0
   case "$v" in @*) v="${v#@}"; [[ "$v" =~ ^[0-9]+$ ]] && echo "$v" ;; ?*) date -d "$v" +%s 2>/dev/null ;; esac || true
 }
 
-# _pipeline_timer_unit   FxA's pass is fxa-pass.timer (FXA_PIPELINE empty, fxa or fxa-ai-fixme, as
-# claude-job.sh reads it); a team's is fxa-pass@<team>.timer.
+# _pipeline_timer_unit   The pass timer's unit, for FxA or for a team.
 _pipeline_timer_unit() {
   case "${FXA_PIPELINE:-}" in ''|fxa|fxa-ai-fixme) echo fxa-pass.timer ;; *) echo "fxa-pass@${FXA_PIPELINE}.timer" ;; esac
 }
 
 # _pipeline_pass_times   The pass timer's runs in the next 24 h, a sorted JSON array of epochs: [] when
 # the timer is off, null with no systemctl or calendar tool (macOS) or when its specs do not parse.
-# Each spec ("Mon..Fri *-*-* 07..19:04/5:00 America/New_York") is one quoted argument, never a glob.
+# Each spec is one quoted argument, never a glob.
 _pipeline_pass_times() {
   local tool="${FXA_SYSTEMD_ANALYZE:-systemd-analyze}" u line spec now ep
   { command -v systemctl && command -v "$tool"; } >/dev/null 2>&1 || { echo null; return 0; }
@@ -886,7 +863,7 @@ _pipeline_pass_times() {
   done < <(systemctl show -p TimersCalendar --value "$u" 2>/dev/null || true)
   [ ${#specs[@]} -gt 0 ] || { echo null; return 0; }
   now="$(date +%s)"
-  # One date call for every elapse line ("    Next elapse: Sat 2026-10-24 11:04:00 UTC", "Iteration #2: ...").
+  # One date call for every elapse line.
   ep="$(for spec in "${specs[@]}"; do TZ=UTC "$tool" calendar --iterations=300 -- "$spec" 2>/dev/null || true; done \
     | sed -nE 's/^ *(Next elapse|Iteration #[0-9]+): *//p' | date -u -f - +%s 2>/dev/null | grep -E '^[0-9]+$' | sort -un || true)"
   [ -n "$ep" ] || { echo null; return 0; }
@@ -939,7 +916,7 @@ pipeline_health_json() {
 }
 
 # _profile_app_repos   The profile's work repos that the agent's GitHub App is installed on, one a line,
-# cached 10 minutes. Fails when a repo cannot be asked. Each repo is asked with the App's JWT (200 or 404):
+# cached. Fails when a repo cannot be asked. Each repo is asked with the App's JWT:
 # the installation token's own list names only its installation's repos.
 _profile_app_repos() {
   # Keyed on the repo list: a repo added to the team is checked at once, not after the cache ages out.
@@ -960,11 +937,11 @@ _profile_app_repos() {
 }
 
 # pipeline_mcp <asked>   The MCP connectors for a new session: the profile's PIPE_MCP when it sets
-# one (empty: none), else the asked list (the bot's MCP_CONNECTORS). The gateway must serve each.
+# one (empty: none), else the asked list.
 pipeline_mcp() { if [ -n "${PIPE_MCP+x}" ]; then printf '%s' "$PIPE_MCP"; else printf '%s' "$1"; fi; }
 
-# pipeline_profile_json   The loaded profile's repos and the effective write access of each, for the bot's
-# team card: the profile must allow it and the App must be on the repo.
+# pipeline_profile_json   The loaded profile's repos and the effective write access of each:
+# the profile must allow it and the App must be on the repo.
 pipeline_profile_json() {
   local app ok=1; app="$(_profile_app_repos)" || ok=0
   # The work rows a team stack may pick: every work row, or the one repo of a profile without rows.
@@ -1002,7 +979,7 @@ pipeline_host_clone() {
 }
 
 # pipeline_ensure_clone   Clone the profile's work repo on this host the first time a
-# session needs it (the manager has only FxA's clone from setup).
+# session needs it.
 pipeline_ensure_clone() {
   [ -e "${PIPE_REPO}/.git" ] && return 0
   [[ "${PIPE_REPO_SLUG:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 1

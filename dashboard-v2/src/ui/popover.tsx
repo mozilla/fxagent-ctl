@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui popover (new-york, radix-ui 1.8.1): token classes, no open motion.
+// Adapted from shadcn/ui popover (new-york): token classes, no open motion.
 import { Popover as P } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cx } from './tone';

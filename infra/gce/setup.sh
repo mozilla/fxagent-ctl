@@ -1,7 +1,6 @@
 #!/bin/bash
 # infra/gce/setup.sh: one-time network for GCE runners. Idempotent.
 # Runners get no external IP and no service account. Egress is Cloud NAT.
-# Inbound is ssh from the IAP range only.
 set -euo pipefail
 : "${FXA_GCE_PROJECT:?set FXA_GCE_PROJECT}"
 REGION="${FXA_GCE_REGION:-us-central1}"

@@ -19,7 +19,7 @@ body='## Because
 ## Issue that this pull request solves
 
 Closes: FXA-1'
-# repo <files...>: an FxA-shaped repo whose index holds a change to each file, as finish.sh has it after its soft reset.
+# repo <files...>: an FxA-shaped repo whose index holds a change to each file.
 repo() { rm -rf "$tmp/wt"; mkdir -p "$tmp/wt/packages/fxa-settings" && cd "$tmp/wt" && g init -q && touch packages/fxa-settings/.keep && g add . && g commit -qm base
   local f; for f in "$@"; do mkdir -p "$(dirname "$f")"; printf 'line\n%.0s' $(seq 1 "${N:-3}") > "$f"; done; g add -A; }
 sec() { _finish_risk_section "$tmp/wt" "$body" "${1:-}"; }

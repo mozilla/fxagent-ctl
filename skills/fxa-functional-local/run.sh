@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Run one functional spec on the local stack with video. See SKILL.md.
+# Run one functional spec on the local stack with video.
 #   run.sh <spec path under packages/functional-tests> [test title filter]
-#   run.sh --bg <spec> [filter]   start it in the background; a Bash call waits 10 min at most
-#   run.sh wait [seconds]         wait for the background run (270 s by default, under the cache's 5 min): its result,
+#   run.sh --bg <spec> [filter]   start it in the background, since a Bash call has a time limit
+#   run.sh wait [seconds]         wait for the background run (the default stays under the cache's lifetime): its result,
 #                                 "still running" (exit 75), or that it died (exit 4)
 set -u
 job="${FXA_FUNCTIONAL_JOB_DIR:-/workspace/.fxa-functional-job}"
@@ -15,7 +15,7 @@ if [ "${1:-}" = --bg ]; then
   # setsid: its own process group, so the end of this Bash call does not take it down (macOS has none).
   nohup $(command -v setsid) bash -c 'bash "$0" "$@" > "'"$job"'/log" 2>&1; echo $? > "'"$job"'/rc"' "$0" "$@" </dev/null >/dev/null 2>&1 &
   echo $! > "${job}/pid"; date +%s > "${job}/started"
-  # The host's job registry (beside the job folder, so /workspace/.fxa-jobs): it tells the agent when the run ends.
+  # The host's job registry: it tells the agent when the run ends.
   reg="$(dirname "$job")/.fxa-jobs"; mkdir -p "$reg" && echo "$(cat "${job}/pid") $(cat "${job}/started") ${job}/log" > "${reg}/functional"
   echo "started in the background. Wait for it with: bash $0 wait"
   exit 0
@@ -56,8 +56,7 @@ NODE_OPTIONS="--dns-result-order=ipv4first --require $(cd "$(dirname "$0")" && p
 secs=$(( $(date +%s) - start ))
 
 # A video whose frames are all near-uniform shows nothing: the test drove a
-# browser that is not recorded (Marionette's headless Firefox). Measured: blank
-# pages peak at 0.06 normalized entropy, pages with content at 0.2 and up.
+# browser that is not recorded (Marionette's headless Firefox).
 shows_something() {
   command -v ffmpeg >/dev/null || return 0
   # -nostdin: it runs in a `while read` loop, and GNU ffmpeg would eat the rest of the video list.

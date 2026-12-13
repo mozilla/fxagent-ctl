@@ -28,7 +28,7 @@ export function firstLine(t: unknown): string {
   return slackText(line).slice(0, 160) || '(no request)';
 }
 
-// A short age for list meta: "5m", "3h", "2d"; e is an epoch in seconds.
+// A short age for list meta; e is an epoch in seconds.
 export const ageOf = (e: unknown): string => (e ? age(Math.max(0, Math.round(Date.now() / 1000 - Number(e)))) : '');
 
 // The Stats cost of each Slack and dependency fix row, by key.
@@ -57,7 +57,7 @@ export function chainOf(x: Session, ss: Session[]): Session[] {
   return out;
 }
 
-// A team admin's feed has fix_pr; others get only fix_run (redact_fix in server.py).
+// A team admin's feed has fix_pr; others get only fix_run.
 export const isFix = (x: J): boolean => !!(x?.fix_pr || x?.fix_run);
 export function fixLabel(x: J, admin: boolean): string {
   const n = String(x.fix_pr ?? ''), t = x.fix_trigger, a = x.fix_actor || '';

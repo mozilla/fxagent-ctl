@@ -36,7 +36,7 @@ rec_start() {
   R="/tmp/android-verify-rec-$1"; rm -rf "$R"; mkdir -p "$R"
   adb shell 'rm -f /sdcard/fxa-rec-*.mp4'
   Xvfb :99 -screen 0 1600x1000x24 > /dev/null 2>&1 & XV=$!; sleep 2
-  # screenrecord stops at 180 s: record segments back to back until the stop mark.
+  # screenrecord has a time limit: record segments back to back until the stop mark.
   ( i=0; while [ ! -f "$R/stop" ]; do adb shell screenrecord --bit-rate 4000000 --time-limit 180 "/sdcard/fxa-rec-$i.mp4"; i=$((i+1)); done ) & PH=$!
   date +%s.%N > "$R/phone.t0"
   ffmpeg -loglevel error -f x11grab -video_size 1600x1000 -framerate 15 -i :99 -c:v libx264 -preset veryfast -pix_fmt yuv420p "$R/desktop.mp4" < /dev/null & FFM=$!
@@ -52,7 +52,7 @@ rec_stop() {
   off="$(python3 -c "print(round($(cat "$R/desktop.t0") - $(cat "$R/phone.t0"), 3))")"
   [ -f "$font" ] && a=",drawtext=fontfile=$font:text='Fenix (supplicant)':x=20:y=20:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=8" \
     && b=",drawtext=fontfile=$font:text='Desktop Nightly (authority)':x=20:y=20:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=8"
-  # The phone writes a frame only when its screen changes: fps=15 makes it constant, as players expect.
+  # The phone writes a frame only when its screen changes: a constant frame rate, as players expect.
   ffmpeg -loglevel error -y -i "$R/phone.mp4" -itsoffset "$off" -i "$R/desktop.mp4" -filter_complex \
     "[0:v]fps=15,scale=-2:1000${a}[p];[1:v]scale=-2:1000${b}[d];[p][d]hstack=inputs=2[v]" -map '[v]' \
     -c:v libx264 -preset fast -crf 23 -pix_fmt yuv420p -movflags +faststart "$out" \
@@ -69,8 +69,7 @@ run() {
   ( cd "$FXA/packages/functional-tests" && env "${vars[@]}" \
       timeout 600 ${x[@]+"${x[@]}"} npx playwright test "$spec" --project=local --reporter=list ) > "/tmp/android-verify-$1.log" 2>&1 || rc=$?
   [ -n "$record" ] && rec_stop "$1"
-  # Per try: the next try's reset clears the device log. The page's pairing lines too: a dropped state shows as
-  # "Unexpected state change: complete".
+  # Per try: the next try's reset clears the device log. The page's pairing lines too: they show a dropped state.
   adb logcat -d -v time 2>/dev/null | grep -E 'FirefoxAccountStateMachine|mozac-fxawebchannel|fxa_client|Firefox WebChannel|pairing message|state change' \
     | tail -300 > "$MEDIA/android-${spec}-try$1-logcat.txt" && row INFO "logcat: $MEDIA/android-${spec}-try$1-logcat.txt"
   cp "/tmp/android-verify-$1.log" "$MEDIA/android-${spec}-try$1-spec.log"

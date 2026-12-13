@@ -110,7 +110,7 @@ const SpendCharts = memo(function SpendCharts({ rows, lo, hi, now }: { rows: J[]
   const b = buckets(rows, lo, hi, now), unit = b.byDay ? 'day' : 'week';
   const labels = b.list.map((x) => bucketLabel(x.t));
   const cut = b.cut ? `Showing the last ${b.list.length} of ${b.total} weeks.` : undefined;
-  // The stack: one series per source, or the top five models and the rest.
+  // The stack: one series per source, or the top models and the rest.
   const topModels = byModel(rows).list.slice(0, 5).map((x) => x.model);
   const stackSeries = stack === 'src'
     ? SRCS.filter((k) => b.list.some((x) => x.src[k])).map((k, i) => ({ name: SF_SRC[k]!, color: COLORS[i % 5]!, values: b.list.map((x) => x.src[k] ?? 0) }))

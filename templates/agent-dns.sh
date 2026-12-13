@@ -1,9 +1,8 @@
 #!/bin/bash
 # agent-dns.sh <host>...   Run as root on the runner, after the egress firewall. The agent
-# user's DNS then answers only the names it may connect to: the given hosts, and GitHub and
-# Anthropic, which the firewall allows by address range. Any other name is refused, so a lookup
+# user's DNS then answers only the names it may connect to. Any other name is refused, so a lookup
 # such as <data>.attacker.example cannot carry data out. Root and services keep the normal resolver.
-# Exit 1 when the filter leaks, breaks GitHub, or dnsmasq cannot be had: the agent never runs with open DNS.
+# Exit 1 when the filter does not work: the agent never runs with open DNS.
 set -u
 command -v dnsmasq >/dev/null 2>&1 || {
   export DEBIAN_FRONTEND=noninteractive
@@ -32,7 +31,7 @@ iptables -t nat -N FXA_AGENT_DNS 2>/dev/null || true
   || { echo "egress: the agent's DNS redirect did not apply" >&2; exit 1; }
 
 # resolved also answers over D-Bus and varlink, and sends those lookups as its own user, past the
-# redirect: close both to the agent. Nothing on the runner looks up names over varlink (hosts: files dns).
+# redirect: close both to the agent.
 mkdir -p /etc/dbus-1/system.d 2>/dev/null && printf '%s\n' \
   '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">' \
   '<busconfig><policy user="agent"><deny send_destination="org.freedesktop.resolve1"/></policy></busconfig>' \
@@ -57,7 +56,7 @@ sudo -u agent getent ahostsv4 github.com >/dev/null 2>&1 \
   || { echo "egress: the agent's DNS filter does not resolve github.com" >&2; exit 1; }
 
 # fxa-dns-refused: the names the agent asked for that are not on the list, most asked first.
-# A team admin sees them after the session and can approve a host. The log starts after the asserts above.
+# The log starts after the asserts above.
 cat > /usr/local/bin/fxa-dns-refused <<'H'
 #!/bin/sh
 allow="$(sed -n 's|^server=/\(.*\)/.*|\1|p' /run/fxa-agent-dns.conf | sed 's/[.]/[.]/g' | paste -sd'|' -)"

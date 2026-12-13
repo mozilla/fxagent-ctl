@@ -1,5 +1,5 @@
 // One cold load of the email-first page in a new Firefox, as one JSON line on stdout:
-// {shell, fcp, form, submit, next} in ms from navigation (null when a mark never came).
+// each mark in ms from navigation (null when a mark never came).
 //   node load.js <flow: first|email> [video dir]
 // first: until the email form shows. email: also type an email, submit, and wait for the
 // next step's password or code field.

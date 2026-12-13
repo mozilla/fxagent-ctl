@@ -72,7 +72,7 @@ class ProxyTest(unittest.TestCase):
                    ANTHROPIC_API_KEY="sk-real-key", LLM_PROXY_LISTEN="127.0.0.1:%d" % cls.port,
                    LLM_PROXY_WARM_SECONDS="1", LLM_PROXY_WARM_TICK="0.2", LLM_PROXY_WARM_MAX="2")
         cls.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "proxy.py")], env=env, stderr=subprocess.DEVNULL)
-        # Up to 30 s: a busy CI runner can take more than 5 s, and the first tests then meet a closed port.
+        # A long wait: a busy CI runner starts the proxy late, and the first tests then meet a closed port.
         for _ in range(300):
             try:
                 socket.create_connection(("127.0.0.1", cls.port), 0.1).close()
@@ -277,7 +277,7 @@ class PriceTest(unittest.TestCase):
     def test_haiku_5_5_and_its_long_prompt_tier(self):
         u = {"input_tokens": 1000, "output_tokens": 1000, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 10000}
         self.assertAlmostEqual(self.cost("claude-haiku-5-5", u), (100 + 500 + 125 + 100) / 1e6)
-        big = dict(u, cache_read_input_tokens=200000)  # over 100K in the prompt: five times the rate
+        big = dict(u, cache_read_input_tokens=200000)  # over the long-prompt limit: the long rates
         self.assertAlmostEqual(self.cost("claude-haiku-5-5", big), (500 + 2500 + 625 + 10000) / 1e6)
 
     def test_sonnet_5_5_cache_reads_cost_half_of_sonnet_5(self):

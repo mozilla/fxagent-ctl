@@ -1,6 +1,6 @@
 export type ViewId = 'overview' | 'pipeline' | 'sessions' | 'stats' | 'errors' | 'runners' | 'teams';
 
-// The keys that the hash query keeps (#stats/spend?range=7d&src=slack). The router drops the others.
+// The keys that the hash query keeps. The router drops the others.
 export type QueryKey = 'range' | 'metric' | 'src' | 'team';
 
 // The hash is #view/tab/sel/rid. On Teams the hash is #teams/<team>/<tab>/<id>: sel is the team

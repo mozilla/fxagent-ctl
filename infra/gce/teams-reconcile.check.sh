@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Offline check for fxa-teams-reconcile: an active record with a Jira queue gets a pass timer, an
-# off or gone record loses its one, and a folder team keeps the timer manager-setup.sh gave it.
-#   bash infra/gce/teams-reconcile.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
 here="$(cd "$(dirname "$0")" && pwd -P)"; root="$(cd "$here/../.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 H="$tmp/home"; S="$tmp/systemd"; mkdir -p "$H/Desktop/working2" "$H/.claude/state/teams" "$S/timers.target.wants" "$tmp/bin"
-# A folder team with a Jira queue (foldq), as manager-setup.sh finds it.
+# A folder team with a Jira queue (foldq).
 mkdir -p "$H/Desktop/working2/fxa-sandbox-ctl/profiles/foldq"; echo 'PIPE_JIRA_PROJECT="FQ"' > "$H/Desktop/working2/fxa-sandbox-ctl/profiles/foldq/profile.conf"
 # A fake systemctl: enable and disable add and remove the wants link; every call is logged.
 cat > "$tmp/bin/systemctl" <<EOF
@@ -29,7 +26,7 @@ wants() { ls "$S/timers.target.wants" | grep '^fxa-pass@' | sed 's/^fxa-pass@//;
 
 index '{ "rusty": { "status": "active", "jira": "RUST", "queue": true }, "quiet": { "status": "active", "jira": "QT", "queue": false },
          "off": { "status": "disabled", "jira": "OFF", "queue": true }, "bad name": { "status": "active", "jira": "X", "queue": true } }'
-: > "$S/timers.target.wants/fxa-pass@foldq.timer"   # a folder team's, from manager-setup.sh
+: > "$S/timers.target.wants/fxa-pass@foldq.timer"   # a folder team's
 : > "$S/timers.target.wants/fxa-pass@gone.timer"           # a record team that was deleted
 run --install > "$tmp/out"
 check "install writes the path unit, its service and the timer offset, and starts the path unit" "yes|yes|yes|1" \

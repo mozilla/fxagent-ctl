@@ -243,7 +243,7 @@ const BeltRow = memo(function BeltRow({ r, open, ageMax, jh, ph }: RowProps) {
 }, sameRow);
 
 
-// The open row's details: four blocks, one main action and the links, each link checked or plain text.
+// The open row's details: one main action and the links, each link checked or plain text.
 function BeltDetails({ r, jh, ph }: { r: J; jh: string; ph: string }) {
   const s = useParts<State>(MODEL), t = r.t, i = r.item ?? {}, k = (s.feeds.stats?.data as J)?.tickets?.[t.key], a = t.agent || {}, lim = SNAP(s)?.limits?.attempts ?? 2;
   const stats = !!s.feeds.stats?.data;

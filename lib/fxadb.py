@@ -22,8 +22,8 @@ def connect(path=None, readonly=False):
     return con
 
 
-# One connection per thread: the proxy and the gateway call ingest from ThreadingHTTPServer
-# handlers, and sqlite3 refuses a connection made on another thread.
+# One connection per thread: callers ingest from threaded HTTP handlers,
+# and sqlite3 refuses a connection made on another thread.
 _LOCAL = threading.local()
 
 
@@ -54,7 +54,7 @@ def routine_summary(con, now):
     itself, but is left out of its team's failed count and last failed run. No prompt, report or channel.
     Each routine also has its name, team, template, on (schedule or pr-label), paused and next run (epoch; null when paused or unreadable),
     and the lowest and highest cost of one run in 30 days (null with no costed run), for the form's cost hint."""
-    import routine  # the one reader of a schedule; the dashboard loads it from lib/ beside this file
+    import routine  # the reader of a schedule; it loads from the folder of this file
     since = now - 30 * 86400
     rts = rows(con, """SELECT id, team, paused, json_extract(data, '$.name') AS name, coalesce(json_extract(data, '$.template'), 'blank') AS template,
         coalesce(json_extract(data, '$.on'), 'schedule') AS "on",

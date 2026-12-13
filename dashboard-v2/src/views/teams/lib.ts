@@ -8,7 +8,7 @@ import type { Store } from '../../store/types';
 export { TEAM_RE };
 export const NO_USE = { n: 0, live: 0, usd: 0, last: 0 };
 export const GOAL_MAX = 2560;
-// The keys a runner reads: on an active team a change to one needs a new test (lib/teams.sh _teams_runner_keys).
+// The keys a runner reads, a copy of the server's list: on an active team a change to one needs a new test.
 export const RUNNER_KEYS = ['repos', 'stack', 'runner', 'egress', 'mcp', 'skills', 'boot', 'secrets'];
 // FxA stays active, so the operator changes the keys a runner reads with the CLI.
 export const FXA_RO = ['repos', 'goal', 'tools', 'skills', 'runner', 'egress', 'boot', 'secrets'];
@@ -130,7 +130,7 @@ export function teamReadiness(t: J): [string, 'good' | 'required' | 'unknown', s
 
 const rowT = (r: J) => r.t0 ?? (r.ms ?? Date.parse(r.at)) / 1000;
 const isPipe = (r: J) => r.src === 'pipeline' || r.src === 'pass';
-// 30 days of one team's stats rows, oldest first, in v1's 24 h steps back from now: the count and the cost by source.
+// One team's recent stats rows by day, oldest first, in v1's 24 h steps back from now: the count and the cost by source.
 export function teamDays(rows: J[] | null | undefined, p: string, at = Date.now()) {
   const out = [...Array(30)].map((_, i) => ({ day: localDay(at - (29 - i) * 86400000), n: 0, slack: 0, pipe: 0 }));
   for (const r of rows ?? []) {
@@ -207,7 +207,7 @@ export function teamApply(rec: J, patch: J): J {
   }
   return out;
 }
-// A repo's commits mode is read on the host only, so it needs no new test (as _teams_runner_keys).
+// A repo's commits mode is read on the host only, so it needs no new test.
 const runnerView = (r: J, k: string) => (k === 'repos' && Array.isArray(r[k]) ? r[k].map((x: J) => ({ ...x, commits: undefined })) : r[k]);
 export const teamRetest = (a: J, b: J) => RUNNER_KEYS.some((k) => JSON.stringify(runnerView(a, k)) !== JSON.stringify(runnerView(b, k)));
 export const list0 = (v: unknown) => [...new Set(String(v ?? '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))];
@@ -229,7 +229,7 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
     case 'jira': {
       // From the record's jira, so a key with no input survives a save.
       const j = drop({ ...(rec.jira ?? {}), project: d.project.trim(), queue: d.queue || undefined, secret: (d.queue && d.secret) || undefined });
-      // A secret team cannot be open or list Jira keys (lib/team_record.py), so the save clears both.
+      // A secret team cannot be open or list Jira keys, so the save clears both.
       return { jira: some(j), ...(j.secret ? { access: { ...(rec.access ?? {}), open: false, jira_prefixes: [] } } : {}) };
     }
     case 'runs': return { caps: caps({ launches_per_day: num(d.launches_per_day), run_minutes: num(d.run_minutes), stall_minutes: num(d.stall_minutes) }) };

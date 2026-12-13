@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   ubuntu:
-    # The manager VM's OS. The laptop runs the macOS half: skills/fxa-ctl-dev/test.sh mac.
+    # The manager VM's OS.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -16,13 +16,12 @@ jobs:
         shard: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@v4
-      # The bot tree, for the checks that read its text (symptoms.check.sh): without it they skip.
+      # The bot tree, for the checks that read its text: without it they skip.
       - uses: actions/checkout@v4
         with:
           repository: vbudhram/fxa-agent-bot
           path: bot
-      # apt runs only when one is missing. The image has no ffmpeg, so every run installs it. A good mirror fetches it in 3 s; a bad one trickles below every
-      # apt timeout and failed the step at 15 min. Each try has a short limit, and a retry uses another mirror.
+      # A bad mirror trickles below every apt timeout: each try has a short limit, and a retry uses another mirror.
       - name: Packages (the same list as test.sh run_linux)
         timeout-minutes: 15
         run: |
@@ -39,7 +38,6 @@ jobs:
             echo "apt try $((i + 1)) failed"; sleep 5
           done
           exit 1
-      # Only the last job runs the desktop gateway's check (test.sh, FXA_CHECK_SHARD).
       - name: The desktop gateway's packages, so test.sh runs its check
         if: matrix.shard == '3/3'
         run: python3 -m pip install -q --break-system-packages -r desktop-gateway/requirements.txt
@@ -49,16 +47,16 @@ jobs:
           git config --global user.name test
           git config --global init.defaultBranch main
       # The runner starts steps with SIGPIPE ignored, so `yes | head` exits 1, not 141, and
-      # errors.check.sh sees a crash. A shell cannot reset an ignored signal itself.
+      # a check reads that as a crash. A shell cannot reset an ignored signal itself.
       - run: env --default-signal=PIPE bash skills/fxa-ctl-dev/test.sh here
         env:
           FXA_CHECK_SHARD: ${{ matrix.shard }}
           FXA_BOT_REPO: ${{ github.workspace }}/bot
-          # A hung check or Python test fails at 10 min with its name; the 20 min job kill names nothing.
+          # A hung check or Python test fails with its name; the job kill names nothing.
           FXA_CHECK_PROGRESS: '1'
           FXA_CHECK_TIMEOUT: '600'
   dashboard-v2:
-    # The v2 app: its checks, the committed dist against a new build, and the critical-path e2e. npm stays out of the *.check.sh files.
+    # npm stays out of the *.check.sh files.
 
     runs-on: ubuntu-24.04
     timeout-minutes: 15

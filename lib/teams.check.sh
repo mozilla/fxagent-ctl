@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for the team store (lib/teams.sh): create, set with a generation, status, delete
+# Offline check for the team store: create, set with a generation, status, delete
 # and sync, against the local cache and against a fake bucket; clashes with other teams.
 #   bash lib/teams.check.sh
 set -u

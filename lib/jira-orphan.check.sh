@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check that jira_orphan_keys asks only for the tickets this pipeline launched in 30 days,
+# Offline check that jira_orphan_keys asks only for the recent tickets this pipeline launched,
 # with none of its labels and not done.
 #   bash lib/jira-orphan.check.sh
 set -u

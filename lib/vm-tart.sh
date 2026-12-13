@@ -1,5 +1,4 @@
 #!/bin/bash
-# vm-tart.sh: the Tart implementation of the VM backend contract.
 
 if [ -z "${FXA_IMAGE_NAME:-}" ]; then
   source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
@@ -84,7 +83,7 @@ vm_start() {
   fi
 
   # ~/.claude is never mounted: it holds tokens, cookies and history.
-  # _setup_claude_config copies only the files the VM needs.
+  # The VM gets copies of only the files it needs.
   tart_cmd+=("${full_name}")
 
   "${tart_cmd[@]}" > "${log_file}" 2>&1 &
@@ -162,5 +161,5 @@ vm_list() {
   tart list 2>/dev/null | grep "${VM_PREFIX}-" || true
 }
 
-# A stopped Tart VM keeps its .meta on purpose (switch and attach reuse it).
+# A stopped Tart VM keeps its .meta on purpose: other commands reuse it.
 vm_gc() { :; }

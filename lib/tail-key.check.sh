@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # tail-key.check.sh: `tail` takes a Jira key as well as the agent name; the pass passes the key.
-#   Checks cmd_tail in fxa-sandbox-ctl.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 fail=0; check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$2] got [$3]"; fail=1; fi; }

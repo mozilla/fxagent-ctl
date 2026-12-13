@@ -1,4 +1,3 @@
-// The props of the small parts; the parts are in parts.tsx.
 import type { ReactNode } from 'react';
 import './ui.css';
 

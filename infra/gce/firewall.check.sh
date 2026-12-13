@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for infra/gce/firewall.sh, with a fake gcloud: plan writes nothing, apply tags the
-# untagged VMs before any rule changes, and every rule gets a target.
-#   bash infra/gce/firewall.check.sh
+# Offline check, with a fake gcloud.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

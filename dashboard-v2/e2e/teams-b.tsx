@@ -1,5 +1,3 @@
-// The e2e harness of the Routines and Memory tabs, on the Vite dev server only.
-// The route comes from the hash as the shell parses it; the reads go to /api, which the spec answers.
 import { createRoot } from 'react-dom/client';
 import { pollSnapshot } from '../src/live/poll';
 import type { J } from '../src/model/base';
@@ -13,7 +11,7 @@ import { RoutinesTab } from '../src/views/teams/routines';
 const sync = () => store.setState({ route: parse(location.hash, store.getState().route) });
 addEventListener('hashchange', sync);
 sync();
-// The spec sends stream events (a routine-hist read after a delta) through this.
+// The spec sends stream events through this.
 (window as { __dispatch?: typeof dispatch }).__dispatch = dispatch;
 void pollSnapshot({ dispatch, getState: store.getState, tails: () => [] });
 

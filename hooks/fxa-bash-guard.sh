@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Bash on the runner: blocks two habits the guide forbids but agents
-# keep: a sleep loop in the foreground (it cannot see the job die, so it runs to the
-# 10-minute cap), and `pkill -f <pattern>` (the pattern also matches the agent's own
-# shell, so the call kills itself: exit 144). Exit 2 sends the message to the agent.
+# PreToolUse hook for Bash on the runner. Exit 2 sends the message to the agent.
 in="$(cat)"
 cmd="$(jq -r '.tool_input.command // ""' <<< "$in")"
 [ "$(jq -r '.tool_input.run_in_background // false' <<< "$in")" = true ] && exit 0
@@ -26,7 +23,7 @@ EOF
   exit 2
 fi
 
-# A wait past 5 minutes lets the prompt cache expire, and the next call writes it again.
+# A long wait lets the prompt cache expire, and the next call writes it again.
 n="$(grep -oE 'timeout[[:space:]]+[0-9]+[[:space:]]+tail[[:space:]]+--pid' <<< "$sh" | grep -oE '[0-9]+' | sort -n | tail -1)"
 if [ -n "$n" ] && [ "$n" -gt 290 ]; then
   cat >&2 <<'EOF'

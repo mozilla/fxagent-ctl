@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that every PR read by branch name skips a fork PR from a branch with the key's name.
-# Covers lib/github.sh (gh_pr_approver, gh_red_infra, gh_gate_stuck, gh_pr_states_json, the feedback
-# PR lookup) and lib/finish.sh (the existing-PR lookups). No network.
 #   bash lib/fork-pr.check.sh
 set -u
 fail=0

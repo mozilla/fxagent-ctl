@@ -1,4 +1,4 @@
-// The Stats filters: the saved filter (localStorage.statsFilter) and the filter for the visit that an Overview link sets.
+// The Stats filters: the saved filter and the filter for the visit that an Overview link sets.
 import { create } from 'zustand';
 import { STATS_RANGES } from '../../model/stats';
 import { setPref, store, useApp } from '../../store';

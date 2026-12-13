@@ -3,12 +3,6 @@
 #
 #   eval.sh <evals/name.json>                  run it, then judge it
 #   eval.sh <evals/name.json> --judge <dir>    judge a saved run again
-#
-# The run: pin the dev bot's new sessions to the spec's base (newer refs hidden), post
-# the prompt in the test channel, answer each question with the spec's answer, then save
-# the thread, the report, the diff and the agent's commands, stop the session, unpin.
-# The judge (FXA_EVAL_JUDGE, default claude-fable-5-1) scores it against the rubric and
-# the reference fix. Results: ai/evals/<time>-<name>/ (local only).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 H="$ROOT/skills/fxa-manager/vm.sh" D="$ROOT/skills/fxa-ctl-dev/slack-drive.sh"

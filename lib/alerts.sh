@@ -1,14 +1,4 @@
 #!/bin/bash
-# alerts.sh: threshold checks over the last 24 h. A breach goes to the error log, which DMs
-# the operator; a cleared one is resolved, so the next breach DMs again.
-#
-# Public API:
-#   alerts_check          run every check now; prints one line per alert raised or cleared
-#   alerts_maybe          alerts_check at most once an hour (the idle sweep calls it)
-#
-# Thresholds (env): FXA_ALERT_IDLE_HOURS (6), FXA_ALERT_DAILY_USD (150, alert at 80%),
-# FXA_ALERT_BOOT_S (60, median of 3+ boots), FXA_ALERT_CAPACITY (3 capacity errors),
-# FXA_ALERT_SNAPSHOT_DAYS (3, the Firecracker snapshot's age). A failed or restarting fxa-* unit always alerts.
 
 [ -n "${_FXA_ALERTS_LOADED:-}" ] && return 0
 _FXA_ALERTS_LOADED=1
@@ -20,7 +10,7 @@ _alert() {
   open="$(cmd_errors --json 2>/dev/null | jq -r --arg k "$1" --arg p "$3" 'def stem: split("; ")[0] | gsub("[0-9]+"; "N");
     .[] | select(.source == "alert" and .kind == $k and .status != "resolved" and (.message | stem) == ($p | stem)) | "\(.sig) \(.status)"' 2>/dev/null)"
   if [ "$2" = 1 ]; then
-    # A quiet row (no hit for 7 days) of an alert that still lasts gets a new hit, so it stays in the open views.
+    # A quiet row of an alert that still lasts gets a new hit, so it stays in the open views.
     [ -z "$(grep -v ' quiet$' <<< "$open" || true)" ] || return 0
     errors_record alert "$1" "" "alerts" "$3" "" && echo "alert: $3"
   elif [ -n "$open" ]; then

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Check prose against the ASD-STE100 rules a script can check without guessing.
 #   ste.sh [--skip-lines-of <file>] < text
-# Unapproved words, em dashes, sentences over 25 words, paragraphs over 6
-# sentences. Code blocks, inline code, URLs, headings and table rows are skipped,
+# Code blocks, inline code, URLs, headings and table rows are skipped,
 # and so is any line that is in the --skip-lines-of file (a PR template's own text).
 # Passive voice, -ing forms and noun clusters stay with the model: a script flags
 # too many false cases. Prints one "ste: ..." line per problem; exits 1 when there is one.

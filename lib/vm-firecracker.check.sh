@@ -73,7 +73,7 @@ out="$( fc=fc; fc() { cat > "$tmp/fxa-start.sent"; }
   eval "$(grep -E '^fxa_start=|^\[ -n "\$fxa_start" \]|^"\$fc" ssh 0 .*fxa-start' "$SANDBOX_ROOT/infra/firecracker/refresh.sh" | sed "s#/usr/local/share/fxa/09-fxa-services.sh#$SANDBOX_ROOT/packer/scripts/09-fxa-services.sh#g")"; echo "rc=$?" )"
 check "refresh installs the repo's fxa-start on the guest" "rc=0|yes|yes|yes" \
   "${out}|$(head -1 "$tmp/fxa-start.sent" | grep -q '^#!/bin/bash' && echo yes)|$(grep -q 'JWT_ACCESS_TOKENS_ENABLED: "false"' "$tmp/fxa-start.sent" && echo yes)|$(grep -qx 'FXASTART' "$tmp/fxa-start.sent" || echo yes)"
-# fc status with the host off shows the last read, which the alerts also use.
+# fc status with the host off shows the last read.
 SESSION_DIR="$tmp/s"; mkdir -p "$SESSION_DIR"; printf 'refresh=success\n' > "$SESSION_DIR/.fc-status"
 _fc_up() { return 1; }
 check "fc status with the host off shows the last read" "1" "$(cmd_fc status | grep -c '^refresh=success')"

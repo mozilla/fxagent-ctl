@@ -1,21 +1,13 @@
 #!/bin/bash
-# answer.sh: quick, read-only answers to Slack questions, on one long-lived runner (fxa-answer).
-# The runner holds per-question proxy and gateway tokens and no other credential.
-#
-#   answer_up                       create and harden the runner if it is missing
-#   answer_ask <id> <prompt-file> [connectors] [stream]   one answer, as JSON: {id, answer, upgrade, secs, cost_usd, turns, error};
-#                                   with stream=1, first one {"type":"step","text"} line per tool the agent uses
-#   cmd_answer up | status | down | ask --id <ask-id> --prompt-file <f> [--mcp <connectors>] [--thread <channel:ts>]
 
 [ -n "${_FXA_ANSWER_LOADED:-}" ] && return 0
 _FXA_ANSWER_LOADED=1
 
-# Instance fxa-answer: outside the agent-* prefix, so the runner sweeps, the
-# reaper and the dashboard's runner list never take it for a session's runner.
+# Instance fxa-answer: outside the agent-* prefix, so nothing takes it for a session's runner.
 ANSWER_NAME=answer
 # VM_PREFIX is readonly; inside the subshell, only this one name changes.
 _answer_vm() { _answer_zone; ( vm_name() { echo "fxa-$1"; }; "$@" ); }
-# _vm_zone reads fxa-answer.zone, and vm_clone writes answer.zone: copy it, or ask GCE when another host made the runner.
+# The zone file's reader and its writer use different names: copy it, or ask GCE when another host made the runner.
 _answer_zone() {
   local f="${LOG_DIR}/fxa-answer.zone" z
   [ -s "$f" ] && return 0
@@ -98,9 +90,9 @@ _answer_skills() {
 _answer_slot() {
   local d="${PIPE_STATE_DIR}/answer-slots" n
   mkdir -p "$d" || return 1
-  # 10: each answer takes about 120 MB on c4a-standard-1, so 10 leaves about 0.9 GB free.
+  # A cap: the answers share one runner's memory.
   for n in $(seq "${FXA_ANSWER_MAX:-10}"); do
-    # A slot older than 10 min belongs to a dead answer.
+    # An old slot belongs to a dead answer.
     _lock_take_stale "$d/$n" 600
     mkdir "$d/$n" 2>/dev/null && { echo "$d/$n"; return 0; }
   done
@@ -173,7 +165,7 @@ EOF
 }
 
 # _answer_result <id> <secs> <claude-json>   The answer as JSON, with its @@ lines split off into fields.
-# fin() from session.sh parses QUESTION: and OPTION: lines, so the bot draws the same buttons as for a session.
+# The shared fin() parses QUESTION: and OPTION: lines, so the bot draws the same buttons as for a session.
 _answer_result() {
   jq -c --arg id "$1" --argjson secs "$2" "${_SESSION_FIN_JQ}"'
     (.result // "") as $r
@@ -205,8 +197,8 @@ _answer_step() {
       else .name end)}' <<< "$1" 2>/dev/null || true
 }
 
-# _answer_prs <prompt-file>   The title, state and body of up to 2 mozilla/fxa PRs the
-# request links, fetched here (the runner has no GitHub credential), fenced as data.
+# _answer_prs <prompt-file>   The title, state and body of the mozilla/fxa PRs the request
+# links, capped, fetched here (the runner has no GitHub credential), fenced as data.
 _answer_prs() {
   local n nonce; nonce="$(openssl rand -hex 6 2>/dev/null || date +%s%N)"
   for n in $(grep -oE 'github\.com/mozilla/fxa/pull/[0-9]{1,7}' "$1" | grep -oE '[0-9]+$' | sort -u | head -2); do
@@ -258,14 +250,14 @@ answer_ask() {
 answer_refresh_since() {
   local old="$1" changed
   changed="$(git -C "$SANDBOX_ROOT" diff --name-only "$old"..HEAD -- lib/answer.sh templates/agent-dns.sh skills/fxa-jira-link 2>/dev/null || true)"
-  # lib/agent.sh changes in most syncs; answer_up uses only its egress, DNS, sudo, ssh and proxy hardening.
+  # lib/agent.sh changes in most syncs; answer_up uses only its hardening parts.
   # ponytail: a keyword match on the changed lines; a helper renamed with none of these words is missed until the next answer up.
   # Captured, then counted: grep -q in a pipe ends early, and pipefail turns the SIGPIPE upstream into a miss.
   local d; d="$(git -C "$SANDBOX_ROOT" diff "$old"..HEAD -- lib/agent.sh 2>/dev/null || true)"
   [ "$(printf '%s\n' "$d" | grep -E '^[-+][^-+]' | grep -ciE 'egress|iptables|firewall|dns|allow|sudo|harden|ssh|proxy|hosts' || true)" = 0 ] || changed="${changed:-lib/agent.sh}"
   [ -n "$changed" ] || return 0
   _answer_vm vm_exists "$ANSWER_NAME" || return 0
-  # answer_up flushes the runner's firewall: not while an answer runs. A slot older than 10 min is a dead answer's.
+  # answer_up flushes the runner's firewall: not while an answer runs. An old slot is a dead answer's.
   if [ -n "$(find "$PIPE_STATE_DIR/answer-slots" -mindepth 1 -maxdepth 1 -mmin -10 2>/dev/null | head -1)" ]; then echo "answers in flight: run later: vm.sh run './fxa-sandbox-ctl answer up'"; return 0; fi
   if answer_up >/dev/null 2>&1; then echo "answer up: fxa-answer has the new egress and answer code"
   else echo "answer up failed; run: vm.sh run './fxa-sandbox-ctl answer up'"; fi

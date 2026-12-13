@@ -65,7 +65,7 @@ Cookie: sid=qqq
 SENTRY_PII = ["user@example.com", "other%40example.com", "+15555550100", "203.0.113.7", "198.51.100.2", "6f7889b9",
               "t13d1717", "aB:a6", "65536", "session=abc", "00112233445566778899", "eyJhbGci", "2001:db8", "2001:0db8", "abc123", "session=xyz",
               "abcdefghijkl", "sid=qqq"]
-# Slack readers debug with these, so the gateway leaves them; finish keeps them out of GitHub.
+# Slack readers debug with these, so the gateway leaves them.
 SENTRY_KEEP = ["dcdf9d1d5b2f4c6cb38bbe602c10f986", "POST /v1/session/destroy", "1.346.7", "client_id=5882386c6d801776",
                "Firefox/140.0", "@opentelemetry/instrumentation-hapi", "instrumentation.js:257:28",
                "94addfbdc1cffcef54f4f8031488e103", "13:03:47.566", "Debian 12.14", "id:0123456789abcdef0123456789abcdef",
@@ -184,7 +184,7 @@ class GatewayTest(unittest.TestCase):
                    MCP_GATEWAY_LISTEN="127.0.0.1:%d" % cls.port)
         env.pop("UNSET_SLACK_TOKEN", None)
         cls.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "gateway.py")], env=env, stderr=subprocess.DEVNULL)
-        # Up to 30 s: a busy CI runner can take more than 5 s, and the first tests then meet a closed port.
+        # A long wait: a busy CI runner starts the gateway late, and the first tests then meet a closed port.
         for _ in range(300):
             try:
                 socket.create_connection(("127.0.0.1", cls.port), 0.1).close()
@@ -404,7 +404,7 @@ class GatewayTest(unittest.TestCase):
         rows = [r for r in map(json.loads, lines) if r["key"] in ("s", None)]  # other tests withhold too
         self.assertEqual([(r["source"], r["kind"], r["key"]) for r in rows], [("gateway", "withheld", "s"), ("gateway", "oauth", None)])
         self.assertIn("manager.sh oauth", rows[1]["message"])
-        # It names the connector and its exact sign-in command first (the DM shows 180 characters),
+        # It names the connector and its exact sign-in command first (the DM cuts a long line),
         # then why the server refused, and never a refresh token.
         self.assertTrue(rows[1]["message"].startswith("figma: the OAuth server refused the gateway's refresh token; run FXA_OAUTH_ONLY=figma bash infra/gce/manager.sh oauth"))
         self.assertIn("HTTP 400 invalid_grant: Refresh token expired", rows[1]["message"])

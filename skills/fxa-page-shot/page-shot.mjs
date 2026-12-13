@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Screenshot a live page on the local FxA stack, or split a video into frames. See SKILL.md.
+// Screenshot a live page on the local FxA stack, or split a video into frames.
 //   node page-shot.mjs shot <route> [--account none|verified|unverified|2fa] [--viewport WxH]...
 //                      [--locale xx] [--dark] [--high-contrast] [--forced-colors] [--selector css] [--wait-for css]
 //   node page-shot.mjs frames <video> [--every N]
@@ -43,7 +43,7 @@ export function parseArgs(argv) {
   }
   if (!ACCOUNTS.includes(o.account)) throw new Error(`--account is one of ${ACCOUNTS.join('|')}`);
   if (!(o.every > 0)) throw new Error('--every takes a number of seconds above 0');
-  if (!o.viewports.length) o.viewports.push({ width: 1280, height: 720 }); // playwright.config.ts default
+  if (!o.viewports.length) o.viewports.push({ width: 1280, height: 720 });
   return o;
 }
 
@@ -71,7 +71,7 @@ function fxaHelpers() {
   };
   return {
     firefox: req('@playwright/test').firefox,
-    createTarget: req('./lib/targets/index.ts').create, // index first, as lib/fixtures/standard.ts does: base.ts and index.ts import each other
+    createTarget: req('./lib/targets/index.ts').create, // index first: base.ts and index.ts import each other
     getFirefoxUserPrefs: req('./lib/targets/firefoxUserPrefs.ts').getFirefoxUserPrefs,
     getReactFeatureFlagUrl: req('./lib/react-flag.ts').getReactFeatureFlagUrl,
     getTotpCode: req('./lib/totp.ts').getTotpCode,
@@ -83,14 +83,13 @@ async function signIn(page, target, h, o) {
   const password = crypto.randomBytes(10).toString('hex');
   const creds = await target.createAccount(email, password, { lang: 'en', preVerified: o.account === 'unverified' ? 'false' : 'true' });
   let secret;
-  if (o.account === '2fa') { // same calls as enableTotpOnAccount in lib/pairing-helpers.ts
+  if (o.account === '2fa') {
     ({ secret } = await target.authClient.createTotpToken(creds.sessionToken, {}));
     await target.authClient.verifyTotpSetupCode(creds.sessionToken, await h.getTotpCode(secret));
     await target.authClient.completeTotpSetup(creds.sessionToken);
   }
   console.log(`account: ${email} / ${password}${secret ? ` / totp secret ${secret}` : ''}`);
 
-  // Same steps and locators as pages/signin.ts fillOutEmailFirstForm and fillOutPasswordForm.
   const submit = page.locator('form button[type="submit"]');
   await page.goto(target.contentServerUrl);
   for (let i = 0; ; i++) { // an l10n re-mount can drop the first fill
@@ -112,7 +111,7 @@ async function signIn(page, target, h, o) {
 }
 
 async function shot(o) {
-  dns.setDefaultResultOrder('ipv4first'); // the functional-tests scripts set this too
+  dns.setDefaultResultOrder('ipv4first');
   execFileSync('bash', [path.join(HERE, '../fxa-stack/stack.sh'), 'ensure'], { stdio: ['ignore', process.stderr, process.stderr] });
   const h = fxaHelpers();
   const target = h.createTarget('local');
@@ -125,7 +124,7 @@ async function shot(o) {
   try {
     if (o.account !== 'none') await signIn(page, target, h, o);
     let url = o.target;
-    if (!/^https?:/.test(url)) { // same flags as SigninPage.goto in pages/signin.ts
+    if (!/^https?:/.test(url)) {
       const { path: p, params } = splitRoute(url);
       params.set('forceExperiment', 'generalizedReactApp');
       params.set('forceExperimentGroup', 'react');

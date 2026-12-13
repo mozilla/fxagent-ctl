@@ -1,4 +1,3 @@
-// The terminal window (#term/<key>): the session's live output and state, with no shell around it.
 import { useEffect } from 'react';
 import { Terminal, type TerminalState } from '../../charts';
 import { short } from '../../format';

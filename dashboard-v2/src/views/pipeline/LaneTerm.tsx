@@ -1,4 +1,3 @@
-// The pipeline terminal window (#lane/<KEY>): one run's live output, with no shell around it.
 import { useEffect } from 'react';
 import { Terminal, type TerminalState } from '../../charts';
 import { beltGroups } from '../../model';

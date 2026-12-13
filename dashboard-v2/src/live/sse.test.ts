@@ -1,5 +1,3 @@
-// The stream client: one EventSource, resume with since, the dead-stream rule, the hidden-tab
-// close, the sign-in probe, the poll fallback and its backoff, with a fake EventSource and fake timers.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SF_DEFAULT } from '../store/prefs';
 import { type Action, type State, apply, initial } from './reducers';

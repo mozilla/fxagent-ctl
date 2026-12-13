@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Offline check for fake-ctl.sh, the controller stand-in of the dev bot and the e2e harness.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

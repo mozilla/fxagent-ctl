@@ -1,4 +1,3 @@
-// The store shape. The shell and the views read it through selectors.
 import type { FlowPoint, Session, Viewer } from '../live/schema';
 import type { Route } from '../router/types';
 
@@ -6,10 +5,9 @@ export type { FlowPoint, Session, Viewer };
 
 export type ConnMode = 'connecting' | 'live' | 'polling' | 'offline' | 'signin';
 
-// full is the server Feed "snapshot", team:<t> is "snapshot:<t>", team-test:<t> keeps its name.
 export type FeedName = 'full' | 'agents' | 'stats' | 'teams' | 'errors' | 'overview' | `team:${string}` | `team-test:${string}`;
 
-// The fields come from the snapshot top level (age_seconds, interval, error, refreshing, agents_*, stats_*).
+// The fields come from the snapshot top level.
 export type FeedState<T = unknown> = {
   data: T | null;
   ageSeconds: number | null;

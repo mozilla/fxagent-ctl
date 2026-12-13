@@ -6,7 +6,7 @@ import { Bars } from './lazy';
 import { answerData, llmData, loadDays, mins, pipelineData, runnerData } from './compute';
 import { Box, DayTable, Empty, Row, shortDay, Sub } from './parts';
 
-// A session's stop_reason (lib/session.sh), as a person reads it.
+// A session's stop_reason, as a person reads it.
 const STOP_WHY: Record<string, string> = { inactive: 'Paused a day, then closed', idle: 'Idle: runner stopped, session paused', stopped: 'Stopped', 'runner gone': 'Runner gone' };
 const h1 = (s: number) => (s / 3600).toFixed(1);
 const oldest = <T,>(a: T[]) => a.slice().reverse();

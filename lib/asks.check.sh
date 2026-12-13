@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent's host: lines (lib/asks.sh): who may ask, which PRs, what the host runs. gh and the runner are stubbed.
+# The agent's host: lines: who may ask, which PRs, what the host runs. gh and the runner are stubbed.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
@@ -176,7 +176,7 @@ check "a work repo joins a stack and ships as a PR" "done: cloned mozilla/fxa-pr
   "$got|$(jq -r '.trees[1] | "\(.name):\(.out):\(.base)"' "$tmp/$k.json")"
 check "the new tree has its base commit" "40" "$(jq -r '.trees[1].base_sha | length' "$tmp/$k.json")"
 
-# investigate <KEY>: the team's investigation routine (inv_ask in lib/routines.sh), gated as any ask.
+# investigate <KEY>: the team's investigation routine, gated as any ask.
 inv_ask() { echo "inv_ask $*" >> "$tmp/inv"; [ "$1" != FXA-99 ] || { echo "refused: FXA-99 is not in team fxa's public Jira scope."; return 1; }
   [ "${4:-}" = --check ] && echo "Jira ticket $1" || echo "done: queued an investigation of $1."; }
 new; : > "$tmp/inv"

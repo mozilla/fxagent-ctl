@@ -1,9 +1,4 @@
 #!/bin/bash
-# vm-gce.sh: the GCE implementation of the VM backend contract.
-# One instance per run, no service account, no external IP, ssh through an IAP
-# tunnel. VM_SSH_OPTS carries the ProxyCommand and vm_ip returns the instance
-# name, so every `ssh -i key agent@$(vm_ip)` call site works unchanged.
-# No shared filesystem: vm_put ships the run files, vm_pull_tree pulls the tree back.
 [ -n "${_FXA_VM_GCE_LOADED:-}" ] && return 0
 _FXA_VM_GCE_LOADED=1
 
@@ -11,8 +6,8 @@ if [ -z "${FXA_GCE_PROJECT:-}" ]; then
   echo "ERROR: FXA_VM_BACKEND=gce needs FXA_GCE_PROJECT." >&2
   return 1
 fi
-GCE_BOOT_TIMEOUT=300      # VM_BOOT_TIMEOUT is readonly and sized for Tart. Measured: 112 s to ssh.
-GCE_CHECKOUT_TIMEOUT=600  # first-boot fetch over NAT plus lazy disk hydration; measured over 180 s
+GCE_BOOT_TIMEOUT=300      # VM_BOOT_TIMEOUT is readonly and sized for Tart.
+GCE_CHECKOUT_TIMEOUT=600  # first-boot fetch over NAT plus lazy disk hydration
 
 # The operator's ~/.ssh/google_compute_engine may carry a passphrase, which a
 # non-interactive poll loop cannot answer. The backend uses its own key.
@@ -22,7 +17,7 @@ FXA_GCE_SSH_KEY="${FXA_GCE_SSH_KEY:-${HOME}/.ssh/fxa-sandbox-gce}"
 _gce() { gcloud --project "$FXA_GCE_PROJECT" --quiet --verbosity=error "$@"; }
 # Each instance remembers the zone it landed in (stockouts move launches
 # between zones), so every per-instance call reads that file, not the default.
-# <instance> is the gce name (vm_name's output). With no zone file (a lost file, a runner another host launched), the instance is found by name, so a
+# <instance> is the gce name. With no zone file (a lost file, a runner another host launched), the instance is found by name, so a
 # delete never asks the default zone and counts its "not found" as done while the VM bills elsewhere.
 _vm_zone() {
   local f="${LOG_DIR}/${1#agent-}.zone" z
@@ -37,8 +32,8 @@ _gce_zone() {
   local inst; if [ "$sub" = "ssh" ]; then inst="$1"; else inst="$2"; fi
   _gce compute "$sub" "$@" --zone "$(_vm_zone "$inst")"
 }
-# gcloud compute ssh costs ~3 s a call. Only the boot probe needs it, to provision
-# the host user and key; after that plain ssh through IAP takes ~1.5 s.
+# gcloud compute ssh is slow. Only the boot probe needs it, to provision
+# the host user and key; after that plain ssh through IAP is faster.
 _gce_ssh() {
   local name="$1"; shift
   if [ -f "${LOG_DIR}/${name}.ssh-ok" ]; then
@@ -66,7 +61,7 @@ _gce_ssh() {
 
 # The call sites expand VM_SSH_OPTS unquoted, so an option with spaces cannot
 # ride in it. The IAP ProxyCommand goes in a config file instead.
-# FXA_GCE_SSH_DIRECT=1 on a host inside the VPC (the manager VM): runners by
+# FXA_GCE_SSH_DIRECT=1 on a host inside the VPC: runners by
 # their private name, no IAP tunnel. Each mode keeps its own files, so a switch
 # never reuses the other's entries.
 _GCE_SSH_CONFIG="${LOG_DIR}/gce-ssh-config${FXA_GCE_SSH_DIRECT:+-direct}"
@@ -82,19 +77,17 @@ _gce_ssh_host_entry() {
 }
 if ! grep -q "^Include ${_GCE_SSH_HOSTS}/\*$" "$_GCE_SSH_CONFIG" 2>/dev/null; then
   # No ControlMaster: a master whose tunnel dies queues every later ssh on its
-  # socket. One tunnel per call costs ~1.5 s.
+  # socket.
   { printf 'Include %s/*\n' "$_GCE_SSH_HOSTS"; _gce_ssh_host_entry "${VM_PREFIX}-*" "$FXA_GCE_ZONE"; } > "$_GCE_SSH_CONFIG"
 fi
 VM_SSH_OPTS="${VM_SSH_OPTS} -F ${_GCE_SSH_CONFIG}"
-# Direct only: one kept-open connection per runner and user, so a call costs
-# about 16 ms instead of 440 (measured). Never through IAP (above). The path is
-# the runner's name as given (%n), unique while it lives; vm_delete closes it.
+# Direct only: one kept-open connection per runner and user makes a call
+# much faster. Never through IAP (above). The path is
+# the runner's name as given (%n), unique while it lives.
 if [ "${FXA_GCE_SSH_DIRECT:-}" = 1 ]; then
   mkdir -p "${HOME}/.ssh/cm" && chmod 700 "${HOME}/.ssh/cm"
   VM_SSH_OPTS="${VM_SSH_OPTS} -o ControlMaster=auto -o ControlPath=${HOME}/.ssh/cm/%r@%n -o ControlPersist=60"
 fi
-
-# ── Image management ───────────────────────────────────────────
 
 # FXA_GCE_ZONES with the last zone that worked moved first: a stockout lasts hours.
 _gce_zone_order() {
@@ -106,12 +99,10 @@ _gce_zone_order() {
 
 vm_image_list()   { _gce compute images list --filter "family=${FXA_GCE_IMAGE}" --format 'value(name,creationTimestamp)'; }
 vm_image_exists() { _gce compute images describe-from-family "$FXA_GCE_IMAGE" >/dev/null 2>&1; }
-# vm_image_build [--android | --team <team>]   --android: the fxa-dev-android image (amd64, the
-#   Android SDK, an emulator and a Fenix build), on an x86 build machine with a bigger disk.
-#   --team: fxa-dev-<team>, the base image plus profiles/<team>/image.sh (packer/team.pkr.hcl).
+# vm_image_build [--android | --team <team>]   Build the base image, the Android image, or a team's image.
 vm_image_build() {
   local pkr=fxa-dev.pkr.hcl
-  # The family is FXA_GCE_IMAGE, so a test build (fxa-dev-test) does not reach the live runners.
+  # The family is FXA_GCE_IMAGE, so a test build does not reach the live runners.
   local -a extra=(-var "vm_name=${FXA_GCE_IMAGE:-fxa-dev-base}") types=(c4a-highcpu-4 ${FXA_GCE_MACHINE_FALLBACK-t2a-standard-4})
   if [ "${1:-}" = --android ]; then
     extra=(-var "vm_name=${FXA_GCE_IMAGE_ANDROID}" -var source_image_family=ubuntu-2404-lts-amd64
@@ -146,11 +137,9 @@ vm_image_build() {
   return 1
 }
 
-# ── VM lifecycle ───────────────────────────────────────────────
-
 vm_exists() {
   local n z; n="$(vm_name "$1")"; z="${LOG_DIR}/${n#agent-}.zone"
-  # No zone file: the by-name lookup already answers, so no describe follows it (launch asks twice).
+  # No zone file: the by-name lookup already answers, so no describe follows it.
   [ -f "$z" ] || { _vm_zone "$n" >/dev/null; [ -f "$z" ]; return; }
   _gce_zone instances describe "$n" >/dev/null 2>&1
 }
@@ -166,14 +155,14 @@ vm_clone() {
     return 1
   fi
   local -a image_flags=(--image-family "$FXA_GCE_IMAGE")
-  # --android sets FXA_GCE_NESTED: the emulator inside needs /dev/kvm.
+  # FXA_GCE_NESTED: the emulator inside needs /dev/kvm.
   local -a nested=(); [ "${FXA_GCE_NESTED:-}" = 1 ] && nested=(--enable-nested-virtualization)
-  # 0 means no run limit: the long-lived answer runner. Session and pipeline runners always get one.
+  # 0 means no run limit, for a long-lived runner.
   local -a run_limit=(--max-run-duration "${FXA_GCE_MAX_RUN_SECONDS}s" --instance-termination-action DELETE)
   [ "$FXA_GCE_MAX_RUN_SECONDS" = 0 ] && run_limit=()
   [ -n "${FXA_GCE_IMAGE_FAMILY:-}" ] && image_flags=(--image-family "$FXA_GCE_IMAGE_FAMILY" --image-project "${FXA_GCE_IMAGE_PROJECT:-ubuntu-os-cloud}")
   mkdir -p "${LOG_DIR}"
-  # One zone holds about two of these: on a stockout move to the next zone and remember where the instance landed.
+  # On a stockout move to the next zone and remember where the instance landed.
   # On a stockout everywhere, the next machine type: FXA_GCE_MACHINE_FALLBACK (Arm, so the image fits), empty for none.
   local zone mt
   for mt in $FXA_GCE_MACHINE_TYPE ${FXA_GCE_MACHINE_FALLBACK-t2a-standard-4}; do
@@ -197,7 +186,7 @@ vm_clone() {
       printf '%s' "$zone" > "${LOG_DIR}/last-good-zone"
       # The IAP ProxyCommand needs the zone too; a per-host entry wins over the wildcard.
       _gce_ssh_host_entry "$(vm_name "$name")" "$zone" > "${_GCE_SSH_HOSTS}/$(vm_name "$name")"
-      # GCE deletes it at the run limit with no agent_stop: its tokens end 10 min after that.
+      # GCE deletes it at the run limit with no agent_stop, so its tokens get a deadline.
       [ "$FXA_GCE_MAX_RUN_SECONDS" = 0 ] || ! declare -F run_tokens_deadline >/dev/null \
         || run_tokens_deadline "$name" "$(( $(date +%s) + FXA_GCE_MAX_RUN_SECONDS + 600 ))"
       return 0
@@ -207,7 +196,7 @@ vm_clone() {
       echo "  ${zone} is stocked out for ${mt}; trying the next zone." >&2
       continue
     fi
-    # A machine type not offered in a zone (t2a is not in us-central1-c) is a skip, not a failure.
+    # A machine type not offered in a zone is a skip, not a failure.
     if grep -qiE "machineTypes/${mt}' was not found|machine type .*${mt}.* (is not|does not exist)|Invalid value for field 'resource.machineType'" "${LOG_DIR}/${name}-vm.log"; then
       continue
     fi
@@ -235,7 +224,7 @@ vm_clone() {
 _gce_disk_type() { case "$1" in c4a-*|c4-*|c4d-*|n4-*|c3-*|c3d-*|x4-*) echo hyperdisk-balanced ;; *) echo pd-balanced ;; esac; }
 
 # _gce_capacity_error <kind> <runner> <message> <detail>   Capacity failures go to the
-# error log, so the dashboard counts them; a session runner's key is its name.
+# error log; a session runner's key is its name.
 _gce_capacity_error() {
   declare -F errors_record >/dev/null || return 0
   local k=""; [[ "$2" =~ ^agent-[a-z0-9]{4,12}$ ]] && k="$2"
@@ -246,7 +235,7 @@ _gce_capacity_error() {
 vm_configure() { :; }
 
 # vm_start <name> <workspace_dir> <gitdir>
-#   After a stop (agent_switch), start again. A fresh instance is already running.
+#   After a stop, start again. A fresh instance is already running.
 vm_start() {
   local name="$1"
   vm_is_running "$name" && return 0
@@ -280,14 +269,14 @@ vm_wait_ready() {
 }
 
 # vm_exec <name> <cmd...>
-#   Same argv contract as `tart exec`: runs as root inside the instance.
+#   Runs as root inside the instance.
 vm_exec() {
   local name="$1"; shift
   if [ -n "${_VM_BATCH:-}" ]; then printf 'sudo %s\n' "$(printf '%q ' "$@")" >> "$_VM_BATCH"; return 0; fi
   _gce_ssh "$name" --command "sudo $(printf '%q ' "$@")"
 }
 
-# Each ssh through IAP costs about 1.5 s, and boot setup makes about fourteen calls: a batch sends them in one.
+# Each ssh through IAP is slow: a batch sends the boot setup's calls in one.
 # Only calls whose output and status nobody reads belong in a batch.
 vm_batch_start() { _VM_BATCH="$(mktemp)"; }
 vm_batch_flush() {
@@ -314,12 +303,12 @@ vm_put() {
 }
 
 # vm_pull_tree <name> <remote-dir> <local-dir>
-#   Everything not excluded here goes through worktree_filtered_status, like a Tart tree.
-#   One pass, retried after 3 s when the tunnel drops: the tree is read only after the handoff, when the agent has stopped writing.
+#   Everything not excluded here goes through the worktree's status filter.
+#   One pass, retried when the tunnel drops: the tree is read only after the handoff, when the agent has stopped writing.
 vm_pull_tree() {
   local name="$1" remote="$2" local_dir="$3" i rc=1
   local key="${LOG_DIR}/ssh/${name}/id_ed25519"
-  # CI and hook config stay on the runner unless the ticket asks for them (finish honours the same flag).
+  # CI and hook config stay on the runner unless the ticket asks for them.
   local -a tooling=(--exclude .github --exclude .circleci --exclude .husky)
   # bash 3.2: "${tooling[@]}" on an empty array is unbound under set -u, hence the ${x[@]+...} form.
   [ "${FXA_ALLOW_TOOLING_EDITS:-}" = "1" ] && tooling=()
@@ -347,8 +336,8 @@ vm_forward() {
 # ssh resolves the instance name through the ProxyCommand.
 vm_ip() { vm_name "$1"; }
 
-# One instance list answers every vm_is_running for 20 s. A snapshot asks this
-# a dozen times, and each describe through gcloud costs about two seconds.
+# One instance list answers every vm_is_running for a short time. A snapshot asks this
+# many times, and each describe through gcloud is slow.
 _GCE_RUNNING=""; _GCE_RUNNING_AT=0
 _gce_list_running() {
   _gce compute instances list --zones "$(_gce_zones_csv)" --filter "name~^${VM_PREFIX}- AND status=RUNNING" --format 'value(name)' 2>/dev/null
@@ -400,8 +389,8 @@ _gce_ssh_forget() {
   done
 }
 
-# vm_gc: remove state files whose instance is gone. A leftover .meta makes
-# freeslots and the dashboard treat the slot as owned. A .meta under 10 min old
+# vm_gc: remove state files whose instance is gone. A leftover .meta marks
+# the slot as owned. A recent .meta
 # may belong to a clone still in flight, so it stays.
 vm_gc() {
   local f name running; running="$(vm_list 2>/dev/null | cut -f1)"
@@ -415,7 +404,7 @@ vm_gc() {
   done
 }
 
-# name, status, and age in seconds. The age is what the dashboard flags.
+# name, status, and age in seconds.
 # `instances list` takes --zones, not --zone, so it does not go through _gce_zone.
 vm_list() {
   local n st ts

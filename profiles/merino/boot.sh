@@ -1,9 +1,6 @@
 #!/bin/bash
-# profiles/merino/boot.sh: the tools mozilla-services/merino-py needs (uv, moon, Rust), and its
-# Python workspace installed from the lockfile. The team's image (image.sh) has the tools, the
-# caches and rootless Docker already. The controller runs it once as root on the runner, detached, after the egress
-# firewall. Each step is skipped when its result is there. Repo code runs only as agent.
-# Log: /var/log/profile-boot.log. Done: /run/fxa-profile/ready, or failed.
+# Runs once as root on the runner, after the egress firewall. Repo code runs only as agent.
+# Each step is skipped when its result is there.
 set -uo pipefail
 S=/home/agent/merino-py RH=/opt/rust/rustup CH=/opt/rust/cargo
 R=/run/fxa-profile READY=/run/fxa-profile/ready FAIL=/run/fxa-profile/failed
@@ -13,7 +10,7 @@ die() { step "FAILED: $*"; echo "$*" > "$FAIL"; chmod 644 "$FAIL"; exit 1; }
 t0=$(date +%s)
 [ -d "$S/.git" ] || die "no merino-py checkout at $S"
 
-# The runner starts Redis and the Firestore emulator for the FxA stack; Merino's own services need ports 6379 and 9090.
+# The runner starts Redis and the Firestore emulator for the FxA stack; Merino's own services need their ports.
 systemctl stop redis-server firestore-emulator 2> /dev/null || true
 
 step "packages"
@@ -25,7 +22,7 @@ step "uv"
 [ -x /usr/local/bin/uv ] || curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh > /dev/null 2>&1 \
   || die "could not install uv"
 
-# The repo's .prototools pins moon; the GCE runners are arm64, Firecracker slots x86_64.
+# The repo's .prototools pins moon. Runners differ in CPU, so the download takes this one's build.
 step "moon"
 mv="$(sed -n 's/^moon *= *"\([0-9.]*\)".*/\1/p' "$S/.prototools" | head -1)"; [ -n "$mv" ] || die "no moon version in .prototools"
 [ "$(/usr/local/bin/moon --version 2>/dev/null | awk '{print $NF}')" = "$mv" ] \

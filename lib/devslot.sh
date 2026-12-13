@@ -1,8 +1,7 @@
 #!/bin/bash
-# devslot.sh: one warm Firecracker slot per profile, held for building its scripts.
-# A dev slot is named dev-<profile>. It never falls back to GCE, no reap touches it
-# (it has no launch meta), and the host stops it after 30 min with no sync or run
-# (infra/firecracker/idle-stop.sh). Needs FXA_FC_HOST.
+# A dev slot: one warm Firecracker slot per profile, held for building its scripts.
+# It never falls back to GCE, no reap touches it
+# (it has no launch meta), and the host stops it when it is idle.
 
 _devslot_name() {
   [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo "ERROR: profile must match ^[a-z0-9][a-z0-9-]{0,30}\$" >&2; return 1; }
@@ -28,7 +27,7 @@ cmd_devslot() {
       # sync <profile> <guest dir>: a tar.gz on stdin, extracted as agent. Removed files stay.
       local dir="${1:-}" t
       [[ "$dir" == /* ]] || { echo "ERROR: sync needs an absolute guest dir" >&2; return 1; }
-      # Read stdin first: the ssh in _fc_vm_exists reads it too.
+      # Read stdin first: the ssh below reads it too.
       t="$(mktemp)"; cat > "$t"
       _fc_vm_exists "$name" || { rm -f "$t"; echo "ERROR: $name is not up; run devslot up first" >&2; return 1; }
       local rc=0; vm_put "$name" "$t" "$dir" || rc=$?; rm -f "$t"

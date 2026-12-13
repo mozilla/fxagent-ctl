@@ -276,7 +276,7 @@ class Stream(unittest.TestCase):
         self.assertEqual(pull(g)["data"], {"at": 1000, "stops": [0, 0, 0, 0, 0, 0, 0, 0, 1], "merged": 2, "closed": 1})
         h.timers(1010.0)
         h.publish("delta", {"tbl": "history", "rows": [{"key": "agent-c1"}], "deleted": []})
-        self.assertEqual(pull(g)["event"], "delta")  # no second ping inside 15 s
+        self.assertEqual(pull(g)["event"], "delta")  # no second ping inside the ping interval
         h.timers(1015.0)
         self.assertEqual(pull(g)["event"], "ping")
 
@@ -313,7 +313,7 @@ class Stream(unittest.TestCase):
         c = [pull(streams["crew"]) for _ in range(3)]
         self.assertEqual(c[0]["data"]["rows"], u[0]["data"]["rows"])
         self.assertEqual(c[1]["data"]["rows"], [{"id": 1, "team": "crew"}])
-        self.assertEqual(c[2]["data"]["tbl"], "history")  # a record admin gets no audit rows, as /api/teams/<t>/audit
+        self.assertEqual(c[2]["data"]["tbl"], "history")  # a record admin gets no audit rows
         self.assertEqual(problems([{"event": "hello", "data": {"v": 1, "epoch": h.epoch, "sid": "s", "viewer": ADMIN, "retention_s": 300, "max_life_s": 900}},
                                    {"id": f"{h.epoch}-1", "event": "snapshot", "data": {"feeds": {}, "sessions": [], "errors": [], "stats": None, "flow": []}}] + a), [])
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Offline check for idle-stop.sh, with a scratch /fc and a stub poweroff (Linux: GNU stat and touch).
+# Linux only: needs GNU stat and touch.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
 stat -c %Y / >/dev/null 2>&1 || { echo "skip: needs GNU stat"; exit 0; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 S="$(cd "$(dirname "$0")" && pwd)/idle-stop.sh"
-# Each run starts with the host on; booted defaults to 2 h ago, so only the mark decides.
+# Each run starts with the host on; booted defaults to long ago, so only the mark decides.
 run() { rm -f "$tmp/off"; FC_CMD="${FC_CMD:-true}" FC_ROOT="$tmp/fc" FC_IDLE_MIN=30 FC_POWEROFF="touch $tmp/off" FC_BOOTED="${BOOTED:-$(( $(date +%s) - 7200 ))}" PATH="$tmp/bin:$PATH" bash "$S"; }
 mkdir -p "$tmp/bin" "$tmp/fc/run"; printf '#!/bin/sh\nexit 3\n' > "$tmp/bin/systemctl"; chmod +x "$tmp/bin/systemctl"
 BOOTED=$(date +%s) run; check "a fresh host is not idle yet" "no" "$([ -e "$tmp/off" ] && echo yes || echo no)"

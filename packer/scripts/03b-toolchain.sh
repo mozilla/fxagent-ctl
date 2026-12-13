@@ -1,13 +1,10 @@
 #!/bin/bash
-# 03b-toolchain.sh: the runner's Node, Claude Code and Codex, in /usr/local, the one prefix
-# that wins on PATH. The Packer build runs it, and infra/firecracker/refresh.sh runs it
-# in the snapshot guest. Run as root: 03b-toolchain.sh [node-version], fxa main's
-# .nvmrc when it is not given.
-# Prints "node <version>", "claude <version>", "codex <version>" and "nightly <version>",
-# and fails when one is not what was asked for.
+# 03b-toolchain.sh [node-version]: the runner's Node, Claude Code and Codex, in /usr/local, the one prefix
+# that wins on PATH. Run as root. The Node version is fxa main's .nvmrc when it is not given.
+# Prints one "<tool> <version>" line for each tool, which a caller reads, and fails when one is not what was asked for.
 set -euo pipefail
 
-# Firefox Nightly, the v2 pairing authority: FIREFOX_BINARY in /etc/agent-env.sh (06-agent-init.sh).
+# Firefox Nightly, the v2 pairing authority.
 NIGHTLY=/opt/firefox-nightly
 # Nightly changes each day: fetch it once a day, not on each refresh. A failed fetch keeps the earlier copy.
 nightly() {
@@ -15,7 +12,7 @@ nightly() {
   [ "$(cat "$NIGHTLY/.fetched" 2>/dev/null)" != "$day" ] || return 0
   rm -rf "$NIGHTLY.new" && mkdir -p "$NIGHTLY.new"
   # The GCE images are arm64: an x86_64 build there unpacks, but never runs. The ELF machine byte
-  # proves the CPU type with no GTK, which 08-playwright.sh installs later.
+  # proves the CPU type with no GTK, which a later script installs.
   local os=linux64 elf=3e; [ "$(uname -m)" = aarch64 ] && { os=linux64-aarch64; elf=b7; }
   if curl -fsSL "https://download.mozilla.org/?product=firefox-nightly-latest-ssl&os=${os}&lang=en-US" \
     | tar -xJ -C "$NIGHTLY.new" --strip-components=1 && [ "$(od -An -tx1 -j18 -N1 "$NIGHTLY.new/firefox" 2>/dev/null | tr -d ' ')" = "$elf" ]; then
@@ -39,7 +36,7 @@ opt_tool() {
   fi
 }
 
-# The storage team's Spanner path with no Docker (profiles/sync-storage/boot.sh): CI's Spanner
+# The storage team's Spanner path with no Docker: CI's Spanner
 # and Pub/Sub emulators and fake GCS, idle files for every other team. The emulator pin follows
 # SPANNER_EMULATOR_VER in syncstorage-rs. Each has an amd64 and an arm64 build.
 SPANNER_EMULATOR_VERSION=1.5.52
@@ -58,7 +55,7 @@ sync_tools() {
 # FxA's Sync server (syncstorage-rs: storage and token server) as a native binary, no Docker:
 # a Docker daemon gives root, and its containers skip the agent's egress and metadata rules.
 # Built once for each pin, with no Python verifier (the native one asks FxA's :9000). The unit
-# is not enabled: port 8000 is free for other teams, and the agent starts it in about a second.
+# is not enabled: port 8000 is free for other teams, and the agent starts it itself.
 SYNCSTORAGE_TAG=0.24.1
 SYNCSTORAGE_SHA=741f609cf2e2e0fe0a812bf093e85e694098a1ce
 SYNC=/opt/syncserver SYNC_CONF=/etc/syncserver.toml
@@ -135,13 +132,12 @@ syncserver() {
   [ "$(cat "$SYNC/.setup" 2>/dev/null)" = "$SYNCSTORAGE_TAG" ] || syncserver_setup || echo "WARN: the syncserver setup failed" >&2
 }
 
-# The one pin for each runtime: manager.sh reads them for the manager, and refresh.sh
-# for the snapshot (lib/claude-pin.check.sh).
+# The one pin for each runtime: other scripts read these lines.
 CLAUDE_CODE_VERSION=2.1.322
 CODEX_VERSION=0.167.0
 
-# node_release <version>   Install that exact Node release in /usr/local, as root. A GCE runner's boot runs this
-#   function too (lib/agent.sh), with the pinned tree's .nvmrc, so an image older than the .nvmrc still installs.
+# node_release <version>   Install that exact Node release in /usr/local, as root. Another script takes this
+#   function out of the file and runs it alone, so an image older than a tree's .nvmrc still installs.
 node_release() {
   local want a
   want="$(printf '%s' "$1" | tr -d 'v \n')"

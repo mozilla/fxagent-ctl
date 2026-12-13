@@ -1,5 +1,4 @@
 #!/bin/bash
-# 06-agent-init.sh: the systemd service that starts all infra on boot
 set -euo pipefail
 
 echo "==> Creating agent-init systemd service..."
@@ -19,11 +18,11 @@ export NODE_OPTIONS="--dns-result-order=ipv4first"
 export METADATA_SERVER_DETECTION=none
 export GOOGLE_CLOUD_PROJECT=demo-fxa
 
-# As CI sets it (.circleci/config.yml), so a spec that passes here passes there:
+# As CI sets it, so a spec that passes here passes there:
 # every request resolves to this location, and no city is shown.
 export GEODB_LOCATION_OVERRIDE='{"location": {"countryCode": "US", "postalCode": "85001"}}'
 
-# Firefox Nightly (03b-toolchain.sh), the authority for the v2 pairing and Marionette specs.
+# Firefox Nightly, the authority for the v2 pairing and Marionette specs.
 export FIREFOX_BINARY=/opt/firefox-nightly/firefox
 # Current Nightly refuses Marionette's chrome commands without this.
 export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1
@@ -128,7 +127,7 @@ mkdir -p /mnt/shared
 if mount -t virtiofs com.apple.virtio-fs.automount /mnt/shared 2>/dev/null; then
   log "VirtioFS mounted at /mnt/shared"
 
-  # Create symlink for workspace (the only host mount)
+  # Create symlink for workspace
   if [ -d /mnt/shared/workspace ]; then
     ln -sfn /mnt/shared/workspace /workspace
     log "Workspace linked: /workspace"
@@ -153,15 +152,15 @@ if mount -t virtiofs com.apple.virtio-fs.automount /mnt/shared 2>/dev/null; then
     su - agent -c 'mkdir -p ~/.config/claude/claude-code'
     log "Claude directories created for agent user"
 
-    # Install Playwright browsers from workspace's pinned version (system deps
-    # are already installed in the golden image by 08-playwright.sh)
+    # Install Playwright browsers from workspace's pinned version (the image
+    # already holds the system deps)
     if [ -d /workspace/packages/functional-tests ]; then
       log "Installing Playwright browsers from workspace..."
       su - agent -c 'source /etc/agent-env.sh && cd /workspace/packages/functional-tests && npx playwright install firefox chromium 2>&1' || \
         log "WARN: Playwright browser install failed"
     fi
   fi
-  # The host's agent.sh copies the Claude config files (settings.json, CLAUDE.md) in; nothing is mounted from the host, so no host history, cookies or session data is exposed.
+  # The host copies the Claude config files in; nothing is mounted from the host, so no host history, cookies or session data is exposed.
 else
   log "WARN: VirtioFS mount failed (shared dirs unavailable)"
 fi
@@ -172,7 +171,7 @@ if [ -n "$VM_IP" ]; then
   log "VM IP: ${VM_IP} — configuring FxA service URLs..."
   cat >> /etc/agent-env.sh <<URLENV
 
-# VM IP (used by fxa-start to build PM2 configs with correct URLs)
+# VM IP, for the FxA service URLs
 export VM_IP=${VM_IP}
 
 # Bind addresses — services must listen on all interfaces for host access

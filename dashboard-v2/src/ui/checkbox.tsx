@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui checkbox (new-york, radix-ui 1.8.1): token classes, a text check mark.
+// Adapted from shadcn/ui checkbox (new-york): token classes, a text check mark.
 import { Checkbox as C } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cx } from './tone';

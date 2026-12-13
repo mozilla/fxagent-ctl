@@ -1,5 +1,4 @@
 #!/bin/bash
-# agent-startup.sh: the entrypoint of the screen session that hosts Claude Code in the VM.
 set -euo pipefail
 
 if [ -f /etc/agent-env.sh ]; then

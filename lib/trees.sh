@@ -1,29 +1,23 @@
 #!/bin/bash
-# trees.sh: a session over several repos (a team stack). The record's .trees[] holds one
-# entry for each repo: {name, slug, path, out, branch, base, ...}. A session without
-# .trees is a one-repo session, and none of this runs for it.
-#   out: "pr" when the GitHub App can write to the repo and the profile allows PRs,
-#        else "diff": the agent may edit, and the thread gets the diff.
-# On the runner each tree is cloned at its path (/home/agent/<name>), and /workspace is
-# a plain directory with a link to each tree, so no repo is the primary one.
+# A session without .trees is a one-repo session, and none of this runs for it.
 
 TREES_ROOT=/home/agent/stack
 
 trees_on() { [ "$(jq -r '(.trees // []) | length' "$(_session_file "$1")" 2>/dev/null)" -gt 0 ] 2>/dev/null; }
 trees_count() { jq -r '(.trees // []) | length' "$(_session_file "$1")" 2>/dev/null || echo 0; }
-# trees_rows <key>   One line for each tree: idx, name, slug, path, out (tab-separated).
+# trees_rows <key>   One tab-separated line for each tree.
 trees_rows() { jq -r '(.trees // []) | to_entries[] | [.key, .value.name, .value.slug, .value.path, .value.out] | @tsv' "$(_session_file "$1")"; }
 
 # _tree_host_root <slug>   The host clone of a repo: the profile's own for its work repo,
-# else beside it, by the same rule pipeline_load uses.
+# else beside it.
 _tree_host_root() {
   if [ "$1" = "${PIPE_REPO_SLUG:-}" ]; then printf '%s' "$PIPE_REPO"
   else pipeline_host_clone "$1"; fi
 }
 
 # _tree_enter <key> <idx>   Select a tree: session_get/session_set use its fields, and the
-# one-repo code sees its repo (PIPE_REPO_SLUG, FXA_REPO), base and runner path.
-# Run it in a subshell (trees_each does): it changes the caller's environment.
+# one-repo code sees its repo, base and runner path.
+# Run it in a subshell: it changes the caller's environment.
 _tree_enter() {
   [[ "$2" =~ ^[0-9]+$ ]] || return 1
   local row name slug path out base
@@ -45,7 +39,7 @@ trees_each() {
 }
 
 # trees_allowed   The repos the loaded profile lets a stack pick, one "slug path [base]" per line.
-# A profile with no PIPE_REPOS (FxA) offers its one repo.
+# A profile with no PIPE_REPOS offers its one repo.
 trees_allowed() {
   if [ -n "${PIPE_WORK_ROWS+x}" ] && [ "${#PIPE_WORK_ROWS[@]}" -gt 0 ]; then printf '%s\n' "${PIPE_WORK_ROWS[@]}"
   else printf '%s /home/agent/fxa\n' "${PIPE_REPO_SLUG:-mozilla/fxa}"; fi
@@ -76,7 +70,7 @@ trees_init() {
 }
 
 # trees_carry <from> <key>   A resumed session's repos, each on the new session's branch
-# until _task_carry gives it the earlier one.
+# until the carry gives it the earlier one.
 trees_carry() {
   # A thread target's worktree is not on the new runner: the tree boots at its own path.
   _session_write "$2" '.trees = $t' --argjson t "$(jq -c --arg b "$2" '[.trees[] | {name, slug, out, base, branch: $b,
@@ -91,7 +85,7 @@ _tree_agent_path() {
 
 # trees_from_get <from> <field>   A field of the session a new one resumes. A one-repo session
 # keeps its fields at the top, so the new session's tree index must not route the read, and
-# only FxA's tree takes them (its work is FxA's, as _tree_boot's patch rule says).
+# only FxA's tree takes them (its work is FxA's).
 trees_from_get() {
   if trees_on "$1"; then session_get "$1" "$2"
   elif [ -z "${_TREE_IDX:-}" ] || [ "${PIPE_REPO_SLUG:-}" = mozilla/fxa ]; then ( unset _TREE_IDX; session_get "$1" "$2" ); fi
@@ -99,8 +93,7 @@ trees_from_get() {
 }
 
 # ── On the runner ──────────────────────────────────────────────
-# The run dir's .fxa-trees.tsv lists each tree for boot, one line each:
-#   name slug path sha base base_sha branch   (tab-separated)
+# The run dir's .fxa-trees.tsv lists each tree for boot, one tab-separated line each.
 
 # _trees_line_ok <name> <slug> <path> <sha> <base> <base_sha> <branch>   The values go into
 # remote bash -c strings, so each must be a plain name.
@@ -120,15 +113,15 @@ _trees_workspace() {
     _trees_line_ok "$n" "$s" "$p" "$sha" "$base" "$bsha" "$br" || { echo "ERROR: bad tree line for ${n:-?}" >&2; return 1; }
     cmd="${cmd}; [ -d ${p}/.git ] || sudo -u agent env ${_RUNNER_GIT_ENV:-} git clone --quiet $(_clone_filter "$s") https://github.com/${s}.git ${p}; sudo -u agent ln -sfn ${p} ${TREES_ROOT}/${n}"; want="${want} ${p}"
     # The image's fxa-start and stack.sh read FxA from /workspace, which here holds only links.
-    # The FxA stack's row: mozilla/fxa, or the record's private fork of it (stack.repo, PIPE_STACK_DIR).
+    # The FxA stack's row: mozilla/fxa, or the record's private fork of it.
     { [ "$s" = mozilla/fxa ] || [ "$p" = "${PIPE_STACK_DIR:-}" ]; } && cmd="${cmd}; sudo -u agent ln -sfn ${TREES_ROOT}/.fxa-auto-media ${p}/.fxa-auto-media; grep -q '^export FXA_WORKSPACE=' /etc/agent-env.sh || echo 'export FXA_WORKSPACE=${p} FXA_ROOT=${p}' >> /etc/agent-env.sh; sed -i 's#/workspace#${p}#g' /usr/local/bin/fxa-start"
   done < "$2"
   echo "Setting up the stack's repos on the runner..."
-  # A failed clone fails here and names the repo, not 600 s later at the pin wait.
+  # A failed clone fails here and names the repo, not later at the pin wait.
   vm_exec "$name" sudo bash -c "${cmd}; ln -sfn ${TREES_ROOT} /workspace; m=''; for d in ${want}; do [ -d \$d/.git ] || m=\"\$m \$d\"; done; [ -z \"\$m\" ] || { echo \"ERROR: these repos did not clone:\$m\" >&2; exit 1; }"
 }
 
-# _trees_pin <name> <trees.tsv>   Pin each tree to its commit and branch, as the one-repo pin does.
+# _trees_pin <name> <trees.tsv>   Pin each tree to its commit and branch.
 _trees_pin() {
   local name="$1" n s p sha base bsha br first=""
   while IFS=$'\t' read -r -u 3 n s p sha base bsha br; do
@@ -170,7 +163,7 @@ _trees_restore() {
 
 # ── On the host, at boot (run by trees_each, one tree selected) ───
 
-# _tree_boot <key> <from> <fresh> <dir>   Pick the tree's commit as the one-repo boot does:
+# _tree_boot <key> <from> <fresh> <dir>   Pick the tree's commit:
 # its PR's head, the resumed session's base, else origin/<base> now. Copy its saved work
 # into the run dir and add its line to .fxa-trees.tsv.
 _tree_boot() {
@@ -180,7 +173,7 @@ _tree_boot() {
     _retry git -C "$root" fetch --quiet origin "$FXA_WORKTREE_BASE" && sha="$(git -C "$root" rev-parse "origin/${FXA_WORKTREE_BASE}")" \
       || { echo "ERROR: could not fetch ${PIPE_REPO_SLUG} origin/${FXA_WORKTREE_BASE}" >&2; return 1; }
   else
-    # No clone here (Firefox: 5.5 GB, already in the Android image): the tip only. A PR clones it (session_checkout).
+    # No clone here (a large repo that the image already holds): the tip only.
     sha="$(_retry git ls-remote "https://github.com/${PIPE_REPO_SLUG}.git" "refs/heads/${FXA_WORKTREE_BASE}" | cut -f1)"
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: could not read ${PIPE_REPO_SLUG} ${FXA_WORKTREE_BASE}" >&2; return 1; }
   fi
@@ -236,7 +229,7 @@ trees_prompt() {
 
 # trees_claude_flags [untrusted paths] < trees.tsv   " --add-dir <path>" for each tree (the third
 # column), so Claude loads each repo's CLAUDE.md, rules, skills and agents, but none of its hooks
-# or settings. A tree on a person's PR (_tree_untrusted) gets none: the PR author wrote them.
+# or settings. A tree on a person's PR gets none: the PR author wrote them.
 trees_claude_flags() {
   local n s p
   while IFS=$'\t' read -r n s p _; do
@@ -251,11 +244,11 @@ trees_session_flags() {
   jq -r '(.trees // [])[] | [.name, .slug, .path] | @tsv' "$(_session_file "$1")" | trees_claude_flags "$(trees_each "$1" _tree_untrusted "$1")"
 }
 
-# _tree_untrusted <key>   The tree's runner path when it is on a person's PR (task --checkout).
+# _tree_untrusted <key>   The tree's runner path when it is on a person's PR.
 _tree_untrusted() { _checkout_gate_on "$1" && printf '%s\n' "$FXA_TREE_PATH"; return 0; }
 
-# _tree_save <key> <runner>   The tree's work at a pause, as the one-repo save does, named
-# <key>.<tree>.patch, .bundle and .full.patch. A bundle over 500 MB is not kept: it fails loudly.
+# _tree_save <key> <runner>   The tree's work at a pause, in files named <key>.<tree>.*.
+# A bundle over the size cap is not kept: it fails loudly.
 _tree_save() {
   local key="$1" name="$2" out="${SESSION_DIR}/${1}.${FXA_TREE_NAME}" at="$FXA_TREE_PATH" base
   [[ "$at" =~ ^/home/agent/[a-z0-9-]+$ ]] || return 1
@@ -277,7 +270,7 @@ _tree_save() {
 }
 
 # _tree_diff <key> [slug]   The tree's change since its base, its paths under the tree's
-# name (a/pyfxa/...), so one file holds every repo. Only the named repo when one is given.
+# name, so one file holds every repo. Only the named repo when one is given.
 _tree_diff() {
   [ -z "$2" ] || [ "$(tr 'A-Z' 'a-z' <<< "$2")" = "$(tr 'A-Z' 'a-z' <<< "$PIPE_REPO_SLUG")" ] || return 0
   local n="$FXA_TREE_NAME" at="$FXA_TREE_PATH"

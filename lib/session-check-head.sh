@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The shared start of the session checks (session*.check.sh): the session library, a scratch
-# folder, and the controller functions they test. Sourced, not run.
+# The shared start of the session checks. Sourced, not run.
 set -u
 fail=0
 check() { # check <name> <want> <got>
@@ -16,7 +15,7 @@ source "$(dirname "$0")/turn-words.sh"; source "$(dirname "$0")/targets.sh"; sou
 eval "$(sed -n '/^worktree_filtered_status() {/,/^}/p;/^worktree_branch_for() {/,/^}/p' "$(dirname "$0")/worktree.sh")"
 _worktree_pull_if_remote() { :; }
 worktree_git_ok() { :; }
-_retry() { "$@"; }  # the scratch repo has no origin: no 3 s + 9 s backoff for each fetch
+_retry() { "$@"; }  # the scratch repo has no origin: no backoff for each fetch
 g() { git -c init.defaultBranch=main -c core.hooksPath=/dev/null "$@"; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 eval "$(sed -n '/^cmd_events() {/,/^}/p;/^cmd_diff() {/,/^}/p;/^_session_key() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"

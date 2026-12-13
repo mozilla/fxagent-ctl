@@ -1,5 +1,4 @@
 #!/bin/bash
-# 07-cleanup.sh: trim the golden image
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive

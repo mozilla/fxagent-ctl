@@ -1,12 +1,11 @@
 #!/bin/bash
-# vm-firecracker.sh: with FXA_FC_HOST set, runners whose name matches FXA_FC_NAMES
-# (default: Slack sessions) are Firecracker slots on that host (infra/firecracker/fc),
+# With FXA_FC_HOST set, runners whose name matches FXA_FC_NAMES
+# are Firecracker slots on that host,
 # restored from a snapshot with the FxA stack running. Other runners stay GCE
-# instances. Sourced by vm-gce.sh: ssh, put and pull are the GCE ones, pointed at
+# instances. ssh, put and pull are the GCE ones, pointed at
 # the slot's routed address by a per-host ssh entry.
-# The host runs on demand: a session's runner starts it when it is stopped
-# (FXA_FC_INSTANCE in FXA_FC_ZONE), and the host powers itself off after 30 idle
-# minutes (infra/firecracker/idle-stop.sh). When it cannot start, the runner is GCE.
+# The host runs on demand: a runner starts it when it is stopped,
+# and the host powers itself off when idle. When it cannot start, the runner is GCE.
 [ -n "${FXA_FC_HOST:-}" ] || return 0
 [ -n "${_FXA_VM_FC_LOADED:-}" ] && return 0
 _FXA_VM_FC_LOADED=1
@@ -19,11 +18,11 @@ _fc_ssh() {
     -o ConnectTimeout=20 "${USER}@${FXA_FC_HOST}" "$@"
 }
 _fc_raw() { _fc_ssh "sudo /usr/local/sbin/fc $*"; }
-# A stopped host has no slots: say so at once, not after a 20 s ssh timeout.
+# A stopped host has no slots: say so at once, not after an ssh timeout.
 _fc() { _fc_up && _fc_raw "$@"; }
 
 # _fc_up   The host answers ssh. A stopped host drops the probe, so every call would
-# wait the full 3 s: a miss is remembered for a minute.
+# wait the full timeout: a miss is remembered for a short time.
 _fc_up() {
   local down="${TMPDIR:-/tmp}/fxa-fc-down-${USER:-u}-${FXA_FC_HOST}"
   [ -f "$down" ] && [ $(( $(date +%s) - $(_mtime "$down") )) -lt 60 ] && return 1
@@ -31,7 +30,7 @@ _fc_up() {
   touch "$down"; return 1
 }
 
-# _fc_wake   Start the stopped host and wait until fc answers: about 35 s measured.
+# _fc_wake   Start the stopped host and wait until fc answers.
 # Any controller may start it; starting a running one changes nothing.
 _fc_wake() {
   local end=$(( $(date +%s) + ${FXA_FC_WAKE_SECONDS:-150} ))
@@ -77,9 +76,9 @@ vm_clone() {
 
 _fc_vm_exists() { [ -n "$(_fc_slot_of "$1")" ]; }
 _fc_vm_is_running() { _fc_vm_exists "$1"; }
-# _fc_refresh_wait   A snapshot rebuild (the oneshot fc-refresh, "activating" while it runs) on the host: wait for it
-# to end, so a restore never meets a half-built snapshot. Exit 1 when it runs past FXA_FC_REFRESH_WAIT seconds
-# (default 15 min). A failed probe boots as before.
+# _fc_refresh_wait   A snapshot rebuild on the host: wait for it
+# to end, so a restore never meets a half-built snapshot. Exit 1 when it runs past FXA_FC_REFRESH_WAIT seconds.
+# A failed probe boots as before.
 _fc_refresh_wait() {
   local end=$(( $(date +%s) + ${FXA_FC_REFRESH_WAIT:-900} )) said=""
   while [ "$(_fc_ssh 'systemctl is-active fc-refresh' 2>/dev/null)" = activating ]; do
@@ -104,7 +103,7 @@ _fc_vm_stop() { _fc_vm_delete "$1"; }
 _fc_vm_delete() {
   local name="$1" n="" list rc=0
   # A stopped host has no slots, so there is nothing to stop. Any other miss is an
-  # error: a slot left behind keeps the host up (fc-idle-stop sees it in use).
+  # error: a slot left behind keeps the host up.
   if _fc_up; then
     if list="$(_fc list)"; then
       n="$(printf '%s\n' "$list" | awk -F'\t' -v n="$(vm_name "$name")" '$2 == n { print $1 }')"
@@ -128,7 +127,7 @@ vm_list() {
   _fc list 2>/dev/null | awk -F'\t' '{ printf "%s\tRUNNING\t%s\tfirecracker\n", $2, $4 }' || true
 }
 
-# The snapshot refresh (infra/firecracker/refresh.sh) runs on the host from copies:
+# The snapshot refresh runs on the host from copies:
 # fc_install puts the repo's versions there, so the host cannot drift from main.
 fc_install() {
   local src dest
@@ -141,7 +140,7 @@ fc_install() {
 }
 
 # fc_status   The newest snapshot and the last refresh, as key=value lines. Each read
-# is kept in SESSION_DIR/.fc-status, so the hourly alerts see it while the host is off.
+# is kept, so a later reader sees it while the host is off.
 fc_status() {
   local out
   out="$(_fc_ssh 'l=$(readlink -f /fc/snap/latest); echo "snapshot=${l##*/}"; echo "commit=$(cat "$l/commit")"
@@ -157,7 +156,7 @@ fc_status() {
 }
 
 # fc_refresh_maybe   Wake the stopped host for a refresh when main changed yarn.lock after the
-# snapshot: else the first session after a quiet spell installs for 40 s or more. Once for each main.
+# snapshot: else the first session after a quiet spell installs dependencies first. Once for each main.
 fc_refresh_maybe() {
   _fc_up && return 0  # a running host refreshes on its own timer
   local snap root main mark="${SESSION_DIR}/.fc-refresh-main"
@@ -178,7 +177,7 @@ cmd_fc() {
       if _fc_up; then fc_status
       elif [ -f "${SESSION_DIR}/.fc-status" ]; then echo "# the runner host is stopped; last read:"; cat "${SESSION_DIR}/.fc-status"
       else echo "the runner host is stopped, and no status was read yet"; return 0; fi
-      # The hours since the last good refresh, or since the snapshot was made: what snapshot_age counts.
+      # The hours since the last good refresh, or since the snapshot was made.
       local t; t="$(sed -n 's/^ok_at=\([0-9][0-9]*\)$/\1/p' "${SESSION_DIR}/.fc-status" | head -1)"
       [ -n "$t" ] || t="$(sed -n 's/^made=\([0-9][0-9]*\)$/\1/p' "${SESSION_DIR}/.fc-status" | head -1)"
       [ -z "$t" ] || echo "age=$(( ($(date +%s) - t) / 3600 ))h" ;;

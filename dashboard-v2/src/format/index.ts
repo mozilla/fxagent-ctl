@@ -1,15 +1,15 @@
-// Text formatters. Pure: no store, no DOM.
+// Pure: no store, no DOM.
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c] ?? c);
 
 export const sentence = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
-// s is an age in seconds: "5m".
+// s is an age in seconds.
 export const age = (s: number): string =>
   s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 172800 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
 
-// "5m ago", or the date after a week, because "340d ago" is hard to place.
+// A relative age, or the date for an old time, because a large day count is hard to place.
 export const ago = (s: number | null | undefined): string =>
   s == null ? 'never' : s < 604800 ? `${age(s)} ago` : new Date(Date.now() - s * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
@@ -18,7 +18,7 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 export const short = (s: number | null | undefined): string =>
   s == null ? '' : s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 172800 ? `${(s / 3600).toFixed(1)}h` : `${Math.round(s / 86400)}d`;
 
-// e is an epoch in seconds. One formatter for all calls: toLocaleString builds a new one each time, about 10 times slower.
+// e is an epoch in seconds. One formatter for all calls: toLocaleString builds a new one each time, which is slow.
 const STAMP = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const stamp = (e: number | null | undefined): string => {
   if (e == null) return '';
@@ -29,7 +29,7 @@ export const stamp = (e: number | null | undefined): string => {
 // Days since an ISO time, or null.
 export const days = (iso: string | null | undefined): number | null => (iso == null ? null : (Date.now() - Date.parse(iso)) / 86400000);
 
-// "$1,284.50" fits a tile; from $10,000 the cents only add width.
+// A large amount drops the cents, which only add width.
 export const usd = (n: number | null | undefined): string => {
   if (n == null) return '—';
   const d = Math.abs(n) >= 10000 ? 0 : 2;
@@ -39,7 +39,7 @@ export const usd = (n: number | null | undefined): string => {
 export const tokn = (n: number | null | undefined): string =>
   n != null && n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n != null && n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n || 0);
 
-// "claude-opus-4-5-20251101[1m]" reads as "Opus 4.5 (1M)".
+// A model id as a short name.
 export const modelName = (m: string | null | undefined): string => {
   const l = /\[1m\]$/.test(m || '');
   return (m || 'unknown').replace(/\[1m\]$/, '').replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2')
@@ -62,10 +62,10 @@ export const prHref = (u: unknown): string => {
   return m && REPO_RE.test(m[1] ?? '') ? String(u) : '';
 };
 
-// "[README.md](/workspace/README.md:15)" reads as "README.md".
+// A Markdown link reads as its label.
 export const plainMd = (t: unknown): string => String(t ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '');
 
-// Agent replies are Markdown: escape first, then allow code, bold, italics, headings, lists and http(s) links.
+// Agent replies are Markdown: escape first, then allow a fixed set of marks.
 export function mdHtml(src: unknown): string {
   const blocks: string[] = [];
   const t = String(src ?? '').replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c: string) => {

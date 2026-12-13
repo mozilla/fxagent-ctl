@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that the runner's clone steps fail and name a repo that did not clone, in place of a WARN
-# (the profile workspace) or a 600 s pin timeout (a team stack).
+# (the profile workspace) or a pin timeout (a team stack).
 #   bash lib/clone-check.check.sh
 set -u
 fail=0

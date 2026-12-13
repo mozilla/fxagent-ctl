@@ -94,7 +94,7 @@ check "a repo set by hand wins" "/y/mine" "$(child_repo /y/mine /x/fxa)"
 eval "$(sed -n '/^_finish_push_and_pr() {/,/^}/p;/^_finish_env_gaps() {/,/^}/p' "$root/lib/finish.sh")"
 gh() { echo gh >> "$tmp/gh"; }; git() { echo git >> "$tmp/gh"; }
 : > "$tmp/gh"; out="$(PIPE_PR_OPEN=0 PIPE_PROFILE=monitor _finish_push_and_pr "$tmp" true 2>&1)"; rc=$?
-# With no handoff it stops before any git or gh call; with one, finish-diff.check.sh shows the patch path.
+# With no handoff it stops before any git or gh call.
 check "a read-only profile with no handoff pushes nothing" "1|0" "$rc|$(wc -l < "$tmp/gh" | tr -d ' ')"
 unset -f gh git
 check "a read-only profile loads with PR off" "PIPE_PROFILE=ro|PIPE_PR_OPEN=0|PIPE_REPO_SLUG=mozilla/blurts-server" \
@@ -231,7 +231,7 @@ vm_exec() { printf '%s\n' "${*: -1}" >> "$tmp/bootx"; }
 : > "$tmp/bootx"; SANDBOX_ROOT="$root" PIPE_PROFILE=monitor _gce_profile_boot r1 >/dev/null
 check "monitor's boot.sh goes to the runner" "1" "$(grep -c "base64 -d > /usr/local/sbin/profile-boot" "$tmp/bootx")"
 # Detached for real: the command returns while the script still runs, even with its output on a
-# pipe that ssh holds open. (setsid is Linux only: the docker leg of test.sh runs this.)
+# pipe that ssh holds open. (setsid is Linux only.)
 if command -v setsid >/dev/null; then
   slow="$(printf '#!/bin/bash\nsleep 3\n' | base64 | tr -d '\n')"
   c="$(sed -e "s#^echo '[^']*'#echo '$slow'#" -e "s#/usr/local/sbin/profile-boot#$tmp/pb#g" -e "s#/var/log/profile-boot.log#$tmp/pb.log#" "$tmp/bootx")"
@@ -252,7 +252,7 @@ check "a profile adds plain host names to the allowlist" " fonts.gstatic.com a.e
 check "a host that is not plain is refused" "1" "$(PIPE_EGRESS_EXTRA='a.example;rm' _profile_egress_extra >/dev/null 2>&1; echo $?)"
 
 # The profile's guide.md follows the FxA guide, after the repo list.
-# A record team's guide.md is its record's copy (profile_file).
+# A record team's guide.md is its record's copy.
 mkdir -p "$tmp/gt/gd"; printf '# Gd team guide\n' > "$tmp/gt/gd/guide.md"
 g="$(cd "$root" && SANDBOX_ROOT="$root" FXA_TEAMS_DIR="$tmp/gt" PIPE_PROFILE=gd bash -c 'source lib/config.sh >/dev/null 2>&1; source lib/agent.sh >/dev/null 2>&1; vm_guide_build session')"
 check "a team's guide is added to the session guide" "1" "$(grep -c '^# Gd team guide' <<< "$g")"

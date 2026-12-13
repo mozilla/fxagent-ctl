@@ -1,13 +1,12 @@
 #!/bin/bash
-# 11-gce-clone.sh: bake the FxA clone and node_modules. GCE only: Tart mounts
-# the host slot instead. The lock hash lets the boot unit skip yarn when the
-# lock did not move.
+# GCE only: Tart mounts the host slot instead. The lock hash lets a later
+# install be skipped when the lock did not move.
 set -euo pipefail
 
 echo "==> Cloning mozilla/fxa into /home/agent/fxa"
 sudo -u agent git clone --quiet https://github.com/mozilla/fxa.git /home/agent/fxa
 cd /home/agent/fxa
-# 03b-toolchain.sh installed main's .nvmrc Node; FxA's preinstall refuses any other.
+# The image already holds main's .nvmrc Node; FxA's preinstall refuses any other.
 [ "$(node -v | tr -d v)" = "$(tr -d 'v \n' < .nvmrc)" ] || { echo "==> ERROR: node $(node -v) is not .nvmrc $(cat .nvmrc); main moved during the build, run it again"; exit 1; }
 echo "==> Node: $(node --version) (.nvmrc $(cat .nvmrc))"
 sudo -u agent bash -c 'source /etc/agent-env.sh && yarn install --immutable' || {
@@ -33,7 +32,7 @@ for f in dist/libs/shared/l10n libs/accounts/email-renderer/public/locales/en \
 done
 # The auth-server tests need signing and VAPID keys, which git ignores.
 sudo -u agent bash -c 'source /etc/agent-env.sh && NODE_ENV=dev yarn workspace fxa-auth-server gen-keys' >/dev/null
-# Playwright browsers for the pinned version, in the agent's cache: agent-init's boot-time install never runs on GCE (/workspace is linked after that unit), and this saves a 1.3 GB download per boot.
+# Playwright browsers for the pinned version, in the agent's cache: agent-init's boot-time install never runs on GCE (/workspace is linked after that unit), and this saves a large download on each boot.
 sudo -u agent bash -c 'source /etc/agent-env.sh && cd /home/agent/fxa/packages/functional-tests && npx playwright install chromium firefox' \
   || { echo '==> ERROR: playwright install failed'; exit 1; }
 echo "==> Playwright browsers baked ($(du -sh /home/agent/.cache/ms-playwright | cut -f1))"

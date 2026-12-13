@@ -57,7 +57,7 @@ export function format(r: Route): string {
   return `#${parts.join('/')}${q.size ? `?${q}` : ''}`;
 }
 
-// The hash of a view's tab, as a rail link or the 1-7 keys go.
+// The hash of a view's tab.
 export const viewHash = (view: ViewId, tab = '') => format({ ...HOME, view, tab: tab || (viewOf(view).tabs[0]?.id ?? '') });
 
 export const LIVE_STATES = ['starting', 'active', 'wrapping'];
@@ -69,11 +69,11 @@ export const SESS_STATES: Record<string, string[]> = {
 export const sessTabOf = (state?: string) =>
   state === 'paused' ? 'paused' : LIVE_STATES.includes(state ?? '') ? 'live' : 'stopped';
 
-// #sessions with no tab: the first of live, paused, stopped that has a row.
+// #sessions with no tab: the first tab that has a row.
 export const firstSessTab = (states: (string | undefined)[]) =>
   ['live', 'paused', 'stopped'].find((t) => states.some((s) => SESS_STATES[t]!.includes(s ?? ''))) ?? 'live';
 
-// A pipeline link whose key fails BELT_KEY_RE: the view says "That link names no ticket." and never echoes it.
+// A pipeline link whose key fails BELT_KEY_RE: the view never echoes it.
 export const badPipeLink = (hash: string) => {
   const [v, sub, sel] = hash.replace(/^#/, '').split('?')[0]!.split('/');
   return v === 'pipeline' && sub !== 'board' && !!sel && !BELT_KEY_RE.test(dec(sel));

@@ -25,7 +25,7 @@ import { runBadge, statsNote } from '../shared/stats';
 import './overview.css';
 
 const SWATCH: Record<ChartColor, string> = { 'chart-1': 'bg-chart-1', 'chart-2': 'bg-chart-2', 'chart-3': 'bg-chart-3', 'chart-4': 'bg-chart-4', 'chart-5': 'bg-chart-5', 'chart-muted': 'bg-chart-muted' };
-// One formatter each: toLocaleDateString with options builds a new one each call, about 25 µs a call.
+// One formatter each: toLocaleDateString with options builds a new one each call.
 const DAY_FMT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }), TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const shortDay = (t: number) => DAY_FMT.format(t);
 const money = (v: number) => (v === 0 || Math.abs(v) >= 1 ? `$${Math.round(v)}` : usd(v));
@@ -204,7 +204,7 @@ function MainCard({ fs, range, note, now, metric, team }: P & { metric: Metric }
     const series: Series[] = [...(isR ? [] : [{ key: 'band', name: '25th to 75th percentile', color: 'chart-1' as const, mark: 'band' as const }]), { key: 'v', name, color: 'chart-1', mark: 'line' }];
     const title = isR ? `Share of pipeline runs that made a PR, by day, last ${n}` : `Median pipeline run, by day, last ${n}`;
     chart = !sp.days.some((d: J) => val(d) != null) ? <EmptyBox>No pipeline run in the last {n}.</EmptyBox> : (
-      // One stuck run would scale the axis to itself, so the axis stops at 3 times the typical day; the tip keeps the true value.
+      // One stuck run would scale the axis to itself, so the axis stops at a multiple of the typical day; the tip keeps the true value.
       <OvChart title={title} data={data} series={series} fmt={f} yMax={isR || !dm.length ? undefined : 3 * median(dm)!} onPick={go}
         summary={`${title}. ${data.filter((d) => d.v != null).length} days with a run.`}
         table={{ head: ['Day', name, ...(isR ? [] : ['25th to 75th percentile'])], rows: data.map((d) => [d.lbl, d.v == null ? 'none' : f(Number(d.v)), ...(isR ? [] : [d.band ? (d.band as number[]).map(f).join(' to ') : 'none'])]) }} />
@@ -316,7 +316,7 @@ function Activity({ range, note, team }: P) {
   const [runs, setRuns] = useState<{ runs: J[] | null; err: string | null }>({ runs: null, err: null });
   const tick = useApp((s) => s.feeds.full?.fetchedAt ?? 0), site = useApp((s) => (pipeSnap(s) as J)?.team?.jira_site);
   const last = useRef(''), fresh = useRef(false);
-  // A range change reads at once; a new snapshot reads again after 5 s, so a burst of frames gives one read.
+  // A range change reads at once; a new snapshot reads again after a wait, so a burst of frames gives one read.
   useEffect(() => {
     const d = { '7d': 7, '30d': 30, '90d': 90 }[range], at = `${range}:${team}`, wait = last.current === at ? 5000 : 0;
     const id = setTimeout(async () => {

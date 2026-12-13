@@ -46,7 +46,7 @@ export function useWidth(fallback = 640) {
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** A number counts to its new value once, in 300 ms; the first paint and reduced motion do not count. */
+/** A number counts to its new value once; the first paint and reduced motion do not count. */
 export function useTween(target: number | null, ms = 300) {
   const [shown, setShown] = useState(target);
   const on = useRef(target);

@@ -26,7 +26,7 @@ mkdir "$PIPE_LOCK_DIR"; touch -t "$(date -r $((now - 2400)) +%Y%m%d%H%M.%S 2>/de
 a="$(h .lock_age_seconds)"; check "a lock made 40 min ago is about 2400 s old" "yes" "$([ "$a" -ge 2395 ] && [ "$a" -le 2460 ] && echo yes || echo "no ($a)")"
 
 # The pass timer, from a systemctl on PATH.
-# show answers on the property name ($3), in the line shapes the manager VM prints (systemd 255).
+# show answers on the property name ($3), in the line shapes the manager VM prints.
 mkdir "$tmp/bin"; printf '#!/bin/sh\ncase "$1" in is-active) [ -e "%s/on" ] && [ "$3" = fxa-pass.timer ] ;; show) case "$3" in TimersCalendar) cat "%s/cal" ;; *) cat "%s/next" ;; esac ;; esac\n' "$tmp" "$tmp" "$tmp" > "$tmp/bin/systemctl"; chmod +x "$tmp/bin/systemctl"
 printf '%s\n' '{ OnCalendar=Sat,Sun *-*-* 07..19:04:00 America/New_York ; next_elapse=Sat 2026-10-24 11:04:00 UTC }' \
   '{ OnCalendar=Mon..Fri *-*-* 07..19:04/5:00 America/New_York ; next_elapse=Mon 2026-10-19 11:04:00 UTC }' > "$tmp/cal"

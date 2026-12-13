@@ -1,4 +1,4 @@
-// The reads and writes of the v1 endpoints: no-store, r.ok checked, JSON parsed, and {data} or {error}, never a throw.
+// Every call gives {data} or {error}, never a throw.
 export type Got<T = unknown> = { data: T; etag: string | null } | { error: string; status: number };
 
 export async function getJson<T = unknown>(url: string, init: RequestInit = {}): Promise<Got<T>> {

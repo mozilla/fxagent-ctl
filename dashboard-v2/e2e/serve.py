@@ -176,7 +176,7 @@ class Handler(server.Handler):
             for f in out:
                 self.wfile.write(server.sse(f))
             self.wfile.flush()
-            # No bye at the end: keep the stream open, with a ping in the 45 s that the client waits.
+            # No bye at the end: keep the stream open, with pings inside the client's dead-stream wait.
             while not out or out[-1]["event"] != "bye":
                 time.sleep(15)
                 self.wfile.write(server.sse({"event": "ping", "data": {"at": int(time.time())}}))

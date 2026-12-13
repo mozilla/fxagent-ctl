@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Offline check of `launch`: a launch needs the inflight label; a rebase round has its own cap of 5, is not in the 24 h
-# budget, and a refused launch writes no ledger line.
+# Offline check of `launch`: a launch needs the inflight label; a rebase round has its own cap, is not in the
+# launch budget, and a refused launch writes no ledger line.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

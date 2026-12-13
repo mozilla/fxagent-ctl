@@ -1,4 +1,4 @@
-// Only the selectors: test/golden.test.ts wants a golden result for each function here.
+// Only the selectors: a test wants a golden result for each function here.
 import type { Session, Store } from '../store/types';
 import * as fl from './floor';
 import * as pl from './pipeline';

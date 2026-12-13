@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Team records in the GCS state bucket. One object for each team,
-# teams/<name>.json, written only with --if-generation-match, so a stale write fails instead of
-# replacing a newer one. FXA_TEAMS_DIR caches each record with its generation (<name>.gen) and its
-# prompts (<name>/), and holds index.json, which the bot and the dashboard read.
-# With no FXA_GCE_PROJECT (a laptop, a check), the cache is the store.
 
 FXA_TEAMS_URI="${FXA_TEAMS_URI-${FXA_GCE_PROJECT:+gs://${FXA_GCE_PROJECT}-fxa-ai-fixme/teams}}"
 _TEAMS_PY() { FXA_RESERVED_TEAMS="$(pipeline_folder_teams | tr '\n' ' ')" python3 -I "${SANDBOX_ROOT}/lib/team_record.py" "$@"; }
@@ -17,7 +12,7 @@ _teams_remote_gen() {
   gcloud storage objects describe "${FXA_TEAMS_URI}/$1.json" --format='value(generation)' 2>/dev/null
 }
 
-# _teams_audit <action> <name> <old gen> <new gen> <old file> <new file>   One team_audit row (lib/db.sh):
+# _teams_audit <action> <name> <old gen> <new gen> <old file> <new file>   One team_audit row:
 # the actor, and the top-level keys that changed. A failed write warns; it never undoes the change.
 _teams_audit() {
   declare -F db_exec >/dev/null && command -v sqlite3 >/dev/null || return 0
@@ -38,7 +33,7 @@ _teams_audit_note() {
 # teams_secret_names <name>   The Secret Manager names the team's record uses (jira, runtime), one a line.
 teams_secret_names() { jq -r '[.secrets.jira // empty] + [.secrets.runtime[]?.secret] | .[]' "${FXA_TEAMS_DIR}/$1.json" 2>/dev/null; }
 
-# teams_secret_status <name>   {"<secret>": "present" | "missing"} for the team's secrets, as the manager reads them.
+# teams_secret_status <name>   {"<secret>": "present" | "missing"} for the team's secrets.
 teams_secret_status() {
   local s out="{}"
   for s in $(teams_secret_names "$1"); do
@@ -223,7 +218,7 @@ teams_create() {
   tmp="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")"
   local at; at="$(date +%s)"
   _TEAMS_PY stamp "$f" "$(_teams_actor)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp" || { rm -f "$tmp"; return 1; }
-  # Test files from a name deleted before teams_delete removed them must not count for the new team.
+  # Test files left under a deleted name must not count for the new team.
   rm -f "${FXA_TEAMS_DIR:?}/${name}.tested" "${FXA_TEAMS_DIR:?}/${name}.test.log" "${FXA_TEAMS_DIR:?}/${name}.test.pid"
   _teams_write "$name" "$tmp" 0; rc=$?
   [ "$rc" = 0 ] && _teams_audit create "$name" 0 "$(cat "${FXA_TEAMS_DIR}/${name}.gen" 2>/dev/null || echo unknown)" "" "$tmp"
@@ -300,9 +295,9 @@ teams_people_import() {
 }
 
 # _teams_runner_keys <old.json> <new.json>   The top-level keys that changed, other than the ones a
-# runner never reads (text, people, caps, Jira, PR rules, release, stamps).
+# runner never reads.
 _teams_runner_keys() {
-  # repos[].commits is read on the host only (finish), so it needs no new runner test.
+  # repos[].commits is read on the host only, so it needs no new runner test.
   jq -nr --slurpfile a "$1" --slurpfile b "$2" 'def host: if (.repos | type) == "array" then .repos |= map(if type == "object" then del(.commits) else . end) else . end;
     ($a[0] | host) as $o | ($b[0] | host) as $n
     | [(($o | keys) + ($n | keys)) | unique[]
@@ -341,7 +336,7 @@ teams_test() {
   [[ "$name" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "${FXA_TEAMS_DIR}/${name}.json" ] || { echo "ERROR: no team record ${name}; run profile sync" >&2; return 1; }
   gen="$(cat "${FXA_TEAMS_DIR}/${name}.gen" 2>/dev/null || true)"
   [[ "$gen" =~ ^[0-9]+$ ]] || { echo "ERROR: no generation for team ${name}; run profile sync" >&2; return 1; }
-  key="agent-tst$(head -c 48 /dev/urandom | base64 | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-5)"   # bounded: see llm_token_for
+  key="agent-tst$(head -c 48 /dev/urandom | base64 | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-5)"   # a bounded read: with SIGPIPE ignored, tr on an endless stream never stops
   f="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")"
   echo 'This is a test boot of the team. Reply with the one word: ready. Change nothing and run nothing.' > "$f"
   echo "== ${name} at generation ${gen}: booting ${key} (a few minutes)"
@@ -351,7 +346,7 @@ teams_test() {
     rm -f "$f"; echo "FAIL the runner did not start; see ${SESSION_DIR}/${key}.log"; echo "failed: team ${name} stays as it is"; return 1
   fi
   rm -f "$f"
-  # The dashboard's Stop sends TERM: stop the runner too, so a stopped test leaves nothing up.
+  # A Stop sends TERM: stop the runner too, so a stopped test leaves nothing up.
   trap '"$ctl" --backend gce stop "$key" >/dev/null 2>&1; echo "== stopped ${key}: the test was stopped"; echo "failed: team ${name} stays as it is (the test was stopped)"; exit 143' TERM
   if FXA_TRY_TURN_SECONDS="${FXA_TEAMS_TEST_SECONDS:-1200}" _session_try_wait "$ctl" "$key" && [ "${_TRY_LAST:-}" != error ]; then
     echo "ok   the runner booted and the agent answered"
@@ -448,7 +443,7 @@ teams_sync() {
     grep -qx "$n" <<< "$names" && continue
     # A store problem or an empty listing must not stop the FxA pipeline.
     [ "$n" != fxa ] || { echo "WARN: the store does not list team fxa; the cached record stays" >&2; continue; }
-    # A team deleted on another host: its routines go too, as teams_delete does. A store error keeps the
+    # A team deleted on another host: its routines go too. A store error keeps the
     # cached record, so the next sync tries again.
     routines_drop_team "$n" || { rc=1; continue; }
     rm -rf "${FXA_TEAMS_DIR:?}/${n}.json" "${FXA_TEAMS_DIR:?}/${n}.gen" "${FXA_TEAMS_DIR:?}/${n}"; echo "removed team ${n} (no longer in the store)"

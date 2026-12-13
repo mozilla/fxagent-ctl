@@ -12,14 +12,14 @@ export default defineConfig({
   // Tests in one file run on many workers too, so a long file does not hold one worker.
   fullyParallel: true,
   workers: process.env.CI ? 4 : undefined,
-  // One zone on every host, for the page and for serve.py's fixture days, so a day reads the same on the laptop and in CI.
+  // One zone on every host, for the page and for the fixture days, so a day reads the same on the laptop and in CI.
   use: { baseURL: `http://localhost:${port}`, timezoneId: zone },
   projects: [
     { name: 'chromium', testIgnore: ds, use: { ...devices['Desktop Chrome'] } },
     { name: 'ds', testMatch: ds, use: { ...devices['Desktop Chrome'], baseURL: `http://localhost:${dsPort}` } },
   ],
   webServer: [
-    // The built app and the fixture API, through dashboard/server.py's Handler.
+    // The built app and the fixture API.
     {
       command: `python3 e2e/serve.py --port ${port}`,
       env: { TZ: zone },

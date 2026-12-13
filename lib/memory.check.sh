@@ -8,9 +8,9 @@ tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
 g() { git -c init.defaultBranch=main -c user.name=t -c user.email=t@example.com "$@"; }
 _retry() { "$@"; }
 _mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
-# The host's git config can sign each commit (about 0.2 s each), and the lock checks need no 2 s poll.
+# The host's git config can sign each commit, which is slow, and the lock checks need no poll wait.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 FXA_MEMORY_LOCK_POLL=0.2
-# macOS /usr/bin/git is an xcrun shim that adds about 20 ms to each of some 400 calls.
+# macOS /usr/bin/git is an xcrun shim that slows each of the many calls.
 # A wrapper, not a symlink: a symlinked git takes $tmp as its prefix and loses its exec-path and templates.
 xg="$(xcrun -f git 2>/dev/null || true)"; [ -x "$xg" ] && mkdir -p "$tmp/bin" && printf '#!/bin/sh\nexec "%s" "$@"\n' "$xg" > "$tmp/bin/git" && chmod +x "$tmp/bin/git" && PATH="$tmp/bin:$PATH"
 export FXA_MEMORY_LOG="$tmp/memory.jsonl"
@@ -199,7 +199,7 @@ memory_collect agent-p3 "$tmp/c.json" stop fxa 1 "" mozilla/fxa 2>/dev/null
 check "a tainted run's confirmation renews nothing" "0" "$(grep -c "${pid}" "$tmp/clone/repos/mozilla__fxa/INDEX.md")"
 memory_collect agent-p4 "$tmp/c.json" stop fxa 0 "" mozilla/fxa 2>/dev/null
 check "an untainted run's confirmation brings it back" "1" "$(grep -c "${pid}" "$tmp/clone/repos/mozilla__fxa/INDEX.md")"
-# Both callers run with set -euo pipefail: a save must not end the caller, leave the lock, or skip its commit.
+# The callers run with set -euo pipefail: a save must not end the caller, leave the lock, or skip its commit.
 strict_save() { local h0 rc=0; h0="$(g -C "$tmp/remote.git" rev-parse main)"
   # A plain command: in a || or && list, set -e is off inside the subshell too.
   ( set -euo pipefail; FXA_MEMORY_USE_FILE="${SU:-}" memory_collect "$@" 2>/dev/null ); rc=$?

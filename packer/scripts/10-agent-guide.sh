@@ -1,11 +1,9 @@
 #!/bin/bash
-# 10-agent-guide.sh: install the agent guide and the quick reference into the golden image
 set -euo pipefail
 
 echo "==> Installing VM agent guide and context files..."
 
-# Built by vm_guide_build (VM_AGENT_GUIDE.md plus guide/pipeline.md) and staged
-# to /tmp/vm-agent-guide.md by the `file` provisioner in fxa-dev.pkr.hcl.
+# The image build stages the guide in /tmp before this script runs.
 
 if [ ! -f /tmp/vm-agent-guide.md ]; then
   echo "ERROR: /tmp/vm-agent-guide.md missing. The packer `file` provisioner must run first." >&2

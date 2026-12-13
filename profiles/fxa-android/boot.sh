@@ -1,9 +1,5 @@
 #!/bin/bash
-# profiles/fxa-android/boot.sh: start the Android emulator with Fenix beside the FxA stack. The
-# fxa-dev-android image holds the SDK, the AVD `fxa`, the Fenix build (13-android.sh), and Nightly (03b-toolchain.sh).
-# The controller runs it once as root on the runner, detached, after the egress firewall. The
-# emulator and Fenix run only as agent. Log: /var/log/profile-boot.log.
-# Done: /run/fxa-profile/ready, or failed.
+# Runs once as root on the runner, after the egress firewall. The emulator and Fenix run only as agent.
 set -uo pipefail
 A=/home/agent APK=/home/agent/fenix-debug.apk PKG=org.mozilla.fenix.debug
 R=/run/fxa-profile READY=/run/fxa-profile/ready FAIL=/run/fxa-profile/failed
@@ -36,7 +32,7 @@ step "Fenix"
 adb_ shell pm list packages | grep -q "$PKG" || adb_ install -r "$APK" > /dev/null || die "could not install Fenix"
 
 step "adb reverse"
-# The device's localhost reaches the runner's stack, which the pairing specs and Fenix's server override use.
+# The device's localhost reaches the runner's stack.
 as_agent "cd $A/fxa && bash _scripts/adb-reverse.sh" > /dev/null 2>&1 || die "adb reverse failed"
 step "$(adb_ reverse --list | wc -l) ports reversed"
 

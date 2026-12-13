@@ -1,16 +1,16 @@
-// Serves the fxa-settings prod build that <dir>/current points to on :3000, as the
+// Serves the fxa-settings prod build that <dir>/current points to, as the
 // content server would, with the network throttled here: no proxy, so no proxy bugs.
 //   node serve.js <dir> <profile: mobile|desktop|none> [port]
 // Each chunk goes out only after the last one is written, so a body always arrives whole.
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
 const [dir, profile = 'mobile', port = 3000] = process.argv.slice(2);
-// Lighthouse's slow 4G (150 ms, 1.6 Mbit/s) and a fast desktop line.
+// Lighthouse's slow 4G and a fast desktop line.
 const PROFILES = { mobile: { rtt: 150, mbit: 1.6 }, desktop: { rtt: 40, mbit: 10 }, none: { rtt: 0, mbit: 0 } };
 const { rtt, mbit } = PROFILES[profile] || PROFILES.mobile;
 const perMs = (mbit * 1e6) / 8 / 1000; // bytes a millisecond; 0 is no limit
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ftl': 'text/plain; charset=utf-8', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
-// The content server's config, read once from the live page on :3030 (perf.sh saves it).
+// The content server's config, read once from the live page.
 const live = fs.existsSync(path.join(dir, 'live.html')) ? fs.readFileSync(path.join(dir, 'live.html'), 'utf8') : '';
 const cfg = (live.match(/name="fxa-config" content="([^"]*)"/) || [])[1] || '';
 const fill = (h) => h.replace('__SERVER_CONFIG__', cfg).replace(/__(AUTH|OAUTH|SENTRY)_URL_PRECONNECT__/g, '')

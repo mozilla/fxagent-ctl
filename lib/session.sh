@@ -1,9 +1,4 @@
 #!/bin/bash
-# session.sh: owner-steered agent sessions with no Jira ticket (the Slack front door).
-# A session is one branch named after its key and one Claude session on a GCE
-# runner, with no pool slot. Each steer turn is `claude -p --resume` there.
-# The record under FXA_SESSION_DIR is the only state; the bot keeps none.
-#
 # Map (file order; session-map.check.sh checks each name):
 #   record       session_get session_set _session_write session_live _session_records
 #   prompts      _session_first_prompt _session_resume_prompt _session_wrapup_prompt _session_wrapup_steps
@@ -61,8 +56,8 @@ session_set() {
 _session_write() {
   local key="$1" filter="$2" f; f="$(_session_file "$key")"; shift 2
   local args=(); [ $# -gt 0 ] && args=("$@")
-  # Serialized: events, steer, and the finish job all write the record, and a
-  # lost write can reopen a closed turn. A lock older than 10 s belongs to a dead writer.
+  # Serialized: several commands write the record, and a
+  # lost write can reopen a closed turn. A stale lock belongs to a dead writer.
   local lock="${f}.wlock" tmp rc=0
   while ! mkdir "$lock" 2>/dev/null; do
     [ -d "$lock" ] && [ $(( $(date +%s) - $(_mtime "$lock" 2>/dev/null || date +%s) )) -gt 10 ] && rmdir "$lock" 2>/dev/null
@@ -283,7 +278,7 @@ ${vline}
 EOF
 }
 
-# The quiet turn before a pause (session_idle_sweep): the notes only, no reply.
+# The quiet turn before a pause: the notes only, no reply.
 _SESSION_HANDOFF_PROMPT='This session is about to pause. Update /workspace/.fxa-thread-notes.md so the next
 session in this thread can continue from it alone: the goal, decisions and why,
 what is built and verified, open questions, and the next step, at most 25 lines.
@@ -315,7 +310,7 @@ EOF
 }
 
 # session_try --prompt <text> | --prompt-file <f>  [--then <text>]...  [--keep]
-# A throwaway session for trying the agent: owner U-DRYRUN (Stats leaves it out). It
+# A throwaway session for trying the agent: owner U-DRYRUN. It
 # prints each turn's reply, the usage by model and what each subagent did, then stops
 # the session (--keep leaves it up). The bot is not involved, so this polls events itself.
 session_try() {
@@ -365,7 +360,7 @@ _session_try_wait() {
       _TRY_CUR="$(jq -r ".cursor // ${_TRY_CUR:-0}" <<< "$out" 2>/dev/null || echo "${_TRY_CUR:-0}")"
       # _TRY_LAST: the event that ended the wait, so a caller can tell an answer from an error.
       _TRY_LAST="$(jq -r '[.events[]? | select(.type == "turn_end" or .type == "question" or .type == "error")] | last | .type // empty' <<< "$out" 2>/dev/null || true)"
-      # _TRY_SHIP: the turn's 'ship:' line, which the bot acts on (askedShip).
+      # _TRY_SHIP: the turn's 'ship:' line, which the bot acts on.
       _TRY_SHIP="$(jq -r '[.events[]? | select(.type == "turn_end")] | last | .ship // empty' <<< "$out" 2>/dev/null || true)"
       [ -n "$_TRY_LAST" ] && return 0
       jq -e '.state == "failed" or .state == "stopped"' <<< "$out" >/dev/null 2>&1 && { echo "ERROR: the session ended: $(jq -r .state <<< "$out")" >&2; return 1; }
@@ -395,7 +390,7 @@ session_thread_id() {
 }
 
 # _thread_usage <key>   The key's Slack thread as JSON: its sessions, turns and minutes of
-# work (finished turns), for !usage. No dollars: those stay with the operator.
+# work (finished turns). No dollars: those stay with the operator.
 _thread_usage() {
   local tid keys k files=""; tid="$(session_get "$1" thread)"
   _thread_ok "$tid" && keys="$(thread_get "$tid" sessions)"
@@ -425,9 +420,8 @@ _thread_summary() {
     "  total: \(length) sessions, llm $\(([.[] | $usd[.key] // 0] | add // 0) * 100 | round / 100), compute $\(([.[] | (.compute_usd // 0 | tonumber)] | add // 0) * 100 | round / 100)"'
 }
 
-# session_report <key | thread ID | ts | Slack link>   One run, start to end: the quick
-# answer, the boot, each turn, the conversation, usage by model, the subagents,
-# errors. For a thread, the thread's sessions and total cost come first, then its newest session.
+# session_report <key | thread ID | ts | Slack link>   One run, start to end.
+# For a thread, the thread's sessions and total cost come first, then its newest session.
 session_report() {
   local key="$1" st="${FXA_AGENT_STATE:-$HOME/.fxa-agent-sessions.json}" ask tgz t tid
   case "$key" in
@@ -567,7 +561,7 @@ EOF
     return
   fi
   # Claude: the review and the write-up run in subagents (agents/), on a smaller model and a small context;
-  # in the main context each costs over 1 M tokens.
+  # in the main context each costs far more tokens.
   local review write
   if [ "$(session_get "$1" runtime 2>/dev/null || true)" = codex ]; then
     review="Run $(runtime_skill_ref fxa-review-quick) on 'git diff \$(git merge-base HEAD origin/main)' plus
@@ -634,7 +628,7 @@ _session_dirty_trees() {
 # _session_media_scrub <dir>   Leave only plain media files with safe names and
 # a sane size. Symlinks would let a sandbox point ffmpeg's output at a host file;
 # a newline in a name would split the one-per-line list the bot reads. A text file
-# (.log .txt .csv .json) is capped at 2 MB; .har is not a type here, as it holds cookies.
+# is capped; .har is not a type here, as it holds cookies.
 _session_media_scrub() {
   local dir="$1" f
   find "$dir" -mindepth 1 \( ! -type f -o -links +1 \) -exec rm -rf {} + 2>/dev/null
@@ -671,7 +665,7 @@ _thread_file() { printf '%s/thread-%s.json' "$SESSION_DIR" "${1/:/-}"; }
 _thread_notes() { printf '%s/thread-%s.notes.md' "$SESSION_DIR" "${1/:/-}"; }
 # A thread with no record yet is empty, not an error: callers run under set -e.
 thread_get() { jq -r --arg f "$2" '.[$f] // empty' "$(_thread_file "$1")" 2>/dev/null || true; }
-# thread_set <thread> <field> <value>...   One writer at a time is enough: only task and the finish job write it.
+# thread_set <thread> <field> <value>...   No lock: its writers do not run at the same time.
 thread_set() {
   local f t filter='.' i=0; f="$(_thread_file "$1")"; shift
   local -a args=()
@@ -688,7 +682,7 @@ _thread_save_notes() {
   else session_set "$1" notes_stale 1; fi
 }
 # _session_handoff_busy <key>   0 while the quiet handoff turn still runs. One
-# that ended, or ran past 5 min, is marked done.
+# that ended, or ran too long, is marked done.
 _session_handoff_busy() {
   [ "$(session_get "$1" handoff)" = running ] || return 1
   if [ $(( $(date +%s) - $(session_get "$1" handoff_at || echo 0) )) -lt 300 ] \
@@ -700,7 +694,7 @@ _session_handoff_busy() {
 # _session_valid_sid <id>   A conversation id from the transcript, which the agent can write.
 _session_valid_sid() { [[ "${1:-}" =~ ^[A-Za-z0-9-]{8,64}$ ]]; }
 
-# _session_run_cap <key>   The run's LLM cap in USD: the session's own (a routine's max_usd), at most the
+# _session_run_cap <key>   The run's LLM cap in USD: the session's own, at most the
 # host's FXA_LLM_RUN_CAP_USD. No own cap: the host's. A bad value fails, not a silent ceiling.
 _session_run_cap() {
   local c m="${FXA_LLM_RUN_CAP_USD:-50}"; c="$(session_get "$1" cap_usd 2>/dev/null || true)"
@@ -773,7 +767,7 @@ claude -p --resume ${sid} --permission-mode bypassPermissions${_CLAUDE_TOOLS_FLA
 STEER
     fi
   ) || { rm -rf "$tmp"; return 1; }
-  # One ssh: unpack the files as the agent and start the turn. Two cost ~1.8 s more.
+  # One ssh: unpack the files as the agent and start the turn.
   # Only the launch is backgrounded: a background job's stdin is /dev/null, so tar must not be in it.
   ( cd "$tmp" && COPYFILE_DISABLE=1 tar --no-xattrs -cf - ./.fxa-steer-msg.txt ./.fxa-auto-token ./.fxa-steer.sh $([ -d .fxa-ci ] && echo ./.fxa-ci) $([ -f .fxa-pr-body-current.md ] && echo ./.fxa-pr-body-current.md) ) \
     | vm_exec "$name" sudo -u agent bash -c 'cd /workspace && tar -xf - && { nohup setsid bash /workspace/.fxa-steer.sh >/dev/null 2>&1 < /dev/null & }' \
@@ -820,7 +814,7 @@ for p in $a; do kill -KILL -- "-$p" 2>/dev/null; done
 echo "stopped$g"'
 
 # session_interrupt_tool <key>   Ctrl-C for the agent's running Bash command: SIGINT, then KILL
-# after 10 s. The turn goes on, and Claude reads a failed tool result. Codex is refused: its
+# after a wait. The turn goes on, and Claude reads a failed tool result. Codex is refused: its
 # commands run in another process tree.
 session_interrupt_tool() {
   [ "$(session_get "$1" runtime)" != codex ] || { echo "ERROR: $1: Stop command works only in a Claude session" >&2; return 2; }
@@ -866,8 +860,8 @@ _session_steer_unshown() {
 _SESSION_OUT_JQ='fromjson? | .message.content[]? | select(type == "object" and .type == "tool_result")
   | .content // "" | if type == "array" then map(.text? // "") | join("\n") else tostring end'
 # The runner side of session tail, as uid agent with $q, $pat and $n set: the last tool output, each
-# running Bash call's output file (see _SESSION_TOOL_STOP), and the run.sh --bg log. A line is cut at
-# 4000 bytes here; the host masks, then cuts at 500, so a secret split by this cut is never shown.
+# running Bash call's output file (see _SESSION_TOOL_STOP), and the run.sh --bg log. A line is cut here at
+# more bytes than the host shows; the host masks, then cuts, so a secret split by this cut is never shown.
 _SESSION_TAIL='cd /workspace || exit 0
 echo "== last tool output"; tail -n 2000 .fxa-auto-claude.jsonl 2>/dev/null | jq -R -r "$q" 2>/dev/null | cut -c1-4000 | tail -n "$n"
 c=$(pgrep -f "$pat" | paste -sd, -)
@@ -876,7 +870,7 @@ for p in $([ -n "$c" ] && pgrep -P "$c"); do o=$(readlink "/proc/$p/fd/1") || co
 [ -s .fxa-functional-job/log ] && { echo "== background test run"; cut -c1-4000 .fxa-functional-job/log | tail -n "$n"; }
 true'
 
-# _session_out_mask   Each line from a runner, masked as the watch page masks it and cut at 500 characters.
+# _session_out_mask   Each line from a runner, masked and cut.
 _session_out_mask() {
   jq -R -r --slurpfile vals <(_session_secret_values) "${_SESSION_MASK_JQ} mask | .[0:500]" 2>/dev/null \
     || echo "(not shown: I could not load the team's secrets, so I cannot hide them in this output)"
@@ -890,7 +884,7 @@ _session_out_logged() {
   printf '%s\n' "$4"
 }
 
-# session_tail <key> [lines] [slack user]   The end of the agent's output, for "Show output". Read only.
+# session_tail <key> [lines] [slack user]   The end of the agent's output. Read only.
 session_tail() {
   local n="${2:-40}" out=""
   [[ "$n" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$n" -le 200 ] || { echo "ERROR: --lines takes 1 to 200" >&2; return 2; }
@@ -901,7 +895,7 @@ ${_SESSION_TAIL}" </dev/null 2>/dev/null | _session_out_mask)" \
   _session_out_logged "$1" "output (tail)" "${3:-}" "$out"
 }
 
-# session_log_grep <key> [slack user]   The tool output lines that hold the word on stdin (grep -F, the last 40):
+# session_log_grep <key> [slack user]   The tool output lines that hold the word on stdin (grep -F, the last matches):
 # from the runner, or from the saved claude.tgz of a stopped session, streamed and never unpacked.
 session_log_grep() {
   local w="" out="" tgz="${SESSION_DIR}/$1.claude.tgz" t=()
@@ -926,7 +920,7 @@ IFS= read -r w; cd /workspace && tail -c 104857600 .fxa-auto-claude.jsonl 2>/dev
 }
 
 # The runner side of !sh. The command comes on stdin and never becomes part of a script. It runs as the agent
-# in a session of its own, with a fixed PATH and no rc files, for 100 s at most (inside the session lock's 120 s).
+# in a session of its own, with a fixed PATH and no rc files, with a time limit that is inside the session lock's.
 # At the end, every process left in that session is killed, so `nohup x &` does not outlive it. The exit code
 # goes to stderr, so the command's output cannot forge it.
 _SESSION_SH_RUN='exec 3<&0 </dev/null; cd /workspace 2>/dev/null || cd /home/agent 2>/dev/null
@@ -937,7 +931,7 @@ p=$!; exec 3<&-; rc=0; wait "$p" || rc=$?; pkill -KILL -s "$p" 2>/dev/null; echo
 # Prints "exit <n> in <s>s" and the masked output. Refused (exit 1, "refused: ...") unless the session runs with
 # no turn open and the person is its owner or a team admin; on a team with runtime secrets, only a team admin.
 # The bot passes --admin only for a team admin. The output waits in <key>.sh-note for the next person's
-# message, whose turn then has no admin role (cmd_steer).
+# message, whose turn then has no admin role.
 session_sh() {
   local key="$1" by="$2" adm="$3" c="" err="" t0 rc out note="${SESSION_DIR}/${1}.sh-note" nonce
   c="$(head -c 2001)" || true
@@ -966,7 +960,7 @@ session_sh() {
   printf 'exit %s in %ss%s\n%s\n' "${rc:-none}" "$t0" "$lim" "$out"
 }
 
-# The runner side of the job check in each events poll: one line for each of the first 3 jobs that run.sh --bg
+# The runner side of the job check in each events poll: one line for each of the first few jobs that run.sh --bg
 # registered in .fxa-jobs/ (each file "pid start log"): "@@job <name> <pid> <start> <1 runs|2 past 2 h|0 ended>".
 # A job runs only while a pid of uid agent with the recorded start time lives, so a planted pid 1 never counts.
 _SESSION_JOBS='t=$(date +%s); k=0
@@ -979,7 +973,7 @@ for f in /workspace/.fxa-jobs/*; do [ -f "$f" ] && [ ! -L "$f" ] || continue; [ 
 _SESSION_JOBS_MAX_NOTES=2
 
 # _session_jobs <key> <@@job lines>   Each job the host saw run that has now ended: a history line and, when no
-# turn is open (an open turn waits on it with run.sh wait), a job_done event and, at most twice for each human
+# turn is open (an open turn waits on it with run.sh wait), a job_done event and, a capped number of times for each human
 # message, a host note with its masked log tail for the next turn. No person wrote the note, so its turn has
 # no admin. Prints the events (a JSON array).
 _session_jobs() {
@@ -1011,8 +1005,8 @@ _session_jobs() {
   printf '%s\n' "$ev"
 }
 
-# session_boots [days]   Each boot in the last days (default 2), oldest first, with its steps of
-# 4 s or more, then the median: what the slow_boot alert counts.
+# session_boots [days]   Each boot in the last days , oldest first, with its slow
+# steps, then the median.
 session_boots() {
   local days="${1:-2}"
   [[ "$days" =~ ^[0-9]+$ ]] || { echo "usage: session boots [days]" >&2; return 1; }
@@ -1026,7 +1020,7 @@ session_boots() {
 }
 
 # session_idle_sweep   Pause every active session with no open turn, nothing queued, and no activity for
-# FXA_SESSION_IDLE_SECONDS (10 min: the prompt cache is cold after 5, so a longer wait saves nothing on resume).
+# FXA_SESSION_IDLE_SECONDS (the prompt cache is cold by then, so a longer wait saves nothing on resume).
 # Stop saves the work and the conversation, and deletes the runner; a reply resumes it.
 session_idle_sweep() {
   local f key st now idle="${FXA_SESSION_IDLE_SECONDS:-600}"; now="$(date +%s)"
@@ -1038,14 +1032,14 @@ session_idle_sweep() {
     if [ "$(jq -r '.runner_left // ""' "$f")" = 1 ] && [ $(( now - $(jq -r '.stopped_at // 0' "$f") )) -ge 300 ]; then
       _session_lock "$key" || continue
       if agent_stop "$(worktree_branch_for "$key")" >/dev/null 2>&1; then session_set "$key" runner_left 0 && echo "deleted the runner of ${key}"
-      # Once per session: the sweep retries every minute.
+      # Once per session: the sweep retries.
       elif [ "$(jq -r '.runner_left_logged // ""' "$f")" != 1 ]; then
         errors_record session runner_left "$key" "idle sweep" "the runner delete failed again; each sweep retries it" "" 2>/dev/null || true
         session_set "$key" runner_left_logged 1
       fi
       _session_unlock "$key"; continue
     fi
-    # A pause nobody came back to in a day is over: stopped. A reply still resumes it from the saved work.
+    # A pause nobody came back to is over: stopped. A reply still resumes it from the saved work.
     # So is pr_open, a state that older records hold: a resume from stopped keeps the PR's branch.
     st="$(jq -r .state "$f")"
     if { [ "$st" = paused ] || [ "$st" = pr_open ]; } && [ $(( now - $(jq -r '.last_activity // 0 | tonumber? // 0 | floor' "$f") )) -ge "${FXA_SESSION_PAUSED_SECONDS:-86400}" ]; then
@@ -1062,7 +1056,7 @@ session_idle_sweep() {
     if _session_desktop_in_use "$key"; then session_set "$key" last_activity "$now"; continue; fi
     # So is a test or verify run the agent left in the background (run.sh --bg).
     if _session_job_running "$key"; then session_set "$key" last_activity "$now"; continue; fi
-    # So is a smoke run the host follows (session_smoke_watch); a mark older than 90 min is a dead watcher's.
+    # So is a smoke run the host follows; a mark older than 90 min is a dead watcher's.
     if [ -n "$(find "$SESSION_DIR" -maxdepth 1 -name "${key}.watch-*" -mmin -90 2>/dev/null | head -1)" ]; then session_set "$key" last_activity "$now"; continue; fi
     # So is a background subagent the last turn left running: the agent goes on when it reports (60 min at most).
     if [ "$(jq -r '.bg_open // "0"' "$f")" != 0 ] && [ $(( now - $(jq -r '.turn_ended_at // 0 | tonumber? // 0 | floor' "$f") )) -lt 3600 ]; then session_set "$key" last_activity "$now"; continue; fi
@@ -1118,7 +1112,7 @@ session_backup() {
 }
 
 # session_prune   Retention: delete what a session left on the host (its prompt and thread text, history,
-# transcript, patch, media) FXA_SESSION_RETAIN_DAYS (30) after its last activity, then thread records no session
+# transcript, patch, media) FXA_SESSION_RETAIN_DAYS after its last activity, then thread records no session
 # uses, the MCP call log's old lines (they hold tool arguments), and old per-run token files. Prints each key it
 # deleted, so the bot forgets those threads too. Live sessions are never touched.
 session_prune() {
@@ -1145,7 +1139,7 @@ session_prune() {
     # The gateway writes .at as an ISO time: compare it as a date, because a string sorts above any number.
     jq -c --argjson c "$cutoff" 'select((.at // 0 | if type == "number" then . else (fromdate? // 0) end) >= $c)' "$calls" > "$t" 2>/dev/null && mv "$t" "$calls" || rm -f "$t"
   fi
-  # The LLM proxy's call log keeps 90 days, for spend trends past the sessions' 30.
+  # The LLM proxy's call log keeps longer than the sessions, for spend trends.
   # ponytail: a call the proxy appends during this rewrite is lost; rotate by month if that matters.
   local usage="${FXA_LLM_PROXY_DIR:-$HOME/.claude/state/llm-proxy}/usage.jsonl"
   if [ -s "$usage" ]; then
@@ -1169,8 +1163,8 @@ session_prune() {
   return 0
 }
 
-# _session_lock <key>   One writer per session: steer, the queue drain, and Open PR
-# all start turns. A lock older than 2 min belongs to a crashed holder.
+# _session_lock <key>   One writer per session: several commands
+# start turns. A stale lock belongs to a crashed holder.
 _session_lock() {
   local d="${SESSION_DIR}/$1.lock"
   _lock_take_stale "$d" 120
@@ -1226,7 +1220,7 @@ _SESSION_STEPS_JQ="if .type == \"assistant\" then (.parent_tool_use_id // null) 
 # The live status's own events, from one Claude transcript line: the main
 # agent's todo list (its /workspace/.fxa-todo.md, or TodoWrite where Claude Code
 # has it) and subagents, every edit with its line counts, and test,
-# lint and type-check counts read from the last 4 KB of a tool's output. Tool
+# lint and type-check counts read from the end of a tool's output. Tool
 # output itself never leaves: only the counts.
 _SESSION_LIVE_JQ='(.parent_tool_use_id // null) as $p
   | if .type == "assistant" then (.message.content[]? | select(.type? == "tool_use") | .input as $i | .id as $id
@@ -1291,14 +1285,14 @@ _SESSION_DIFFSTAT_SH='n() { git diff --numstat "${1:-$(git merge-base HEAD origi
 _session_watch() {
   # A checked-out PR counts from the PR head it booted at; any other session from origin/main (the stat's default).
   local base=""; [ -z "$(session_get "$1" checkout)" ] || base="$(session_get "$1" base_sha)"
-  # Beside the tail, the diffstat every 15 s, printed only when it changed. When HEAD moves (a rebase,
+  # Beside the tail, the diffstat on a timer, printed only when it changed. When HEAD moves (a rebase,
   # a rebuild on a PR head), fetch main once, so the count and the turn's file count use a fresh origin/main.
   # ponytail: main only; a session with another PR base counts from main.
   local loop="p=; h=; while :; do c=\"\$(git rev-parse -q HEAD 2>/dev/null)\"; [ \"\$c\" = \"\$h\" ] || { [ -z \"\$h\" ] || timeout 20 git fetch -q origin main 2>/dev/null; h=\$c; }
     n=\"\$(bash -c $(printf %q "$_SESSION_DIFFSTAT_SH") _ $(printf %q "$base"))\"; [ \"\$n\" = \"\$p\" ] || { p=\$n; printf '%s\\n' \"\$n\"; }; sleep 15; done"
   _session_sh "$(worktree_branch_for "$1")" "cd /workspace && { timeout 1800 tail -q -n 0 -F .fxa-auto-claude.jsonl .fxa-auto-stream.jsonl & timeout 1800 bash -c $(printf %q "$loop") & wait; } 2>/dev/null" \
     | jq --unbuffered -R -c "$_SESSION_WATCH_JQ" | _session_mask_json \
-    || true # the watch ends when its runner stops or after 30 min; neither is a failure
+    || true # the watch ends when its runner stops or at its time limit; neither is a failure
 }
 
 # The watch page's events, from one runner line: what a Claude Code terminal shows.
@@ -1338,7 +1332,7 @@ fromjson? | (.parent_tool_use_id != null) as $sub
   elif .type == "result" then {t: "turn_end", secs: ((.duration_ms // 0) / 1000 | floor), cost: (.total_cost_usd // null), error: (.is_error // false)}
   else empty end'
 
-# _session_view <key>   The running session as watch-page events, the last 300
+# _session_view <key>   The running session as watch-page events, the last
 # transcript lines first, then live: the reply as it is written, each tool call and result.
 _session_view() {
   _session_sh "$(worktree_branch_for "$1")" 'cd /workspace && { timeout 1800 tail -n 300 -F .fxa-auto-claude.jsonl & timeout 1800 tail -n 0 -F .fxa-auto-stream.jsonl & wait; } 2>/dev/null' \
@@ -1354,8 +1348,8 @@ _session_mask_json() {
 }
 
 # _session_secret_values   The team's runtime secret values as JSON strings, for the exact-value mask:
-# each whole value, and each line of 12 or more characters (one line of a PEM in a log). A short value
-# would mask common words, so values under 8 characters are left to the prefix mask. A read that fails
+# each whole value, and each long line of it (one line of a PEM in a log). A short value
+# would mask common words, so short values are left to the prefix mask. A read that fails
 # prints false, which makes the mask stop with no output: an unmasked secret must never reach Slack.
 _session_secret_values() {
   local pair v
@@ -1405,7 +1399,7 @@ _session_boot_step() {
   l="$(_session_boot_label "$l")"; echo "${l:-preparing}"
 }
 
-# A session's boot job and a pipeline launch send their output through this:
+# Boot and launch output goes through this:
 # the log as written (appended), plus each line with its seconds since the
 # start in a .tsv beside it, for the timings.
 # shellcheck disable=SC2016  # perl code, not shell
@@ -1491,7 +1485,7 @@ _session_fold() {
 
 # session_media <key> <dir>   Copy the images, videos, patches and text files the agent saved in
 # /workspace/.fxa-auto-media into <dir>, and list them. Media types only, top
-# level only, under 20 MB each (2 MB for text): the agent picks these names.
+# level only, size-capped: the agent picks these names.
 session_media() {
   local key="$1" out="$2" f
   mkdir -p "$out" || return 1
@@ -1529,7 +1523,7 @@ _session_wants_stack() {
 _SESSION_STACK_NOTE='
 The FxA stack is starting in the background (log: /workspace/.fxa-auto-stack-start.log).
 Before you use it, wait until curl -sf http://localhost:9000/__heartbeat__ succeeds.'
-# A team's boot.sh (_gce_profile_boot) sets up its stack while the agent reads code; the note stops the agent from polling its log.
+# A team's boot.sh sets up its stack while the agent reads code; the note stops the agent from polling its log.
 _session_has_boot() {
   [ -n "${PIPE_BOOT_SCRIPT:-}" ] || [ -n "$(android_overlay boot.sh)" ] \
     || { [ -n "${PIPE_PROFILE:-}" ] && [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/boot.sh" ]; }
@@ -1637,7 +1631,7 @@ session_pr_status() {
 }
 
 # session_ci_rerun <key>   For the session's PR, gh_red_rerun's one rerun of CI that failed outside the change.
-#   Prints why on a rerun; exit 1 otherwise (then the bot's CI round runs as before).
+#   Prints why on a rerun; exit 1 otherwise.
 session_ci_rerun() {
   local p json; p="$(_session_pr_parts "$1")" || return 1
   local PIPE_REPO_SLUG="${p%%$'\t'*}"
@@ -1650,7 +1644,7 @@ session_ci_rerun() {
 _session_pr_parts() {
   [[ "$(session_get "$1" pr_url)" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)$ ]] && printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
-# The review bots whose inline comments start a round: Copilot and CodeRabbit.
+# The review bots whose inline comments start a round.
 _SESSION_COPILOT='IN("Copilot", "copilot-pull-request-reviewer[bot]", "coderabbitai[bot]")'
 
 # session_copilot_comments <key>   The inline comments of each review bot's latest
@@ -1917,7 +1911,7 @@ _session_jira_mine() {
     || { echo "$2 was not filed from this session" >&2; return 1; }
 }
 
-# session_jira_undo <key> <KEY> <name>   Close a ticket this session filed in the last 10 minutes.
+# session_jira_undo <key> <KEY> <name>   Close a ticket this session filed, inside the undo window.
 session_jira_undo() {
   local line s ok=""
   line="$(_session_jira_mine "$1" "$2")" || return 1
@@ -1989,7 +1983,7 @@ session_review_ack() {
 _session_end_facts() {
   local t n cost b at sid bg; t="$(mktemp)"
   sid="$(session_get "$1" claude_session_id)"; _session_valid_sid "$sid" || sid=""
-  # A thread's current target counts in its own worktree (lib/targets.sh).
+  # A thread's current target counts in its own worktree.
   at="$(session_get "$1" target_path)"; at="${at:-/workspace}"
   # Only this runner's verify runs and stack starts: a resume brings back the earlier runner's files.
   b="$(session_get "$1" booted_at | tr -dc 0-9)"; b="${b:-0}"
@@ -2059,7 +2053,7 @@ _session_proxy_cost() {
 }
 
 # _session_cost <key>   {cost, tokens} so far, from the runner's
-# transcript (its last 5000 events). Empty when the runner did not answer.
+# transcript. Empty when the runner did not answer.
 _session_cost() {
   local t; t="$(mktemp)"
   _session_sh "$(worktree_branch_for "$1")" 'tail -n 5000 /workspace/.fxa-auto-claude.jsonl 2>/dev/null' > "$t" 2>/dev/null || true
@@ -2081,7 +2075,7 @@ _session_summary_json() {
   else
     diff="$(_session_sh "$name" "cd /workspace && git add -A -N -- . ':(exclude).fxa-*' ':(exclude)ai' && git diff --shortstat \"\$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)\" -- . ':(exclude).fxa-*' ':(exclude)ai'" 2>/dev/null | tail -1 || true)"
   fi
-  # The names the agent asked for that the egress list refused (templates/agent-dns.sh): the agent chose them, so only plain host names pass.
+  # The names the agent asked for that the egress list refused: the agent chose them, so only plain host names pass.
   local refused; refused="$(vm_exec "$name" sudo /usr/local/bin/fxa-dns-refused 2>/dev/null | grep -E '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' | head -20 || true)"
   jq -nc --argjson u "${cost:-null}" --arg d "${diff:-}" --arg t "$(session_get "$key" turns)" --arg c0 "$(session_get "$key" created)" --arg r "$refused" \
     '{cost: ($u.cost // null), tokens: ($u.tokens // null), diff: ($d | gsub("^\\s+"; "")), turns: ($t | tonumber? // 0), refused: ($r | split("\n") | map(select(. != ""))),
@@ -2090,7 +2084,7 @@ _session_summary_json() {
 
 # _session_pack_media <thread> <tgz>   The screenshots and videos of every session in the
 # thread, for the next one, so a later turn or the wrap-up has them as context and for the PR.
-# Newest first, one file per name, up to 100 MB; older ones past that stay behind.
+# Newest first, one file per name, up to a size cap; older ones past that stay behind.
 _session_pack_media() {
   local tid="$1" out="$2" k f t kb=0 sz
   rm -f "$out"; _thread_ok "$tid" || return 0
@@ -2118,8 +2112,8 @@ _session_record_summary() { session_set "$1" summary "$(_session_summary_json "$
 _SESSIONS_PAUSE_URI="${FXA_SESSIONS_PAUSE_URI-${FXA_GCE_PROJECT:+gs://${FXA_GCE_PROJECT}-fxa-ai-fixme/sessions/PAUSED}}"
 sessions_paused() {
   if [ -n "$_SESSIONS_PAUSE_URI" ]; then
-    # The GCS read costs about 2 s on every tag, so its answer is kept 30 s. A pause
-    # or resume on this host clears it; one from another host applies within 30 s.
+    # The GCS read is slow, so its answer is kept for a short time. A pause
+    # or resume on this host clears it; one from another host applies when the kept answer ends.
     local c="${SESSION_DIR}/.pause-cache" out
     if [ ! -f "$c" ] || [ $(( $(date +%s) - $(_mtime "$c") )) -ge 30 ]; then
       mkdir -p "$SESSION_DIR"
@@ -2163,7 +2157,7 @@ sessions_resume() {
 }
 
 # session_desktop <key> [owner_email]   Start a Linux desktop with Firefox on
-# the runner (templates/desktop-setup.sh) and print its VNC password. With an
+# the runner and print its VNC password. With an
 # email and FXA_DESKTOP_GATEWAY, also publish the record the IAP gateway reads,
 # and print the link to it.
 session_desktop() {
@@ -2220,7 +2214,7 @@ session_tunnel() {
 }
 
 # _inbox_copy <dir> <file>...   Copy the files a person sent in Slack into <dir>:
-# plain files only, safe names, 25 MB each. Prints the count; fails when none.
+# plain files only, safe names, size-capped. Prints the count; fails when none.
 _inbox_copy() {
   local d="$1" f b n=0; shift
   mkdir -p "$d"
@@ -2248,7 +2242,7 @@ session_attach() {
   return "$rc"
 }
 
-# session_pause <key>   What the idle sweep does, on request (the bot's cost cap):
+# session_pause <key>   What the idle sweep does, on request:
 # save the work, stop the runner, and let a reply resume it.
 session_pause() {
   local key="$1"
@@ -2284,7 +2278,7 @@ _session_usage_close() {
     up=$(( now - b ))
     busy="$(jq -s 'map(.secs) | add // 0' "${SESSION_DIR}/$1.turns.jsonl" 2>/dev/null || echo 0)"
     [ "${busy:-0}" -le "$up" ] || busy="$up"
-    # Compute at list price. A Firecracker slot is a quarter of its host:
+    # Compute at list price. A Firecracker slot is one share of its host:
     # ponytail: assumes all slots busy, so it is the low end; divide by busy slot-seconds for the real share.
     local rate; case "$(session_get "$1" boot_backend)" in
       firecracker) rate="$(awk -v h="${FXA_FC_HOURLY_USD:-1.12}" -v n="${FXA_FC_SLOTS:-4}" 'BEGIN { print h / n }')" ;;
@@ -2297,7 +2291,7 @@ _session_usage_close() {
 }
 
 # session_stop <key> [reason]   Save the runner's work as a patch, then delete the runner.
-# Resume and recovery apply it with `git apply --index`. reason: idle, kill switch, cost cap, stopped, ...
+# Resume and recovery apply it with `git apply --index`.
 session_stop() {
   local key="$1" name; name="$(worktree_branch_for "$key")"
   _session_usage_close "$key" "${2:-stopped}"
@@ -2349,8 +2343,8 @@ _session_save() {
     [ -s "${SESSION_DIR}/${key}.claude.tgz" ] || rm -f "${SESSION_DIR}/${key}.claude.tgz"
     # The agent's work files are not in the patch (it leaves out .fxa-*); without them a
     # resumed runner writes its test plan and PR body again from memory. .fxa-keep holds the
-    # scripts it runs again (a perf harness): /tmp is gone at the pause. Over 9 MB it stays behind, so
-    # the archive stays under the 10 MB cut even when the files do not compress.
+    # scripts it runs again (a perf harness): /tmp is gone at the pause. A big one stays behind, so
+    # the archive stays under the size cut even when the files do not compress.
     _session_sh "$name" "cd /workspace && ${_SESSION_WORK_TAR}" \
       2>/dev/null | head -c 10485760 > "${SESSION_DIR}/${key}.work.tgz" || true
     [ -s "${SESSION_DIR}/${key}.work.tgz" ] || rm -f "${SESSION_DIR}/${key}.work.tgz"
@@ -2359,7 +2353,7 @@ _session_save() {
     _session_sh "$name" "${_SESSION_DB_DUMP}" 2>/dev/null | head -c 104857601 > "${SESSION_DIR}/${key}.db.sql.gz" || true
     [ "$(_fsize "${SESSION_DIR}/${key}.db.sql.gz" 2>/dev/null || echo 0)" -le 104857600 ] || rm -f "${SESSION_DIR}/${key}.db.sql.gz"
     [ -s "${SESSION_DIR}/${key}.db.sql.gz" ] || rm -f "${SESSION_DIR}/${key}.db.sql.gz"
-    # Every stop (pause, idle, cost cap, !stop): the last point at which the runner exists.
+    # Every stop: the last point at which the runner exists.
     declare -F memory_collect_session >/dev/null && memory_collect_session "$key" "$name" stop
     local notes; notes="$(mktemp)"
     _session_sh "$name" 'head -c 20000 /workspace/.fxa-thread-notes.md 2>/dev/null' > "$notes" 2>/dev/null || true
@@ -2440,7 +2434,7 @@ session_checkout() {
   local branch base; branch="$(session_get "$key" branch)"; branch="${branch:-$key}"; base="$(session_get "$key" base_sha)"
   # The agent commits and rebases, so the PR's base is where its HEAD leaves the
   # latest main, not the base it started on. The tree below holds the whole change.
-  # A team stack: the selected tree's path and base (lib/trees.sh); else /workspace and main.
+  # A team stack: the selected tree's path and base; else /workspace and main.
   local at="${FXA_TREE_PATH:-/workspace}" mb=main; [ -n "${FXA_TREE_PATH:-}" ] && mb="$FXA_WORKTREE_BASE"
   local main work=""
   _retry git -C "$root" fetch -q origin "$mb" 2>/dev/null || true

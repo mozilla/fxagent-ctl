@@ -38,7 +38,7 @@ LISTEN = os.environ.get("LLM_PROXY_LISTEN", "0.0.0.0:8788")
 
 # Only what Claude Code needs; anything else on the key is refused.
 ALLOWED = [("POST", re.compile(r"^/v1/messages(/count_tokens)?$")), ("GET", re.compile(r"^/v1/models(/[\w.-]+)?$"))]
-# $ per million tokens: input, output, cache write, cache read (as lib/telemetry.sh).
+# $ per million tokens: input, output, cache write, cache read.
 PRICES = [("claude-fable-5-2", (8, 40, 10, 0.2)), ("claude-fable-5-1", (10, 50, 12.5, 0.25)), ("claude-fable-5", (10, 50, 12.5, 1)),
           ("claude-opus-5-5", (4, 20, 5, 0.2)), ("claude-opus-5", (5, 25, 6.25, 0.5)),
           ("claude-sonnet-5-5", (2, 10, 2.5, 0.1)), ("claude-sonnet-5", (2, 10, 2.5, 0.2)),
@@ -51,10 +51,10 @@ HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrad
 DROP = HOP | {"x-api-key", "authorization", "accept-encoding"}
 TOKEN_RE = re.compile(r"^fxl_[A-Za-z0-9]{32}$")
 
-# A Slack session waits minutes for a reply, longer than the 5-minute cache. While its
+# A Slack session waits for a reply longer than the prompt cache lives. While its
 # token is valid, resend its last request with max_tokens 0 (a cache read, no output)
-# just before the cache goes cold, at most WARM_MAX times: two cover the 10 minutes
-# before the idle sweep pauses the session (lib/session.sh, FXA_SESSION_IDLE_SECONDS).
+# just before the cache goes cold, at most WARM_MAX times: enough to reach the idle
+# sweep that pauses the session.
 WARM_RUNS = re.compile(os.environ.get("LLM_PROXY_WARM_RUNS", r"^agent-"))
 WARM_SECONDS = float(os.environ.get("LLM_PROXY_WARM_SECONDS", "270"))
 WARM_MAX = int(os.environ.get("LLM_PROXY_WARM_MAX", "2"))
@@ -268,7 +268,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def refuse(self, code, kind, msg):
         # Read the request body first: a close with unread data makes the OS reset the connection, and the client
-        # gets "connection reset" in place of this answer. 64 MB at most (the API takes 32 MB); a larger one is not read.
+        # gets "connection reset" in place of this answer. The read has a limit; a larger body is not read.
         try:
             left = int(self.headers.get("content-length", 0) or 0)
         except ValueError:

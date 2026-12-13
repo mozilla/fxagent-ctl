@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check that the dashboard API masks known token formats in tail and history, as the watch page does.
+# Offline check that the dashboard API masks known token formats in tail and history.
 #   bash lib/dashboard-mask.check.sh
 set -u
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -13,7 +13,7 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/ctl"
-# A public team's session: a private one's history is a team admin's (lib/private-reads.check.sh).
+# A public team's session: a private one's history is a team admin's.
 echo '{"key":"agent-abcd12","profile":"fxa"}' > "$tmp/agent-abcd12.json"
 # A ticket of the public fxa team: a ticket that no team's state folder holds is private.
 mkdir -p "$tmp/state/fxa-ai-fixme" && echo '{}' > "$tmp/state/fxa-ai-fixme/FXA-1.jira.json"

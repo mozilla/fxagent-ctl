@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that a refused Jira login stops the pass before it reads Jira: one clear error
-# for the operator (the bot DMs a new one) and a "paused:" line, so no model turn and no jq crash.
+# for the operator and a "paused:" line, so no model turn and no jq crash.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
@@ -25,6 +25,6 @@ check "it records one jira/login error that names the fix, and releases the lock
 printf '✓ Authenticated\n  Site: example.atlassian.net\n' > "$tmp/auth"
 out="$(cmd_precheck 2>&1)"
 check "a good login: precheck reads Jira as before" "quiet:|1" "$(printf '%s' "$out" | head -1 | cut -c1-6)|$(cat "$tmp/reads" | wc -l | tr -d ' ')"
-# ctl runs under set -euo pipefail: a team with an empty queue (no ai-fixme tickets yet) is quiet, not a crash.
+# ctl runs under set -euo pipefail: a team with an empty queue is quiet, not a crash.
 check "an empty queue under the script's shell options: quiet" "quiet:" "$( (set -euo pipefail; cmd_precheck 2>&1) | head -1 | cut -c1-6)"
 exit "$fail"

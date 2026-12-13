@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# eval-local.sh: one eval on the laptop with Claude or Codex, judged as eval.sh judges.
+# eval-local.sh: one eval on the laptop with Claude or Codex.
 #
 #   eval-local.sh <evals/name.json> --runtime claude|codex
-#   FXA_EVAL_CLAUDE_MODEL=claude-sonnet-5-5 eval-local.sh <spec> --runtime claude
 #
-# The agent works in a scratch copy of FxA at the spec's base (agent-try.sh --base: no
-# newer ref, no remote), with the runner's prompt, skills and (Claude) subagents. It
-# answers a question with the spec's answer, up to max_replies. Then it saves the same
-# files as eval.sh, and eval.sh --judge scores them. The copy is installed
-# (eval-install.sh), so tests run; there is no stack and no Linux.
-# Results: ai/evals/<time>-<name>-<runtime>-local/ (local only).
+# The agent works in a scratch copy of FxA at the spec's base. The copy is installed,
+# so tests run; there is no stack and no Linux.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 spec="${1:?usage: eval-local.sh <evals/name.json> --runtime claude|codex}"
@@ -17,7 +12,7 @@ spec="${1:?usage: eval-local.sh <evals/name.json> --runtime claude|codex}"
 case "$runtime" in claude|codex) ;; *) echo "usage: eval-local.sh <spec> --runtime claude|codex" >&2; exit 2 ;; esac
 s() { jq -r "$1" "$spec"; }
 base="$(s .base)"
-# FXA_EVAL_CLAUDE_MODEL (e.g. claude-sonnet-5-5) runs Claude on that model; the folder names it.
+# FXA_EVAL_CLAUDE_MODEL runs Claude on that model; the folder names it.
 CLAUDE_MODEL="${FXA_EVAL_CLAUDE_MODEL:-}"
 label="$runtime${CLAUDE_MODEL:+-$CLAUDE_MODEL}"; [ "$runtime" = codex ] && label="codex${FXA_EVAL_CODEX_MODEL:+-$FXA_EVAL_CODEX_MODEL}"
 out="$ROOT/ai/evals/$(date +%Y%m%d-%H%M)-$(s .name)-$label-local"; mkdir -p "$out"; cp "$spec" "$out/spec.json"

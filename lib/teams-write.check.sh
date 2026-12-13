@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of the dashboard's team routes (dashboard/server.py): a write needs the gateway's
+# Offline check of the dashboard's team routes: a write needs the gateway's
 # signed user and a TEAM_ADMINS email, and each route runs the matching profile command as that admin.
 set -u
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -9,7 +9,7 @@ cat > "$tmp/ctl" <<EOF
 printf '%s\n' "\$*" >> "$tmp/args"; printf '%s\n' "\${FXA_TEAM_ACTOR:-}" >> "$tmp/actor"
 for a in "\$@"; do [ -f "\$a" ] && { cat "\$a" > "$tmp/record"; echo "\$a" > "$tmp/recfile"; }; done
 [ "\$2" = test ] && sleep 2
-# validate: a WARN line on stdout, as teams_validate prints for a missing GitHub App.
+# validate: a WARN line on stdout, as for a missing GitHub App.
 [ "\$2" = validate ] && echo "WARN: the agent's GitHub App is not installed on a/b, so its changes ship as a diff"
 # secret-set: keep stdin, and echo it back, so a check can see the answer leaves it out.
 [ "\$2" = secret-set ] && { v="\$(cat)"; printf '%s' "\$v" > "$tmp/secretval"; echo "stored \$4 (\$v)"; exit 0; }
@@ -18,7 +18,7 @@ if [ "\$1" = memory ]; then
   [ "\$(cat "$tmp/rc" 2>/dev/null || echo 0)" = 0 ] || { echo "ERROR: someone changed or removed this fact since you opened it; load it again" >&2; exit "\$(cat "$tmp/rc")"; }
   exit 0
 fi
-# routine: list, history and templates answer JSON; a stale set says so, as lib/routines.sh does.
+# routine: list, history and templates answer JSON; a stale set says so.
 if [ "\$1" = routine ]; then
   case "\$2" in list|history|templates) echo '[{"id":5}]' ;;
     channels) echo '{"at":1,"channels":[{"id":"CPUB","private":false,"own":false},{"id":"CMINE","private":true,"own":true},{"id":"COTHER","private":true,"own":false}]}' ;;

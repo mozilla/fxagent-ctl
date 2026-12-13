@@ -33,7 +33,7 @@ def summarize(path):
 
 
 def main(base):
-    # base is the projects folder (a runner's) or one project's folder (agent-try.sh).
+    # base is the projects folder or one project's folder.
     subs = set(glob.glob(base + "/*/*/subagents/*.jsonl") + glob.glob(base + "/*/subagents/*.jsonl"))
     mains = set(glob.glob(base + "/*.jsonl") + glob.glob(base + "/*/*.jsonl")) - subs
     for f in sorted(mains, key=os.path.getmtime):

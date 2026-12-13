@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui select (new-york, radix-ui 1.8.1): token classes, no scroll buttons, no open motion.
+// Adapted from shadcn/ui select (new-york): token classes, no scroll buttons, no open motion.
 import { Select as S } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cx } from './tone';

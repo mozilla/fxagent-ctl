@@ -1,4 +1,4 @@
-// The tail subscriptions: each shown terminal names its key, and the stream reads only those (POST /api/live/tails).
+// The tail subscriptions: each shown terminal names its key, and the stream reads only those.
 import { useEffect } from 'react';
 import { showTails } from '../../store';
 

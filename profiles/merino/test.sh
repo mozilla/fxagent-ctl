@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run by 'profile test merino' on the runner, as agent: Docker answers and the quality tasks pass (uv, moon, cargo).
+# Runs on the runner, as agent.
 set -euo pipefail
 source /etc/agent-env.sh
 docker info > /dev/null

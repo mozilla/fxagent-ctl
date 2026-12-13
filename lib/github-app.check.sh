@@ -176,7 +176,7 @@ check "markdown lists all three" "3" "$(printf '%s\n' "$md" | grep -c 'storage.g
   check "each repo's token is cached on its own" "0" "$(grep -c access_tokens "$tmp/curls")"
   # A repo the installation does not cover: GitHub refuses, and curl -f exits 22.
   curl() { case "${*: -1}" in */access_tokens) return 22 ;; */installation) return 22 ;; esac; }
-  # The controller's ERR trap (lib/errors.sh) skips a `return`; any other failing command is a crash.
+  # The controller's ERR trap skips a `return`; any other failing command is a crash.
   out="$( (set -eE; trap 'echo "TRAPPED $BASH_COMMAND"' ERR; PIPE_REPO_SLUG=mozilla-services/syncstorage-rs github_app_token) 2>&1)"; rc=$?
   check "a refused mint is a handled failure with its own line, not a crash" "1|ERROR: could not mint a GitHub App installation token for syncstorage-rs.|0" \
     "$rc|$(grep -v '^TRAPPED' <<< "$out")|$(grep '^TRAPPED' <<< "$out" | grep -vc '^TRAPPED return')"
@@ -213,7 +213,7 @@ check "app-token for a PR profile still asks GitHub" "1" "$([ -s "$tmp/curl-call
   exit "$fail" ) || fail=1
 
 
-# A repo is private when an anonymous read gets 404 or no clear answer. A clear answer is cached for a day.
+# A repo is private when an anonymous read gets 404 or no clear answer. A clear answer is cached.
 ( eval "$(sed -n '/^github_repo_private() {/,/^}/p' "$here/github.sh")"
   export TMPDIR="$tmp/vis"; mkdir -p "$TMPDIR"; _mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
   curl() { echo "${*: -1}" >> "$tmp/vcurls"; case "${*: -1}" in */a/priv) echo 404 ;; */a/pub) echo 200 ;; *) echo 502 ;; esac; }

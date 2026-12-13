@@ -41,7 +41,7 @@ export const teamErrs = memo((s) => [s.feeds.errors, s.sessions], (s): Record<st
 });
 
 const rowT = (r: J) => r.t0 ?? (r.ms ?? Date.parse(r.at)) / 1000;
-// Per-team use in 30 days from the stats rows: cost and last use from every source, the count is Slack conversations.
+// Per-team recent use from the stats rows: cost and last use from every source, the count is Slack conversations.
 export const teamUse = memo((s) => [STATS(s)], (s): Record<string, J> | null => {
   const st = STATS(s);
   if (!st?.rows) return null;
@@ -57,7 +57,7 @@ export const teamUse = memo((s) => [STATS(s)], (s): Record<string, J> | null => 
   }
   return u;
 });
-// Per team: runs and PRs in 7 days from the stats rows.
+// Per team: recent runs and PRs from the stats rows.
 export const teamWeek = memo((s) => [STATS(s)], (s): Record<string, { runs: number; prs: Set<unknown> }> | null => {
   const st = STATS(s);
   if (!st?.rows) return null;

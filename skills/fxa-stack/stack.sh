@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check, start, and diagnose the FxA stack on the sandbox VM. See SKILL.md.
+# Check, start, and diagnose the FxA stack on the sandbox VM.
 set -u
 ok() { printf '  %-16s %-5s %s\n' "$1" "$2" "$3"; }
 http() { curl -sf -o /dev/null --max-time 3 "$1"; }
@@ -35,8 +35,7 @@ rec() {
 # check_for <name>   The health check of a service, by the first word of its name.
 check_for() { awk -F'|' -v n="$1" '{ split($1, w, " ") } w[1] == n { print $2 }' <<< "$CHECKS"; }
 
-# wait [name...]   Block until each service is healthy (default: auth, content,
-# settings), up to 3 minutes each. For a sleep or curl loop after a change.
+# wait [name...]   Block until each service is healthy. For a sleep or curl loop after a change.
 wait_up() {
   local n check i
   [ $# -gt 0 ] || set -- auth content settings
@@ -53,7 +52,7 @@ wait_up() {
 core_up() { http http://localhost:9000/__heartbeat__ && http http://localhost:3030/ && http http://localhost:3000/settings/static/js/bundle.js; }
 
 # OAuth functional tests need 321done, and fxa-start does not always bring it up.
-# One try per boot (/tmp clears at boot): a 321done that cannot start would cost each ensure up to 2 minutes.
+# One try per boot (/tmp clears at boot): a 321done that cannot start would cost each ensure a long wait.
 up_321done() {
   local m="${TMPDIR:-/tmp}/fxa-321done-failed"
   http http://localhost:10139/ && return 0
@@ -96,7 +95,6 @@ diagnose() {
 
 ROOT="${FXA_ROOT:-/workspace}"
 
-# Same auth client and TOTP math as packages/functional-tests (targets/local.ts, lib/totp.ts).
 account() {
   case "${1:-}" in verified|unverified|2fa) ;; *) echo "usage: $0 account verified|unverified|2fa" >&2; return 2 ;; esac
   STATE="$1" ROOT="$ROOT" node - <<'JS'
@@ -151,7 +149,7 @@ for (const f of files) {
 console.error(`restart: no pm2 config defines ${SVC}`); process.exit(1);
 JS
   pm2 delete "$svc" >/dev/null 2>&1
-  # cwd: 123done's config has a cwd relative to the repo root. agent-env.sh: the env fxa-start gave it (GEODB_LOCATION_OVERRIDE).
+  # cwd: 123done's config has a cwd relative to the repo root. agent-env.sh: the env fxa-start gave it.
   (cd "$ROOT" && { source /etc/agent-env.sh 2>/dev/null; true; } && env -u NODE_ENV pm2 start "$cfg" >/dev/null) || { echo "restart: pm2 start failed" >&2; return 1; }
   local name="$svc" check i; [ "$svc" = settings-react ] && name=settings
   check="$(check_for "$name")"
@@ -164,7 +162,7 @@ STRAPI_DIR="${FXA_STRAPI_DIR:-/home/agent/fxa-strapi}"
 # 127.0.0.1, not localhost: Node resolves localhost to ::1 first, and Strapi listens on IPv4 only.
 STRAPI="${FXA_STRAPI_URL:-http://127.0.0.1:1337}"
 
-# strapi [seed.json|off]   Run fxa-strapi on :1337, seed Relying Parties, and turn CMS on in auth and content.
+# strapi [seed.json|off]   Run fxa-strapi, seed Relying Parties, and turn CMS on in auth and content.
 # The default seed is the content the CMS functional tests expect. `off` undoes it all.
 strapi() {
   if [ "${1:-}" = off ]; then
@@ -238,7 +236,7 @@ const call = async (method, path, body) => {
 })().catch((e) => { console.error(`strapi: seed failed: ${e.message}`); process.exit(1); });
 JS
   cd - >/dev/null
-  # TTLs of 1 s: a change published in the admin shows on the next page load.
+  # Short TTLs: a change published in the admin shows on the next page load.
   # auth makes its CMS clients only when a Stripe key is set; without them it answers {}. JWT tokens and subscriptions stay off.
   # Recovery phone as CI has it, for the CMS 2FA specs' recovery choice step. No Twilio credentials: no SMS is sent.
   restart auth CMS_ENABLED=true STRAPI_CLIENT_GRAPHQL_API_URI="$STRAPI/graphql" STRAPI_CLIENT_API_KEY="$tok" \

@@ -56,7 +56,7 @@ CONFIG = os.environ.get("MCP_GATEWAY_CONFIG", os.path.expanduser("~/.config/fxa/
 LISTEN = os.environ.get("MCP_GATEWAY_LISTEN", "0.0.0.0:8789")
 OAUTH_FILE = os.environ.get("MCP_GATEWAY_OAUTH", os.path.expanduser("~/.config/fxa/mcp-gateway-oauth.json"))
 OAUTH_VAR = "RUNLAYER_OAUTH_TOKEN"
-# The controller's error log (lib/errors.sh): a new line there reaches the operator.
+# The controller's error log: a new line there reaches the operator.
 ERRORS_FILE = os.environ.get("FXA_ERRORS_FILE", os.path.expanduser("~/.claude/state/fxa-ai-fixme/errors.jsonl"))
 TOKEN_RE = re.compile(r"^fxm_[A-Za-z0-9]{32}$")
 SEP = "__"
@@ -457,7 +457,7 @@ class Upstream:
         self.redact_keys = re.compile(spec["redact_keys"]) if spec.get("redact_keys") else None
         self.prune_keys = re.compile(spec["prune_keys"]) if spec.get("prune_keys") else None
         self.prune_items = list(spec.get("prune_items") or [])
-        # Facts the agent needs that do not belong in a public repo (ArgoCD's app names).
+        # Facts the agent needs that do not belong in a public repo.
         self.note = (spec.get("tool_note") or "").strip()
         self.max_result = int(spec.get("max_result_bytes") or 0)
         self.max_hint = spec.get("max_result_hint") or "Ask for less."
@@ -936,7 +936,7 @@ class CircleCI(Upstream):
         if isinstance(lim, bool) or not isinstance(lim, int) or not 1 <= lim <= 20:
             raise UpstreamError("%s: limit must be 1 to 20" % self.name)
         out, token = [], None
-        # A nightly is about one pipeline in 20 on main, so a schedule filter reads up to 10 pages.
+        # A nightly is a small share of the pipelines on main, so a schedule filter reads several pages.
         for _ in range(10):
             q = {"branch": br, **({"page-token": token} if token else {})}
             doc = json.loads(self._get("%s/api/v2/project/gh/%s/pipeline?%s" % (self.api, slug, urllib.parse.urlencode(q))))

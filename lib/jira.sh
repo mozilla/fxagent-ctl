@@ -1,9 +1,4 @@
 #!/bin/bash
-# jira.sh: Fetch Jira issue context via acli and render it as markdown.
-#
-# Public API:
-#   jira_fetch_context <ISSUE-KEY>   Prints a markdown context blob to stdout.
-#   jira_slug_for <ISSUE-KEY>        Prints a lowercased slug from the issue summary.
 
 [ -n "${_FXA_JIRA_LOADED:-}" ] && return 0
 _FXA_JIRA_LOADED=1
@@ -82,7 +77,7 @@ JQ
 # acli as the loaded team: a team with its own Jira credential has its own acli login, in its home.
 # An Atlassian service account's token works only through the API gateway, and acli logs in only on
 # the site, so for one the same calls go to REST and print what acli prints.
-# acli keeps config.sh's _retry: one failed call made precheck report a refused login.
+# acli keeps the retry: one failed call made precheck report a refused login.
 # A write that must not repeat (a create) calls _acli_once.
 _acli_once() {
   if _jira_sa; then _acli_rest "$@"
@@ -94,7 +89,7 @@ acli() { _retry _acli_once "$@"; }
 # _jira_rest <method> <path> [curl args]   The body on stdout; an HTTP error returns nonzero.
 _jira_rest() {
   local m="$1" p="$2" base; shift 2; base="$(_jira_api)" || return 1
-  # The dev fake Jira: one ticket's read comes from its store; every other REST call fails, as before.
+  # The dev fake Jira: one ticket's read comes from its store; every other REST call fails.
   if [ "${FXA_FAKE_JIRA:-}" = 1 ]; then [ "$m" = GET ] && command acli rest "$p" 2>/dev/null; return; fi
   printf 'user = "%s"\n' "$PIPE_JIRA_BASIC" | curl -sSf -K - --max-time 30 -X "$m" -H 'Accept: application/json' "$@" "${base}${p}" 2>/dev/null
 }
@@ -148,7 +143,7 @@ _acli_rest() {
       fi ;;
     "jira workitem comment")
       case "${body:+create}" in
-        # A body that is already an ADF doc (jira_comment's) goes as it is.
+        # A body that is already an ADF doc goes as it is.
         create) _jira_rest_json POST "/rest/api/3/issue/${key}/comment" "$(jq -nc --arg t "$body" "{body: ((\$t | try fromjson catch null) as \$j | if (\$j | type) == \"object\" and \$j.type == \"doc\" then \$j else $doc end)}")" >/dev/null ;;
         # One object per page, as acli --paginate prints them; without it, the first page only.
         *) local at=0
@@ -164,7 +159,7 @@ _acli_rest() {
       while :; do
         page="$(_jira_rest_json POST /rest/api/3/search/jql "$(jq -nc --arg q "$jql" --arg f "${fields:-issuetype,assignee,priority,status,summary}" --arg t "$tok" \
           --argjson n "$(( limit > 100 ? 100 : limit ))" '{jql: $q, maxResults: $n, fields: ($f | split(","))} + (if $t != "" then {nextPageToken: $t} else {} end)')")" || return 1
-        # On stdin, not --argjson: Linux refuses one argument over 128 KiB, and a page of 100 issues can be.
+        # On stdin, not --argjson: Linux caps the size of one argument, and a page of issues can pass it.
         all="$(printf '%s\n%s\n' "$all" "$page" | jq -cs --argjson n "$limit" '(.[0] + (.[1].issues // []))[0:$n]')" || return 1
         tok="$(jq -r '.nextPageToken // empty' <<< "$page")"
         [ -n "$tok" ] && [ "$(jq length <<< "$all")" -lt "$limit" ] || break
@@ -241,7 +236,7 @@ jira_fetch_context() {
   printf '%s' "$json" | jq -r "${_JIRA_ADF_JQ}"
 }
 
-# jira_slug_for <ISSUE-KEY>: emit a lowercased slug (max 50 chars) from the summary.
+# jira_slug_for <ISSUE-KEY>: emit a lowercased slug from the summary.
 jira_slug_for() {
   local key="${1:-}"
   if [ -z "$key" ]; then
@@ -265,10 +260,8 @@ jira_summary_for() {
   printf '%s' "$json" | jq -r '.fields.summary'
 }
 
-# jira_normalize_key <KEY>: uppercase the project prefix, validate shape.
-# jira_card <KEY>   One JSON line for a Slack card: summary, status, assignee, type,
-# priority. Prints null for a ticket Slack must not show: another project, a security
-# level, or a HackerOne or security label (the MCP gateway's rule).
+# jira_card <KEY>   One JSON line for a Slack card. Prints null for a ticket Slack must not show:
+# another project, a security level, or a HackerOne or security label.
 jira_card() {
   local key out; key="$(jira_normalize_key "${1:-}")" || return 1
   out="$(acli jira workitem view "$key" --fields summary,status,assignee,labels,security,issuetype,priority --json 2>/dev/null \
@@ -293,9 +286,8 @@ jira_normalize_key() {
 
 trap 'rm -rf "${_JIRA_CACHE_DIR}" 2>/dev/null' EXIT
 
-# ── Pipeline queries ───────────────────────────────────────────
-# These read and write the ai-fixme label family, which IS the pipeline's state
-# machine. They need a loaded pipeline config (see lib/pipeline.sh).
+# These read and write the label family, which is the pipeline's state machine.
+# They need a loaded pipeline config.
 
 # jira_login_ok   acli's Jira login works. An expired API token is refused at once, and every
 # Jira read then prints an error in place of JSON.
@@ -344,14 +336,14 @@ jira_items_json() {
 }
 
 jira_queue_items()    { pipeline_require || return 1; local q; q="$(pipeline_queue_jql)" || return 1; jira_items_json "$q"; }
-# jira_items_in_state <state> [extra JQL]   The state's items; the extra clause narrows them (the dashboard's blocked list).
+# jira_items_in_state <state> [extra JQL]   The state's items; the extra clause narrows them.
 jira_items_in_state() {
   pipeline_require || return 1
   local s; s="$(pipeline_jira_scope)" || return 1
   jira_items_json "${s} AND labels = \"$(pipeline_label_for "${1:?state required}")\"${2:+ AND $2} ORDER BY created ASC"
 }
 jira_done_keys()      { jira_keys_in_state done; }
-# jira_orphan_keys   Tickets this pipeline launched in the last 30 days that are not done and hold none of its
+# jira_orphan_keys   Recent tickets this pipeline launched that are not done and hold none of its
 # labels: a person's label edit dropped the label, so no state read sees their PR any more.
 jira_orphan_keys() {
   pipeline_require || return 1
@@ -380,7 +372,7 @@ jira_secured_keys() {
   for st in $(pipeline_states); do
     [ -n "$s" ] && [ "$st" = public ] && continue
     ls="${ls:+$ls, }\"$(pipeline_label_for "$st")\""
-    # ai-fixme-private: the prefix team_record.py gives a secret team.
+    # ai-fixme-private: the prefix of a secret team's labels.
     [ -n "$s" ] || [ "$st" = public ] || ls="${ls}, \"ai-fixme-private-${st}\""
   done
   _jira_keys_for_jql "project = ${p} AND (level IS NOT EMPTY OR labels IN (${sl})) AND labels in (${ls})"
@@ -406,13 +398,12 @@ jira_owning_keys() {
 #   states at once.
 #
 #   This does the label write only. Reaping the VM and reacting to review
-#   comments are the caller's job (see cmd_label), because they are not Jira.
+#   comments are the caller's job, because they are not Jira.
 jira_label_set() {
   pipeline_require || return 1
   local key="${1:-}" state="${2:-}"
   [ -n "$key" ] && [ -n "$state" ] || { echo "ERROR: label needs <KEY> <state>" >&2; return 1; }
-  # Accept the full label too. Callers reach for `ai-fixme-blocked` as often as
-  # `blocked`, and failing on the longer form is pointless friction.
+  # Accept the full label too: failing on the longer form is pointless friction.
   [ "$state" = "$PIPE_LABEL_PREFIX" ] || [ "$state" = "${PIPE_QUEUE_LABEL:-$PIPE_LABEL_PREFIX}" ] && state="public"
   state="${state#${PIPE_LABEL_PREFIX}-}"
   case "$state" in
@@ -438,7 +429,7 @@ jira_label_set() {
 jira_ticket() {
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: ticket needs <KEY>" >&2; return 1; }
   echo "=== $key description ==="
-  # Under set -e a refused view used to end the command with only the header; say why and stop.
+  # Say why and stop: under set -e a refused view ends the command with only the header.
   acli jira workitem view "$key" 2>/dev/null || { echo "ERROR: Jira did not return ${key}: it is restricted, missing, or the Jira login failed." >&2; return 1; }
   echo
   echo "=== $key comments (oldest first) ==="
@@ -448,9 +439,8 @@ jira_ticket() {
 }
 
 # jira_reporter_login <KEY>
-#   Print the GitHub login of whoever filed the ticket, or nothing. Never guesses.
-#   The reporter's email (when Jira shows it) through team_login_map, then the
-#   displayName in reporters.tsv: an email local-part does not predict the handle.
+#   Print the GitHub login of whoever filed the ticket, or nothing.
+#   Never guesses: an email local-part does not predict the handle.
 jira_reporter_login() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: reporter needs <KEY>" >&2; return 1; }
@@ -467,7 +457,7 @@ jira_reporter_login() {
 }
 
 # jira_login_email <GITHUB_LOGIN>
-#   GitHub login -> Jira email, through team_login_map (people, then reporters.tsv).
+#   GitHub login -> Jira email.
 #   Empty when the login has no row or no address, and the caller then leaves the
 #   ticket unassigned. Never guesses an address from the login.
 jira_login_email() {
@@ -478,9 +468,8 @@ jira_login_email() {
 
 # jira_active_sprint_id
 #   Print the id of the board's active sprint named by PIPE_JIRA_SPRINT_MATCH.
-#   Prints nothing unless exactly one sprint matches: board 225 runs an FxA and a
-#   SubPlat sprint at the same time, so "the active sprint" is not a single thing
-#   and picking the first would file FxA work into the SubPlat train.
+#   Prints nothing unless exactly one sprint matches: a board can run two teams'
+#   sprints at the same time, and picking the first would file work into the wrong one.
 jira_active_sprint_id() {
   pipeline_require || return 1
   [ -n "${PIPE_JIRA_BOARD:-}" ] || return 0
@@ -491,9 +480,8 @@ jira_active_sprint_id() {
 
 # jira_sprint_add <KEY> <SPRINT_ID>
 #   WRITE: put the ticket in the sprint. acli cannot write the Sprint field, so
-#   this is the one direct REST call and the only one that needs a Jira API
-#   token. Without PIPE_JIRA_BASIC it warns and returns 0: an unsprinted ticket
-#   is a smaller problem than a merge close that aborts.
+#   this calls Jira's REST API. Without PIPE_JIRA_BASIC it warns and returns 0:
+#   an unsprinted ticket is a smaller problem than a merge close that aborts.
 jira_sprint_add() {
   pipeline_require || return 1
   local key="${1:-}" sid="${2:-}"
@@ -595,8 +583,8 @@ jira_start_work() {
     || echo "WARN: transition of $key to ${PIPE_JIRA_START_STATUS:-In Progress} failed" >&2
 }
 
-# jira_record_state <KEY>   The ticket's assignee and status, read back from Jira, in <KEY>.jira.json
-# for the Stats PRs tab. A failed read writes nothing, so the tab says the ticket is not updated.
+# jira_record_state <KEY>   The ticket's assignee and status, read back from Jira, in <KEY>.jira.json.
+# A failed read writes nothing.
 jira_record_state() {
   local f="${PIPE_STATE_DIR}/$1.jira.json" j
   j="$(acli jira workitem view "$1" --fields assignee,status --json 2>/dev/null \
@@ -605,7 +593,7 @@ jira_record_state() {
 }
 
 # jira_comment <KEY> <BODY>
-#   WRITE: post one comment, written in jira_adf.py's Markdown subset and sent as ADF.
+#   WRITE: post one comment, written in a Markdown subset and sent as ADF.
 #   The service account's name says a pipeline wrote it; a person's login gets 🤖 in front.
 jira_comment() {
   pipeline_require || return 1
@@ -634,8 +622,7 @@ jira_admin_ids() {
 }
 
 # jira_admin_asked <KEY>   Succeeds when a team admin's comment, made after the ticket got the queue label, asks
-#   for a CI config change: a clause starts with a change verb and names .circleci/, .github/workflows/ or CI config,
-#   and the comment has no negation. The reporter never counts (a bot-filed ticket has the asker as reporter), nor
+#   for a CI config change. The reporter never counts (a bot-filed ticket has the asker as reporter), nor
 #   does a 🤖 comment (the bot's, under a person's login). Admins are mapped to Jira account IDs, never display
 #   names. A failed read is "no" (fail closed).
 jira_admin_asked() {

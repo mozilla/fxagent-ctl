@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of the draft PR base (epic i168, D13): a one-repo routine run targets its routine branch,
+# Offline check of the draft PR base: a one-repo routine run targets its routine branch,
 # a Slack session keeps main.
 #   bash lib/finish-base.check.sh
 source "$(dirname "$0")/session-check-head.sh"
@@ -51,7 +51,7 @@ check "no handoff: a routine run records no error, a Slack session still does" "
   "$(nfinish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"routine","routine_run":"42"}' | paste -sd' ' -)|$(nfinish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"slack"}' | paste -sd' ' -)"
 check "a checked-out PR is the PR finish updates; a session's own PR round still finds its PR by branch" "main https://github.com/o/r/pull/7|main" \
   "$(finish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"slack","checkout":"https://github.com/o/r/pull/7","review_pr":"https://github.com/o/r/pull/7"}')|$(finish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"slack","review_pr":"https://github.com/o/r/pull/7"}')"
-# Thread targets: the finish ships the current target's worktree and PR (lib/targets.sh).
+# Thread targets: the finish ships the current target's worktree and PR.
 tfinish() { # tfinish <record json> [<mode> <tree idx>]   the tree, base and PR finish got
   ( echo "$1" > "$SESSION_DIR/agent-fb1.json"; : > "$SESSION_DIR/agent-fb1.finish.log"; : > "$BASES"
     runtime_load() { :; }; sleep() { :; }; _session_turn_running() { return 1; }; errors_record() { :; }

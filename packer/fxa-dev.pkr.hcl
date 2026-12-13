@@ -31,9 +31,8 @@ variable "disk_size_gb" {
   default = 50
 }
 
-# GCE: same scripts, stock arm64 Ubuntu, built over IAP with no external IP.
+# GCE: same scripts, built over IAP with no external IP.
 # N4A and C4A need Hyperdisk; the plugin's pd-standard default fails the build.
-# The build machine: the build tries c4a, then the runners' Arm fallback (lib/vm-gce.sh vm_image_build).
 variable "machine_type" {
   type    = string
   default = "c4a-highcpu-4"
@@ -44,7 +43,7 @@ variable "disk_type" {
   default = "hyperdisk-balanced"
 }
 
-# The android image (vm_image_build --android): amd64, for an x86 runner with nested virtualization.
+# The android image: amd64, for an x86 runner with nested virtualization.
 variable "source_image_family" {
   type    = string
   default = "ubuntu-2404-lts-arm64"
@@ -73,7 +72,7 @@ source "googlecompute" "ubuntu" {
   disk_type           = var.disk_type
   disk_size           = var.disk_size_gb
   # Unique name, stable family: a rebuild never collides with the image the
-  # runners boot from, and vm_clone picks the newest in the family.
+  # runners boot from, and a new runner takes the newest in the family.
   image_name          = "${var.vm_name}-${formatdate("YYYYMMDD-hhmm", timestamp())}"
   image_family        = var.vm_name
   ssh_username        = "packer"
@@ -152,8 +151,7 @@ build {
     expect_disconnect = false
   }
 
-  # The agent guide as vm_guide_build makes it (VM_AGENT_GUIDE.md plus guide/pipeline.md);
-  # vm_image_build writes this file before packer runs. The host sends each runner its mode's guide at launch.
+  # The agent guide: the image build writes this file before packer runs.
   provisioner "file" {
     source      = "${path.root}/.vm-agent-guide.md"
     destination = "/tmp/vm-agent-guide.md"
@@ -198,7 +196,7 @@ build {
     expect_disconnect = false
   }
 
-  # Firefox desktop source as an artifact build, as the Firecracker snapshot has it. As agent; the
+  # Firefox desktop source as an artifact build. As agent; the
   # android image skips it, since its ~/firefox is the Fenix tree.
   provisioner "shell" {
     only              = ["googlecompute.ubuntu"]
@@ -208,7 +206,7 @@ build {
     expect_disconnect = false
   }
 
-  # The CMS, installed and built for `stack.sh strapi`; not started. As agent, as the snapshot has it.
+  # The CMS, installed and built for `stack.sh strapi`; not started. As agent.
   provisioner "shell" {
     only              = ["googlecompute.ubuntu"]
     script            = "${path.root}/scripts/16-fxa-strapi.sh"

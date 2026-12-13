@@ -1,5 +1,5 @@
 // run-sql.mjs <repo> level|snapshot|exec <db> [file]   The round trip's MySQL calls, with the patcher's settings
-// (<PREFIX>_MYSQL_HOST, _PORT, _USERNAME, _PASSWORD; root on localhost by default) and the repo's mysql2.
+// and the repo's mysql2.
 import { createRequire } from 'module';
 import fs from 'fs';
 const [repo, mode, db, file] = process.argv.slice(2);

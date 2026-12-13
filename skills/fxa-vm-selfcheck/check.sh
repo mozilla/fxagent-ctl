@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# check.sh: the mechanical half of /fxa-vm-selfcheck, in one call. It prints the
-# diff, the test lines to fix, what to compile, frozen paths, the verify verdict and
-# the functional spec tags. Lines that need attention start with "! ". The judgment
-# checks stay in SKILL.md: 1 (which assertion fails on a revert), 2 (sibling call
-# sites) and 5 (the PR body's claims).
-#   bash ~/.claude/skills/fxa-vm-selfcheck/check.sh [repo]   (default /workspace)
+# check.sh: the mechanical half of /fxa-vm-selfcheck, in one call. Lines that need
+# attention start with "! ". The judgment checks stay in SKILL.md.
+#   bash ~/.claude/skills/fxa-vm-selfcheck/check.sh [repo]
 set -uo pipefail
 cd "${1:-/workspace}" || exit 2
 ref="origin/${FXA_WORKTREE_BASE:-main}"
@@ -39,7 +36,7 @@ if [ -n "$pkgs" ]; then
 else echo "No removed export or changed signature."; fi
 
 echo "== Check 4: scope"
-# As check-frozen.ts does: each entry's pattern is a regex searched in the path, and its exclude spares a path.
+# Each entry's pattern is a regex searched in the path, and its exclude spares a path.
 frozen="$(git show "$ref:_scripts/check-frozen.ts" 2>/dev/null | python3 -c '
 import re, sys
 m = re.search(r"const frozen[\s\S]*?=\s*\[([\s\S]*?)\n\];", sys.stdin.read())

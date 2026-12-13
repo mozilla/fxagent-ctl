@@ -94,7 +94,7 @@ export function connWord(s: Store): { tone: string; word: string; live?: boolean
   }
 }
 
-// The pipeline team picker: fxa first, then each team feed. Shown with 2 or more.
+// The pipeline team picker: fxa first, then each team feed.
 export function pipeTeams(s: Store) {
   const out: { key: string; snap: Row | null; error: string | null }[] = [];
   if (s.feeds.full) out.push({ key: 'fxa', snap: snapOf(s), error: s.feeds.full.error });

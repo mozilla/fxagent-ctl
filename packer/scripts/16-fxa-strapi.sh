@@ -1,8 +1,6 @@
 #!/bin/bash
-# 16-fxa-strapi.sh: mozilla/fxa-strapi (the CMS) at ~/fxa-strapi, installed and built but not
-# running, so `stack.sh strapi` starts it in seconds. Run as agent: the GCE image build runs it, and
-# infra/firecracker/refresh.sh runs it in the snapshot guest, where it installs only when the lockfile
-# moved and builds only when dev moved. The clone and node_modules take about 1 GB.
+# mozilla/fxa-strapi (the CMS), installed and built but not running, so `stack.sh strapi` starts it fast.
+# Run as agent. A second run installs only when the lockfile moved and builds only when dev moved.
 set -euo pipefail
 cd /home/agent
 [ -d fxa-strapi/.git ] || git clone -q -b dev https://github.com/mozilla/fxa-strapi fxa-strapi

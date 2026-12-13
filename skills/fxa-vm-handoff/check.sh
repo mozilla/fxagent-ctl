@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the change and the handoff file before the host ships them. See SKILL.md.
+# Check the change and the handoff file before the host ships them.
 #   check.sh [--fix]   --fix formats the changed files and deletes untracked scratch files first
 # Prints one line per problem. Exits 1 on a problem, 3 when only the PR text's STE style needs work.
 set -u
@@ -91,9 +91,8 @@ if [ -s "$done_file" ]; then
     [ "$cb_lines" -le 15 ] || problems+=("commit_body has ${cb_lines} lines; keep it to 15, the PR body holds the detail")
     [ "$(jq -r .branch "$done_file")" = "$(git branch --show-current)" ] \
       || problems+=("branch is '$(jq -r .branch "$done_file")' but the checkout is on '$(git branch --show-current)'")
-    # The host ships only the session's own branch (agent-xxxxxx, or a pipeline ticket's key in lower case:
-    # fxa-NNNN, pay-NNNN, any Jira project); the reflog
-    # names it when the agent switched to a branch of its own.
+    # The host ships only the session's own branch (agent-xxxxxx, or a pipeline ticket's key in lower case);
+    # the reflog names it when the agent switched to a branch of its own.
     # FXA_SESSION_BRANCH: the host's name for it, when the session continues a PR's own branch.
     cur="$(git branch --show-current)" sess='^(agent-[a-z0-9]+|[a-z][a-z0-9]*-[0-9]+)$'
     if ! [[ "$cur" =~ $sess ]] && [ "$cur" != "${FXA_SESSION_BRANCH:-}" ]; then

@@ -1,42 +1,34 @@
 #!/usr/bin/env bash
 # fake-ctl.sh: a stand-in for fxa-sandbox-ctl that the dev bot can use (FXA_DEV_FAKE=1 vm.sh dev).
 # No runner, no push, no PR: each session plays a script on the clock, so a test of the bot's
-# Slack messages takes about two minutes and costs nothing.
+# Slack messages is fast and costs nothing.
 #
-#   task       setup 5 s, then a turn: four steps of three kinds, and a reply with Open PR
-#   steer      a reply starts the same turn again. A host action in plain words (rerun CI, look at <owner/repo>,
-#              merge) ends that turn with the real asks_gate's refusal, or a canned result when it passes
-#   finish     wrap-up 12 s, then a draft PR event (a PR number that does not exist)
-#   pr-status  CI running for FAKE_CI_S seconds (default 60), then passed
-#   answer     busy (exit 3), so the bot starts a session at once
-#   stacks     --repos gives each turn_end a row per repo; finish --repo opens that repo's fake PR, each
-#              --repo in turn (FAKE_PR_REPOS ship a PR, default mozilla/fxa; others a diff); find-pr and --resume-from carry the PRs
-#   profile    passed to the real controller, unless FAKE_PROFILES is set
-#
-# For the e2e harness (fxa-agent-bot/e2e), all opt-in:
+# For the e2e harness, all opt-in:
+#   FAKE_CI_S      seconds CI runs before it passes
+#   FAKE_PR_REPOS  the repos whose finish ships a PR; the others ship a diff
 #   FAKE_NOW_FILE  the clock: epoch seconds in a file that the harness moves, else the real clock
-#   FAKE_TICK      the watch loop's sleep, default 1 s
+#   FAKE_TICK      the watch loop's sleep
 #   FAKE_CTL_LOG   one JSON line per call: argv, and the text of each *-file argument
 #   FAKE_MERGE_S   seconds after a repo's PR opens that it reads as merged; unset, it stays open
 #   FAKE_FINISH_REFUSE  the first this many finishes refuse at once, as a busy session does
 #   FAKE_DIFF_LINE one more added line in the one-repo diff (a token, to test the upload mask)
-#   FAKE_COPILOT_AT  seconds after a PR opens at which Copilot reviews it ("5 60"): pr-status shows
+#   FAKE_COPILOT_AT  seconds after a PR opens at which Copilot reviews it: pr-status shows
 #                  the latest review so far, and copilot-comments one comment
 #   FAKE_CI_FAIL   CI fails once it is done; ci-rerun prints this text as the reason the first time for
-#                  each session, then refuses. Each rerun gives the failed job a new link, as real CI does
+#                  each session, then refuses. Each rerun gives the failed job a new link
 #   FAKE_ANSWER_S  seconds the quick look takes, so a test can talk during it
 #   FAKE_ANSWER    the quick look's answer text; unset, the quick look says busy (exit 3) and a session starts
 #   FAKE_ANSWER_JIRA  one @@jira-draft JSON per line: the nth quick look returns line n (the last one after that)
-#   FAKE_PROFILES  a JSON array of teams (profile list's shape) in place of the real controller
-#   FAKE_FIND_PR_PROFILE  the team find-pr reports for the session that made the PR (default none)
-#   FAKE_FIND_PR_PIPELINE find-pr reports that pipeline ticket as the PR's maker (default none)
-#   FAKE_TARGET_STATE  pr-status of a thread target's PR URL: OPEN (default), MERGED or CLOSED
+#   FAKE_PROFILES  a JSON array of teams in place of the real controller
+#   FAKE_FIND_PR_PROFILE  the team find-pr reports for the session that made the PR
+#   FAKE_FIND_PR_PIPELINE find-pr reports that pipeline ticket as the PR's maker
+#   FAKE_TARGET_STATE  pr-status of a thread target's PR URL: OPEN, MERGED or CLOSED
 #   FAKE_TAPE      a recorded session to replay: {sessions: [{turns: [{steps, diff, events, end}]}]}. The nth task
 #                  plays sessions[n]; its turn n ends with turns[n].end (a turn_end, question or error
-#                  event as the real controller emits it; changes counts the branch so far). Past the tape: canned turns, logged as replay_exhausted.
-#   FAKE_CHANGES   the canned turn_end's changes count (default 1)
-#   FAKE_FINISH_FAIL  a finish ends 12 s later with this error and the session active, as a failed wrap-up does
-#   FAKE_WRAP_REPLY   a finish's wrap-up turn replies with this text 6 s in (needs-input), as ctl's wrap_reply does
+#                  event; changes counts the branch so far). Past the tape: canned turns, logged as replay_exhausted.
+#   FAKE_CHANGES   the canned turn_end's changes count
+#   FAKE_FINISH_FAIL  a finish ends with this error and the session active, as a failed wrap-up does
+#   FAKE_WRAP_REPLY   a finish's wrap-up turn replies with this text (needs-input)
 #   FAKE_FAIL_S       the session's state is failed from this many seconds after its start
 #   FAKE_STOP_S       the session's state is stopped from this many seconds after its start, as a routine stop does
 #   FAKE_ROUTINE_TASK_FAIL  task --source routine exits 1 with this error and no session, as ctl refusing the run does
@@ -44,14 +36,7 @@
 #   FAKE_IDLE_S    session idle-sweep pauses a session whose last turn ended this many seconds ago, and prints "paused <key>"
 #   FAKE_EVENTS_FAIL_AFTER  from that many seconds after a session's start, events exits 1 (a runner that stopped answering)
 #   FAKE_ROUTINE_DONE fail: routine done exits 1, as a store error does; stopped: it answers changed false, state stopped
-#   FAKE_ROUTINES  routine tick: a JSON array of the tick's runs and skips (a skip has a reason), each with
-#                  env (default live) and at (the fake clock time it is due, default 0); each is answered once.
-#                  routine done answers {changed, state, post, next}, once per run; posted says posted.
-#                  A dependency fix run carries trigger and fix {pr, url, actor, package}, and done {state, changed,
-#                  sha, why} that the tick keeps from the bot: done then answers that state (else the bot's) and fix
-#                  {pr, url, sha, why}, as ctl derives them from heads.fix. A skip can carry fix {pr, url, why}.
-#                  An investigation run carries investigate {key, url}, and done {posted} (default true): done answers
-#                  investigate {key, url, posted}, and state failed with post false when posted is false.
+#   FAKE_ROUTINES  routine tick: a JSON array of the tick's runs and skips (a skip has a reason); each is answered once.
 set -euo pipefail
 DIR="${FAKE_CTL_DIR:-$HOME/.fxa-fake-ctl}"
 CI_S="${FAKE_CI_S:-60}"
@@ -78,7 +63,7 @@ fi
 get() { cat "$DIR/$1/$2" 2>/dev/null || true; }
 
 # fake_ask <key> <steer args>   A host action asked in plain words: the fake stands in for the agent (the words
-# become a host: line) and for the job (the real controller's asks_gate decides, then a canned result). The turn
+# become a host: line) and for the job (the real controller decides, then a canned result). The turn
 # the steer started ends with that result as its reply.
 fake_ask() {
   local k="$1" msg line="" adm=0 who n res slug
@@ -175,7 +160,7 @@ prstatus() {
   [ "$s" = - ] || u="https://github.com/$s/pull/999999"
   [ -n "$f" ] && [ "$(now)" -ge $(( f + 12 )) ] || { echo null; return; }
   local st=OPEN; [ -n "${FAKE_MERGE_S:-}" ] && [ "$(now)" -ge $(( f + 12 + FAKE_MERGE_S )) ] && st=MERGED
-  local o rv=""; for o in ${FAKE_COPILOT_AT:-}; do [ "$(now)" -ge $(( f + 12 + o )) ] && rv="$(( f + 12 + o ))"; done  # the latest only, like latestReviews
+  local o rv=""; for o in ${FAKE_COPILOT_AT:-}; do [ "$(now)" -ge $(( f + 12 + o )) ] && rv="$(( f + 12 + o ))"; done  # the latest only
   jq -n --arg u "$u" --arg st "$st" --argjson ci "$(( $(now) - f - 12 < CI_S ? 0 : 1 ))" --arg rv "$rv" \
     --arg fail "${FAKE_CI_FAIL:-}" --arg n "$( [ -e "$DIR/$1/reran" ] && echo 2 || echo 1)" \
     '{state: $st, draft: ($st == "OPEN"), url: $u, ci: (if $ci == 0 then "running" elif $fail != "" then "fail" else "pass" end), running: ($ci == 0),
@@ -189,7 +174,7 @@ opt() { local want="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$want" ] && { e
 cmd="${1:-}"; shift || true
 case "$cmd" in
   task) k="$(opt --id "$@")"; [[ "$k" =~ ^agent-[a-z0-9]+$ ]] || { echo "fake-ctl: task needs --id" >&2; exit 1; }
-    # A routine run's task that ctl refuses (a bad row, a cap, a team mismatch) leaves the run with no session.
+    # A routine run's task that ctl refuses leaves the run with no session.
     if [ "$(opt --source "$@")" != routine ] && [ -n "${FAKE_TASK_CAP:-}" ]; then
       mkdir -p "$DIR"; c="$(cat "$DIR/cap_refused" 2>/dev/null || echo 0)"
       [ "$c" -ge "$FAKE_TASK_CAP" ] || { echo $(( c + 1 )) > "$DIR/cap_refused"; echo "ERROR: 4 sessions running, cap 4 (FXA_SESSION_MAX)" >&2; exit 1; }
@@ -230,7 +215,7 @@ case "$cmd" in
       echo x >> "$DIR/$k/refused"; echo "ERROR: $k is busy; try again in a moment" >&2; exit 1; fi
     m=pr; case " $* " in *" --no-pr "*) m=push ;; esac; [ -z "${FAKE_FINISH_FAIL:-}" ] || m=fail
     ss="$(a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" = --repo ] && echo "${a[$((i + 1))]:-}"; done; true)"; ss="${ss:--}"
-    # Several --repo: each repo's wrap-up takes 12 s, one after another, as the real job does.
+    # Several --repo: each repo's wrap-up runs one after another, as the real job does.
     n=0; for s in $ss; do
       get "$k" fins | awk -v s="$s" '$3 == s && $2 != "fail" {f=1} END {exit !f}' && { echo "ERROR: the fake opens one PR per repo" >&2; exit 1; }
       echo "$(( AT + 12 * n )) $m $s" >> "$DIR/$k/fins"; n=$((n + 1))
@@ -244,7 +229,7 @@ case "$cmd" in
     [ -z "${FAKE_DIFF_LINE:-}" ] || printf '+%s\n' "$FAKE_DIFF_LINE" ;;
   media) ;;
   answer) sleep "${FAKE_ANSWER_S:-0}"; [ -n "${FAKE_ANSWER:-}" ] || exit 3
-    # The quick look's stream (ctl.js askStream): steps, then the answer.
+    # The quick look's stream: steps, then the answer.
     jq -nc '{type: "step", text: "Reading packages/fxa-settings/src/components/FormVerifyCode/index.tsx"}'
     n=$(( $(cat "$DIR/answers" 2>/dev/null || echo 0) + 1 )); mkdir -p "$DIR"; echo "$n" > "$DIR/answers"
     j="$(printf '%s\n' "${FAKE_ANSWER_JIRA:-}" | sed -n "${n}p;\$p" | head -1 || true)"

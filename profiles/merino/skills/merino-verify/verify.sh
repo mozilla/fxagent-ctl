@@ -8,7 +8,7 @@ row() { rows+=("$(printf '%-5s %s' "$1" "$2")"); [ "$1" = PASS ] || rc=1; }
 cd "$S" || exit 2
 source /etc/agent-env.sh
 
-# The host reads the verdict file for the PR's risk section.
+# The host reads the verdict file.
 verdict() {
   { echo "merino-verify $(date -u +%FT%TZ) ${1:-default}"; printf '%s\n' "${rows[@]}" | awk '!seen[$0]++'; } > "$S/.fxa-verify-verdict.txt"
   echo; echo "== verdict"; sed 1d "$S/.fxa-verify-verdict.txt"
@@ -28,7 +28,7 @@ fi
 
 # The branch's files and the working tree's, so a change counts before and after a commit.
 changed() { { git diff --name-only "$(git merge-base HEAD origin/main)"; git ls-files -o --exclude-standard; } | sort -u; }
-# ci <name> <seconds> <targets...>   The repo's CI tasks (.github/workflows/moon-ci.yaml), only for the projects the change affects.
+# ci <name> <seconds> <targets...>   The repo's CI tasks, only for the projects the change affects.
 ci() {
   local name="$1" secs="$2" log="/tmp/merino-verify-$1.log" c=0 n=0 t=""; shift 2
   echo "== $name: moon run $*"

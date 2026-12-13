@@ -37,15 +37,15 @@ SESSION_DIR = Path(os.environ.get("FXA_SESSION_DIR") or Path.home() / ".claude/s
 ERRORS_FILE = os.environ.get("FXA_ERRORS_FILE") or str(Path.home() / ".claude/state/fxa-ai-fixme/errors.jsonl")
 PROFILES_DIR = ROOT.parent / "profiles"
 sys.path.insert(0, str(ROOT.parent / "lib"))
-import fxadb  # noqa: E402  the controller's store: sessions as they change
-import team_record  # noqa: E402  the record rules: people roles fold the old admin and user lists
-import routine  # noqa: E402  the one reader of a team's spend against its caps
-import live  # noqa: E402  the /api/live hub, on only with FXA_LIVE=1
+import fxadb  # noqa: E402
+import team_record  # noqa: E402
+import routine  # noqa: E402
+import live  # noqa: E402
 
 
 
 class Server(ThreadingHTTPServer):
-    # Each poll opens 6-8 connections at once per tab; the default backlog of 5 dropped some into a 1 s SYN retry.
+    # A tab opens many connections at once; the default backlog dropped some into a SYN retry.
     request_queue_size = 64
 
 
@@ -78,7 +78,7 @@ def overview_slice(stats, now=None):
     prs = None if stats.get("prs") is None else [p.get("merged") for p in stats["prs"] if isinstance(p, dict) and p.get("merged") and (ms(p["merged"]) or 0) >= cut * 1000]
     llm = stats.get("llm") or {}
     models = {}
-    # The model rows cover the chart's 14 UTC dates; the feed's 14 call days can reach further back.
+    # The model rows cover the chart's UTC dates; the feed's call days can reach further back.
     keep = {time.strftime("%Y-%m-%d", time.gmtime((day - i) * 86400)) for i in range(14)}
     for m in [m for m in llm.get("models") or [] if m.get("day") in keep]:
         models[m.get("model") or ""] = round(models.get(m.get("model") or "", 0) + (m.get("usd") or 0), 2)
@@ -97,8 +97,8 @@ class Feed:
         self.fetched_at = None
         self.error = None         # error from the most recent attempt, if any
         self.refreshing = False
-        self.gated = False        # True: refresh only while a viewer is around (see seen())
-        self.fails = 0            # failures in a row; the third raises an alert
+        self.gated = False        # True: refresh only while a viewer is around
+        self.fails = 0            # failures in a row
         self.alerted = False
 
     def read(self):
@@ -156,10 +156,10 @@ class Feed:
             time.sleep(self.interval)
 
 
-# The snapshot, agents and stats feeds cost about one VM core with or without a viewer: a gated feed refreshes
+# The snapshot, agents and stats feeds cost CPU with or without a viewer: a gated feed refreshes
 # only while an /api request came in the last IDLE_S, and the first one after wakes it.
 # While nobody looks, a gated feed cannot fail either, so its feed_failed alert waits for the next viewer.
-# Session fields the page never reads: about 45 KB of each 15 s snapshot poll. /api/sessions keeps them.
+# Session fields the page never reads, kept out of each snapshot poll. /api/sessions keeps them.
 SESSION_UNUSED = frozenset("""owner_image base_sha claude_session_id trees turn_started job_pid turn_logged turn_ended_at history_cursor
     push_lease boot_reported handoff_at notes_stale round_fixed tree_changes pr_announced pr_updated review_pr routine_mode desktop_open
     pushed_announced last_error last_say cap_usd""".split())
@@ -178,8 +178,8 @@ def seen():
     return woke
 
 
-# A feed that keeps failing leaves the page empty with no other sign: the third failure in a row
-# goes to the error log, which DMs the operator; the next success resolves it.
+# A feed that keeps failing leaves the page empty with no other sign: repeated failures in a row
+# go to the error log; the next success resolves it.
 def _feed_sig(name):
     return hashlib.sha1(f"dashboard|feed_failed|{name}".encode()).hexdigest()[:10]
 
@@ -222,8 +222,8 @@ ERRORS = {"at": 0, "body": None}
 # site, must not start them without bound.
 CTL_SLOTS = threading.BoundedSemaphore(4)
 LOOPBACK = ("localhost", "127.0.0.1", "[::1]", "::1")
-# Names a trusted proxy on this host serves us under, such as `tailscale serve`
-# (FXA_DASHBOARD_HOSTS=my-mac.tailnet.ts.net). Only these, never a wildcard.
+# Names a trusted proxy on this host serves us under, such as `tailscale serve`.
+# Only these, never a wildcard.
 EXTRA_HOSTS = tuple(h.strip().lower() for h in os.environ.get("FXA_DASHBOARD_HOSTS", "").split(",") if h.strip())
 SERVED_AS = LOOPBACK + EXTRA_HOSTS
 
@@ -309,7 +309,7 @@ V2_TYPES = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml", 
 TAIL_KEY = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+|agent-[a-z0-9]{4,12}")  # a ticket or a session key
 
 # Known token formats, masked in every API reply: tail, history and the snapshot carry agent text
-# and commands, and the page is open to anyone IAP admits. The same pattern as _SESSION_VIEW_JQ.
+# and commands, and the page is open to anyone IAP admits.
 MASK = re.compile(r"(sk-ant-[a-z0-9]+-|fxl_|fxm_|xox[abpr]-|xapp-|ghs_|ghp_|gho_|github_pat_)[A-Za-z0-9_-]{8,}")
 
 TAIL = {}   # key -> (fetched_at, lines): the agent's own output, on its own cadence.
@@ -404,7 +404,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
     out, budget = [], [5]
     for r in sorted(pick, key=(lambda r: r["end"]) if ended else (lambda r: r["at"]), reverse=True):
         team = r.get("profile") or "fxa"
-        # Passes run every 5 min and would fill the list; the system card shows them.
+        # Passes are frequent and would fill the list.
         if hide(team) or r.get("src") == "pass":
             continue
         src, key, kind = r.get("src"), r.get("key") or "", r.get("kind") or ""
@@ -432,7 +432,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
             except OSError:
                 title = "Slack session"
             num = r.get("prn")
-            # A routine's prompt and session are a team admin's, as on Running now and Stats.
+            # A routine's prompt and session are a team admin's.
             try:
                 with open(os.path.join(sess_dir, key + ".json")) as f:
                     rec = json.load(f)
@@ -445,7 +445,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
                 title, num = fix_label(rec), int(n) if n.isdigit() else None
                 fix = {"fix_pr": num, "fix_trigger": rec.get("fix_trigger"), "fix_actor": rec.get("fix_actor")}
             elif routine and rec.get("routine_name"):
-                # Its prompt starts with the schedule preamble (lib/routine.py), the same for every run: name the routine.
+                # Its prompt starts with the schedule preamble, the same for every run: name the routine.
                 title = f"{rec['routine_name']} run"
             if routine and not admin:
                 num = None
@@ -493,7 +493,7 @@ def agent_tail(key):
 
 WATCHERS = threading.BoundedSemaphore(16)  # each is one ssh to a runner
 LIVE = threading.BoundedSemaphore(24)  # open /api/live streams
-HUB = None  # the live.LiveHub; only FXA_LIVE=1 starts it
+HUB = None  # the live.LiveHub, or None when it is off
 
 
 def sse(f):
@@ -596,7 +596,7 @@ def read_access():
             "path": path, "mtime": mtime}, None
 
 
-# The key the gateway signs each request's user with (secret fxa-dashboard-hmac, written by fxa-secrets).
+# The key the gateway signs each request's user with.
 HMAC_FILE = Path(os.environ.get("FXA_DASHBOARD_HMAC_FILE") or Path.home() / ".config/fxa/dashboard-hmac")
 SIGN_WINDOW_S = 60
 EMAIL = re.compile(r"[^@\s|]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}")
@@ -720,7 +720,7 @@ def people_rows(rows, old):
         if email in seen:
             return None, f"{email} is listed twice"
         seen.add(email)
-        # At most 50 lookups a save, and none after Slack rate-limits us: the request must end; a later save asks for the rest.
+        # A cap on the lookups of a save, and none after Slack rate-limits us: the request must end; a later save asks for the rest.
         if keep.get(email):
             slack, why = keep[email], None
         elif stop or asked >= 50:
@@ -991,7 +991,7 @@ def team_issues(teams, access, records=None):
         a = team_access(t["profile"], access, records)
         if a and not conf_fxa and not a["open"] and not a["users"]:
             out.append({"level": "warn", "text": "nobody can start it", "key": "PROFILE_USERS"})
-        # Spend: a reached cap refuses every session and run of the team; 90% is a heads-up.
+        # Spend: a reached cap refuses every session and run of the team; near it is a heads-up.
         b = t.get("budget")
         if t.get("budget_error"):
             out.append({"level": "info", "text": "spend cannot be read", "key": "llm-proxy/teams"})
@@ -1322,7 +1322,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict) or (mid and not re.fullmatch(r"[0-9a-f]{12}", str(body.get("v") or ""))):
             self._json(400, {"error": "send a JSON object, with the entry's version v for an edit or a delete"})
             return
-        # PRODUCT.md: a private repo's code stays out of shared memory, and a person's text is no exception.
+        # A private repo's code stays out of shared memory, and a person's text is no exception.
         if not delete and team_private(name):
             self._json(403, {"error": "this team has a private repo (or GitHub did not say), so its memory takes no new text"})
             return
@@ -1404,7 +1404,7 @@ class Handler(BaseHTTPRequestHandler):
         if n < 0:
             self._json(400, {"error": "bad Content-Length"})
             return
-        # 256 KB: a record holds up to 500 people as well as its prompts.
+        # A record holds many people as well as its prompts.
         if n > 262144:
             self._json(413, {"error": "the record is over 256 KB"})
             return
@@ -1452,7 +1452,7 @@ class Handler(BaseHTTPRequestHandler):
             user = signed_user(self.headers, "GET", "/api/live", read_hmac_key(), int(time.time()))
             s = hub.open({"user": user, "admin": bool(user and user in team_admins()), "teams": admin_teams(user) if user else []},
                          self.headers.get("Last-Event-ID") or since)
-            # Here and not on Handler.timeout, which every request shares: a write that waits 10 s ends the stream.
+            # Here and not on Handler.timeout, which every request shares: a write that waits too long ends the stream.
             self.connection.settimeout(10)
             for f in s.frames():
                 if f is not None:
@@ -1619,8 +1619,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(503, {"error": "the routine store cannot be read"})
             return
         # Routines: admins only, for reading too. routine-channels: the channels the live bot is in.
-        # The list, a history and the templates are read here with lib/routine.py, the code the CLI runs: a ctl
-        # process for each took about 1 s. The channels need the team's profile, so they stay a ctl command.
+        # The list, a history and the templates are read in process with the code the CLI runs: a ctl
+        # process for each is slow. The channels need the team's profile, so they stay a ctl command.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/(routines(?:/([0-9]{{1,9}})/history)?|routine-channels)", path)
         if m or path == "/api/routine-templates":
             user = self._admin("GET", path, team=m.group(1) if m else "*")
@@ -1887,7 +1887,7 @@ if __name__ == "__main__":
     FULL = Feed("snapshot", ["--pipeline", PIPELINE, "snapshot"], INTERVAL, 300)
     AGENTS = Feed("agents", ["--pipeline", PIPELINE, "snapshot", "--agents"], AGENTS_INTERVAL, 180)
     threading.Thread(target=FULL.loop, daemon=True).start()
-    # The run logs grow once per run, so a minute is fresh enough; no request waits for a refresh.
+    # The run logs grow once per run, so this interval is fresh enough; no request waits for a refresh.
     STATS = Feed("stats", ["--pipeline", PIPELINE, "snapshot", "--stats"], 60, 30)
     for f in (FULL, AGENTS, STATS):
         f.gated = True
@@ -1897,7 +1897,7 @@ if __name__ == "__main__":
     # Each team runs pipeline_load and the App check; outside CTL_SLOTS like the other feeds.
     TEAMS = Feed("teams", ["profile", "list"], 300, 600)
     threading.Thread(target=TEAMS.loop, daemon=True).start()
-    # A team that gains a queue gets its feed within 5 min.
+    # A team that gains a queue gets its feed with no restart.
     def team_feed_loop():
         while True:
             sync_team_feeds()

@@ -57,7 +57,7 @@ printf '%s\n' n2-standard-8@z-a=out n2-standard-8@z-b=out n2-standard-8@z-c=out 
 FXA_GCE_MACHINE_FALLBACK=c3-standard-8 FXA_GCE_NESTED=1 FXA_GCE_MACHINE_TYPE=n2-standard-8 FXA_GCE_IMAGE=fxa-dev-android FXA_GCE_DISK_GB=150 vm_clone r7 >/dev/null 2>&1; rc=$?
 check "android: the c3 fallback, nested, on hyperdisk" "0|1" \
   "$rc|$(grep -c -- 'c3-standard-8 .*--boot-disk-type hyperdisk-balanced.*--enable-nested-virtualization' "$tmp/args")"
-# The image build: c4a in every zone, then the Arm fallback with the disk type it takes.
+# The image build: the main type in every zone, then the Arm fallback with the disk type it takes.
 ( pat='/^vm_image_build() {/,/^}/p'; eval "$(sed -n "$pat" "$here/vm-gce.sh")"
   set -o pipefail; rm -f "$LOG_DIR/last-good-zone"  # as the controller runs it, and no zone first
   SANDBOX_ROOT="$tmp/root" FXA_GCE_PROJECT=p; mkdir -p "$SANDBOX_ROOT/packer"; vm_guide_build() { :; }; : > "$calls"
@@ -75,7 +75,7 @@ check "android: the c3 fallback, nested, on hyperdisk" "0|1" \
   check "android image: n2 on pd-balanced, amd64, android=true, its own family and disk" "1|1|1|1|1|1" \
     "$(wc -l < "$tmp/pk" | tr -d ' ')|$(grep -c 'machine_type=n2-standard-8 -var disk_type=pd-balanced' <<< "$a")|$(grep -c 'source_image_family=ubuntu-2404-lts-amd64' <<< "$a")|$(grep -c 'android=true' <<< "$a")|$(grep -c 'vm_name=fxa-dev-android' <<< "$a")|$(grep -c 'disk_size_gb=150' <<< "$a")"
   exit "$fail" ) || fail=1
-# A created runner sets its tokens' deadline: the run limit + 10 min; the answer runner (limit 0) sets none.
+# A created runner sets its tokens' deadline from the run limit; the answer runner (no limit) sets none.
 run_tokens_deadline() { echo "$1 $2" > "$tmp/deadline"; }
 printf '%s\n' c4a-standard-4@z-a=ok > "$tmp/out"; rm -f "$tmp/deadline"; now="$(date +%s)"
 vm_clone dl1 >/dev/null 2>&1

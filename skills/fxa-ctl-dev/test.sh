@@ -1,13 +1,10 @@
 #!/bin/bash
-# Run every lib/*.check.sh and skills/*/*.check.sh on this host (macOS) and in an Ubuntu 24.04
+# Run every check on this host (macOS) and in an Ubuntu
 # container (the manager VM's OS). Prints only failures and a summary line.
 #   test.sh            both
-#   test.sh mac|here   this host only (here: any OS, as vm.sh test runs it on the manager)
+#   test.sh mac|here   this host only (here: any OS)
 #   test.sh linux      the Ubuntu container only
-#   test.sh changed [base]   this host only, only the checks for the files changed since base (origin/main):
-#                      a changed check, and each check that names a changed file; a Python service's tests (dashboard/*.check.py too);
-#                      the bot e2e when fake-ctl.sh changed (FXA_BOT_REPO, default bot-tree.sh's); dashboard-v2's npm
-#                      typecheck, lint, test and build, and its dist against the build, when it changed. CI runs the full suite on push.
+#   test.sh changed [base]   this host only, only the checks for the files changed since base
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -17,7 +14,7 @@ export FXA_SESSION_DIR="${TMPDIR:-/tmp}/fxa-test-no-sessions-$$"  # a check that
 export FXA_SESSION_STORE_URI="" FXA_SESSION_BACKUP_URI="" FXA_DB_BACKUP_URI=""  # empty turns the bucket copies off
 unset ANTHROPIC_BASE_URL ANTHROPIC_API_KEY  # a Claude Code session sets them; the checks assert their own
 export FXA_TEAMS_DIR="${TMPDIR:-/tmp}/fxa-test-no-teams-$$"  # the real team records change what a check expects
-export FXA_NO_DOTENV=1  # the repo .env (FXA_FXA_RECORD, profiles) changes what a check expects; CI has none
+export FXA_NO_DOTENV=1  # the repo .env changes what a check expects
 
 # _tmo <cmd...>   FXA_CHECK_TIMEOUT=<s>: stop a command that hangs, with its whole process group (a child that
 # keeps the output pipe open would keep the capture waiting), and exit 142. macOS has no timeout.
@@ -60,12 +57,12 @@ FAIL $1 did not finish in ${FXA_CHECK_TIMEOUT}s"
   if ! grep -q '^FAIL' <<< "$out" && [ "$code" = 0 ]; then
     local s; s="$(grep -m1 -iE '^skip' <<< "$out" | sed -E 's/^[sS][kK][iI][pP]:? *//' || true)"; [ -z "$s" ] || echo "skip $2: $1: $s"; return 0; fi
   echo "FAIL $2: $1"; { grep '^FAIL' <<< "$out" || printf '  exit %s: %s\n' "$code" "$(tail -2 <<< "$out" | tr '\n' ' ')"; } | head -3
-  # FXA_CHECK_VERBOSE=1 (CI): the failed check's last 60 lines, so a runner-only failure shows its traceback.
+  # FXA_CHECK_VERBOSE=1: the failed check's last lines, so a runner-only failure shows its traceback.
   [ -z "${FXA_CHECK_VERBOSE:-}" ] || tail -60 <<< "$out" | sed 's/^/  | /'
   return 1
 }
 
-# run_pool <host> <check files...>   The checks at once, FXA_CHECK_JOBS (8) at a time, each with its own
+# run_pool <host> <check files...>   The checks at once, FXA_CHECK_JOBS at a time, each with its own
 # store and sessions folder; their output in file order. Returns 1 when one failed.
 run_pool() {
   local host="$1" d f n bad=0; shift
@@ -93,14 +90,14 @@ run_here() {
   local i="${sh%/*}" n="${sh#*/}"
   # Largest first (a rough measure of time): the slow ones spread across the jobs and start first in each.
   for f in $(ls -S lib/*.check.sh skills/*/*.check.sh infra/*/*.check.sh); do [ $(( k++ % n )) -eq $(( i - 1 )) ] && picked+=("$f"); done
-  # The Python tests run beside the pool: the proxy's alone takes 14 s.
+  # The Python tests run beside the pool: the proxy's alone is slow.
   local py="" pyp=""
   if [ "$i" = "$n" ]; then
     py="$(mktemp "${TMPDIR:-/tmp}/fxa-py.XXXXXX")"
     ( b=0
       for t in infra/llm-proxy/proxy_test.py infra/mcp-gateway/gateway_test.py dashboard/*.check.py; do o="$(_tmo python3 "$t" 2>&1)" || { c=$?; echo "FAIL $HOST: $t$([ "$c" != 142 ] || echo " did not finish in ${FXA_CHECK_TIMEOUT}s")"; grep -E "^(FAIL|ERROR)[: ]" <<< "$o" | head -3 | sed "s/^/  /"
         [ -z "${FXA_CHECK_VERBOSE:-}" ] || grep -m1 -A25 '^Traceback' <<< "$o" | sed 's/^/  | /'; b=1; }; done
-      # The desktop gateway's check needs its packages (desktop-gateway/requirements.txt); without them it is skipped, not passed.
+      # The desktop gateway's check needs its packages; without them it is skipped, not passed.
       p="$(_gwpy)"
       if [ -n "$p" ]; then o="$("$p" desktop-gateway/check.py 2>&1)" || { echo "FAIL $HOST: desktop-gateway/check.py"; grep -E "^(FAIL|ERROR)[: ]" <<< "$o" | head -3 | sed "s/^/  /"; b=1; }
       else echo "skip $HOST: $GW_SKIP"; fi
@@ -155,11 +152,11 @@ run_changed() {
       *.sh|fxa-sandbox-ctl)
         b="${f##*/}"; b="${b%.sh}"
         for c in $all; do case "${c##*/}" in "$b".check.sh|"$b"-*.check.sh) picked+=("$c") ;; esac; done
-        # A check that reads the file as text (a grep of snapshot.sh) names it.
+        # A check that reads the file as text names it.
         for c in $(grep -lF -- "$n" $all 2>/dev/null); do picked+=("$c"); done
         for fn in $( { git diff -U0 "$base"...HEAD -- "$f"; git diff -U0 HEAD -- "$f"; } 2>/dev/null \
             | sed -n 's/^@@[^@]*@@ *\([A-Za-z_][A-Za-z0-9_]*\)() *{.*/\1/p; s/^[+-]\([A-Za-z_][A-Za-z0-9_]*\)() *{.*/\1/p' | sort -u); do
-          # A name in most checks (fail, in dev-smoke.sh) is a common word there, not a use of this function.
+          # A name in most checks is a common word there, not a use of this function.
           c="$(grep -lw -- "$fn" $all 2>/dev/null)"; [ "$(grep -c . <<< "$c")" -le "$half" ] || continue
           for c in $c; do picked+=("$c"); done
         done ;;
@@ -202,7 +199,7 @@ run_changed() {
         || { echo "FAIL $HOST: the bot e2e (log: ${TMPDIR:-/tmp}/fxa-e2e-$$.log)"; bad=1; }
     else echo "skip $HOST: the bot e2e (no bot tree at $bot; set FXA_BOT_REPO)"; fi
   fi
-  # Vite needs Node 20.19+; test.sh linux has the apt Node 18. The e2e needs Playwright's Chromium, so CI runs it.
+  # Vite needs a newer Node than the Ubuntu container's apt one. The e2e needs Playwright's Chromium, so CI runs it.
   if [ -n "$v2" ]; then
     if ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 20 || (a === 20 && b >= 19) ? 0 : 1)' 2>/dev/null; then
       echo "skip $HOST: dashboard-v2: skipped: needs Node 20.19+"

@@ -22,7 +22,7 @@ import './runners.css';
 
 const ADMIN_ONLY = 'Only a team admin can see routine runs.';
 
-// A row button sets the selection in the hash; below 1280 px the details open as a drawer.
+// A row button sets the selection in the hash; on a narrow page the details open as a drawer.
 function pick(s: Store, id: string) {
   location.hash = format({ ...s.route, sel: id, rid: '' });
   const b = document.getElementById('tright');
@@ -146,7 +146,7 @@ function Done({ s, tab }: { s: Store; tab: Tab }) {
   const src = doneSrc(tab), admin = isAdmin(s);
   const [d, setD] = useState(DONE);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // A session that starts or ends, or a new agents read, reads the runs again, at most once in 5 s.
+  // A session that starts or ends, or a new agents read, reads the runs again, throttled.
   const sessKey = SS(s).map((x) => `${x.key}:${x.state}`).join(), at = s.feeds.agents?.fetchedAt;
   useEffect(() => {
     let on = true;

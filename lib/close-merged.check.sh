@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for the three selections jira_close_merged makes. No network.
+# Offline check for the selections jira_close_merged makes. No network.
 set -u
 fail=0
 check() { # check <name> <want> <got>
@@ -29,7 +29,7 @@ check "comment is not approval" "" "$(echo '[{"reviews":[
 check "no reviews" "" "$(echo '[{"reviews":[]}]' | approver)"
 check "no pr" "" "$(echo '[]' | approver)"
 
-# 2. Sprint: exactly one match, or nothing. Board 225 runs FxA and SubPlat
+# 2. Sprint: exactly one match, or nothing. The board runs FxA and SubPlat
 #    sprints at the same time, so picking the first would file FxA work into
 #    the SubPlat train.
 sprint() {

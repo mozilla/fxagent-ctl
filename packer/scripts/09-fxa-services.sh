@@ -1,5 +1,4 @@
 #!/bin/bash
-# 09-fxa-services.sh: install the FxA service launcher (fxa-start) for sandbox VMs
 set -euo pipefail
 
 echo "==> Installing FxA service launcher..."
@@ -13,8 +12,8 @@ cat > /usr/local/bin/fxa-start <<'FXASTART'
 #   fxa-start --status     Show service status
 #   fxa-start --stop       Stop all FxA services
 #
-# Infrastructure (MySQL, Redis, Firestore, goaws) is started at boot
-# by agent-init. This script starts the Node.js application services.
+# Infrastructure is started at boot. This script starts the Node.js
+# application services.
 set -euo pipefail
 
 log() { echo "[fxa-start] $(date '+%H:%M:%S') $*"; }
@@ -106,8 +105,8 @@ node packages/db-migrations/bin/patcher.mjs 2>&1 | tail -3 || \
 # The key feature is sub_filter: it rewrites VM_IP URLs in responses
 # to use $host (the request's Host header). This fixes the origin
 # mismatch when tests inside the VM access via localhost:
-#   - From host (192.168.64.39): $host=192.168.64.39, no-op rewrite
-#   - From VM  (localhost):      $host=localhost, rewrites IP→localhost
+#   - From host (the VM IP): $host is the VM IP, a no-op rewrite
+#   - From VM  (localhost):  $host=localhost, rewrites IP→localhost
 #
 # The content server keeps PUBLIC_URL=http://$VM_IP:3030 so all its
 # server-side logic (sessions, cookies, redirects) works correctly.
@@ -298,8 +297,7 @@ fi
 log "Starting FxA services..."
 
 # Auth server (port 9000) — core authentication API
-# We use a custom PM2 config to override PUBLIC_URL and OAUTH_URL to localhost.
-# The global agent-env.sh sets these to the VM IP for external access, but
+# We use a custom PM2 config to set PUBLIC_URL and OAUTH_URL to localhost:
 # the auth server derives its JWT issuer domain from PUBLIC_URL. The oauth
 # assertion verification expects "localhost:9000" (from dev.json), so we
 # must match that. Services bind to 0.0.0.0 so they're still reachable
@@ -318,18 +316,18 @@ const apps = (base.apps || [base]).map(app => ({
     // Disable Stripe/subscriptions — the sandbox has no Stripe/Play/AppStore
     // backends. When stripeApiKey is set (even to "NOT SET" from dev.json),
     // the JWT access token path calls capabilityService.subscriptionCapabilities()
-    // which times out (~42s) trying to reach those APIs.
+    // which times out trying to reach those APIs.
     // Setting SUBHUB_STRIPE_APIKEY="" causes CapabilityService to use a mock
     // StripeHelper that returns empty results instantly. PlayBilling and
     // AppleIAP also gracefully return [] when not configured.
     SUBHUB_STRIPE_APIKEY: "",
     SUBSCRIPTIONS_ENABLED: "false",
-    // The empty key no longer covers it: subscriptionCapabilities always asks the
+    // The empty key does not cover it: subscriptionCapabilities always asks the
     // CapabilityManager, which exists only with CMS (Strapi) configured. Without it
     // /v1/oauth/token answers 500 for Sync, Firefox gets no keys, and pairing fails.
     JWT_ACCESS_TOKENS_ENABLED: "false",
     // No Strapi here. With CMS on, /cms/config waits on localhost:1337 until
-    // the client gives up (40 s, a 499), and the CMS functional specs abort
+    // the client gives up (a 499), and the CMS functional specs abort
     // instead of skipping. Off, the route answers at once and they skip.
     CMS_ENABLED: "false",
     MAILER_HOST: "0.0.0.0",
@@ -425,9 +423,9 @@ pm2 start /tmp/123done-pm2.config.js 2>&1 | tail -3
 
 # Admin server (:8095). The functional-test fixtures delete every test account
 # through it, so without it each spec ends in "Failed to cleanup account" even
-# when the flow passed. CI=true runs the built dist (about 370MB) instead of the
-# nest --watch wrapper (2.2GB). The admin panel UI is not started: only
-# tests/admin needs it and it costs another 1.1GB in dev mode; an agent working
+# when the flow passed. CI=true runs the built dist, which takes far less memory
+# than the nest --watch wrapper. The admin panel UI is not started: only
+# tests/admin needs it and it costs much memory in dev mode; an agent working
 # on the panel can `npx nx run fxa-admin-panel:start`. The Stripe client refuses
 # an empty key at boot; the placeholder makes it construct, and its first call
 # fails harmlessly with no subscriptions configured.

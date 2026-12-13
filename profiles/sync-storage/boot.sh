@@ -1,9 +1,6 @@
 #!/bin/bash
-# profiles/sync-storage/boot.sh: build and run syncstorage-rs beside the running FxA stack, with
-# no Docker: Rust, the FxA MySQL, and FxA's auth server for the tokens. The controller runs it
-# once as root on the runner, detached, after the egress firewall. Each step is skipped when its
-# result is there. Repo code runs only as agent. Log: /var/log/profile-boot.log.
-# Done: /run/fxa-profile/ready, or failed.
+# Runs once as root on the runner, after the egress firewall. Repo code runs only as agent.
+# Each step is skipped when its result is there.
 set -uo pipefail
 S=/home/agent/syncstorage RH=/opt/rust/rustup CH=/opt/rust/cargo V=/home/agent/.syncstorage-venv IT=/home/agent/.syncstorage-it-venv
 CONF=/home/agent/.syncstorage.toml LOG=/home/agent/.syncstorage.log
@@ -28,7 +25,7 @@ pk="build-essential pkg-config cmake libmysqlclient-dev libpq-dev libssl-dev pyt
 dpkg -s $pk > /dev/null 2>&1 || { apt-get update -q || apt-get update -q || true; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-upgrade $pk; } > /dev/null || die "could not install the build packages"
 
 step "Rust"
-# CI's toolchain: the repo's rust-version line (RUST_VER) names it. A newer clippy flags code CI passes.
+# CI's toolchain, from the repo's rust-version line. A newer clippy flags code CI passes.
 want="$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' "$S/Cargo.toml" | head -1)"
 ru() { RUSTUP_HOME=$RH CARGO_HOME=$CH "$CH/bin/rustup" "$@"; }
 [ -x "$CH/bin/rustup" ] || curl -sSf https://sh.rustup.rs | RUSTUP_HOME=$RH CARGO_HOME=$CH sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none > /dev/null \
@@ -38,7 +35,7 @@ ru toolchain install "${want:-stable}" --profile minimal -c rustfmt -c clippy > 
   || die "could not install Rust ${want:-stable}"
 chmod -R a+rX /opt/rust
 step "rustc $(RUSTUP_HOME=$RH $CH/bin/rustc --version | cut -d' ' -f2), as the repo's CI (${want:-stable})"
-# The GCE runners are arm64, Firecracker slots x86_64: each download takes the runner's build.
+# Runners differ in CPU: each download takes the runner's build.
 A=amd64 NX=linux E=3e; [ "$(uname -m)" = aarch64 ] && A=arm64 NX=linux-arm E=b7
 # native <file>   The file is an ELF for this CPU (its machine byte): another one unpacks, but never runs.
 native() { [ "$(od -An -tx1 -j18 -N1 "$1" 2>/dev/null | tr -d ' ')" = "$E" ]; }
@@ -46,7 +43,7 @@ native() { [ "$(od -An -tx1 -j18 -N1 "$1" 2>/dev/null | tr -d ' ')" = "$E" ]; }
 native "$CH/bin/cargo-nextest" || { curl -LsSf "https://get.nexte.st/latest/$NX" | tar zxf - -C "$CH/bin" && chmod a+rx "$CH/bin/cargo-nextest"; } \
   || die "could not install cargo-nextest"
 native "$CH/bin/cargo-nextest" || die "cargo-nextest is not a $(uname -m) build"
-# cargo audit checks the lockfile against RustSec (.cargo/audit.toml).
+# cargo audit checks the lockfile against RustSec.
 # In the background and not fatal: the build takes minutes, and the stack does not need it.
 native "$CH/bin/cargo-audit" || ( d="$(mktemp -d)"; RUSTUP_HOME=$RH CARGO_HOME=$CH CARGO_TARGET_DIR="$d" "$CH/bin/cargo" install -q --locked cargo-audit \
   && chmod a+rx "$CH/bin/cargo-audit" && step "cargo-audit installed" || step "WARN: could not install cargo-audit"; rm -rf "$d" ) < /dev/null &
@@ -72,7 +69,7 @@ PY
 # A current pyOpenSSL too: Ubuntu's own (python3-openssl) breaks against the pinned cryptography.
 # marionette-driver drives Firefox for the sync-e2e skill.
 step "Python for the token verifier"
-# ruff is CI's python-checks job (ruff format and ruff check on tools/).
+# ruff is CI's python-checks job.
 deps="$(locked "$S/poetry.lock" pyfxa tokenlib cryptography ruff)" || die "could not read poetry.lock"
 sudo -u agent -H bash -c "[ -x $V/bin/python ] || python3 -m venv $V; $V/bin/pip install -q $deps pyopenssl marionette-driver" < /dev/null \
   || die "could not set up the Python venv"
@@ -94,9 +91,9 @@ my "CREATE USER IF NOT EXISTS 'sync'@'%' IDENTIFIED BY 'test'; CREATE USER IF NO
   || die "could not create the sync databases"
 
 # Outside the repo: the repo's own config/local.toml is a path its rules keep agents out of.
-# Full debug info put 24 GB in target/ and filled the runner's disk; line tables keep backtraces.
+# Full debug info filled the runner's disk; line tables keep backtraces.
 step "cargo config"
-# No incremental data, as CI builds: it took 2.1 GB of the runner's disk.
+# No incremental data, as CI builds: it takes room on the runner's disk.
 sudo -u agent bash -c "mkdir -p /home/agent/.cargo && cat > /home/agent/.cargo/config.toml" <<'CARGO' || die "could not write the cargo config"
 [build]
 incremental = false
@@ -153,11 +150,11 @@ echo "ready after $(( $(date +%s) - t0 ))s" > "$READY"; chmod 644 "$READY"
 step "ready after $(( $(date +%s) - t0 ))s"
 
 # Stage 2: CI's Spanner path with payload offload, the team's production backend, with no Docker.
-# The MySQL server is ready first; sync-verify waits for spanner-ready only for its Spanner rows.
+# The MySQL server is ready first: the Spanner stage has its own ready marker.
 SREADY=/run/fxa-profile/spanner-ready SFAIL=/run/fxa-profile/spanner-failed; rm -f "$SREADY" "$SFAIL"
 sdie() { step "SPANNER FAILED: $*"; echo "$*" > "$SFAIL"; chmod 644 "$SFAIL"; exit 1; }
 step "Spanner tools"
-# The image has them (packer/scripts/03b-toolchain.sh): the egress firewall allows none of these
+# The image has them: the egress firewall allows none of these
 # hosts. A download here is for an older image, on a runner with open egress.
 ev="$(sed -n 's|.*cloud-spanner-emulator/emulator:\([0-9.]*\).*|\1|p' "$S/docker/docker-compose.spanner.yaml" | head -1)"
 native /opt/spanner-emulator/gateway_main || { [ -n "$ev" ] && mkdir -p /opt/spanner-emulator \
@@ -189,12 +186,12 @@ deps="$(locked "$S/tools/payload-reconciler/poetry.lock" google-cloud-storage)" 
   || sdie "could not add google-cloud-storage to the integration tests' venv"
 
 step "cargo build with Spanner (several minutes)"
-# The copy keeps the Spanner binary; the MySQL build after it only relinks, so restart.sh still starts MySQL.
+# The copy keeps the Spanner binary; the MySQL build after it only relinks, so the plain binary stays the MySQL one.
 as_agent "CARGO_INCREMENTAL=0 cargo build -q --bin syncserver $SPANNER_FEATURES && cp target/debug/syncserver target/debug/syncserver-spanner \
   && cargo build -q --bin syncserver $FEATURES" > /var/log/syncstorage-spanner-build.log 2>&1 \
   || sdie "the Spanner cargo build failed (see /var/log/syncstorage-spanner-build.log)"
 # grpc's C++ objects are linked from the .a archives alone: drop the .o files and the archives'
-# debug info (about 3 of the 3.9 GB). The build script's fingerprint reads its inputs, not these.
+# debug info, most of their size. The build script's fingerprint reads its inputs, not these.
 as_agent "find target/debug/build -path '*/grpcio-sys-*/out/*' -name '*.o' -delete; find target/debug/build -path '*/grpcio-sys-*/out/*' -name '*.a' -exec strip -g {} +" \
   >> /var/log/syncstorage-spanner-build.log 2>&1
 echo "spanner ready after $(( $(date +%s) - t0 ))s" > "$SREADY"; chmod 644 "$SREADY"

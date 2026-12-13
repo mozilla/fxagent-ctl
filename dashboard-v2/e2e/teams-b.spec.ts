@@ -1,8 +1,7 @@
-// Teams part B: the Routines and Memory tabs, on the page fixtures.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
-// The harness is in the dev build only: playwright.config.ts runs this spec in the ds project, on the Vite dev server.
+// The harness is in the dev build only, so this spec runs on the Vite dev server.
 const HARNESS = '/v2/e2e/teams-b.html';
 type Fx = Record<string, unknown>;
 type Post = { url: string; body: Record<string, unknown> };
@@ -20,7 +19,7 @@ const rel = (v: unknown): unknown => {
 };
 const fixture = (name: string): Fx => rel(JSON.parse(readFileSync(new URL(`../../skills/fxa-ctl-dev/page-fixture-${name}.json`, import.meta.url), 'utf8'))) as Fx;
 
-// GETs answer from the fixture, as serve.py --fixture does; each POST is recorded and answered by `post`.
+// GETs answer from the fixture; each POST is recorded and answered by `post`.
 async function open(page: Page, hash: string, fx: Fx, post: Answer = () => ({ body: { ok: true, out: '' } })) {
   const sent: Post[] = [];
   await page.route('**/api/**', async (r) => {

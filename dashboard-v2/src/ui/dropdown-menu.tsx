@@ -1,4 +1,4 @@
-// Adapted from shadcn/ui dropdown-menu (new-york, radix-ui 1.8.1): token classes, no open motion, no sub menus.
+// Adapted from shadcn/ui dropdown-menu (new-york): token classes, no open motion, no sub menus.
 import { DropdownMenu as M } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cx } from './tone';
