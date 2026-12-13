@@ -24,7 +24,8 @@ fi
 
 id viewer >/dev/null 2>&1 || useradd -m -s /bin/bash viewer
 mkdir -p /srv/workspace
-if ! mountpoint -q /srv/workspace; then
+# A team with no FxA tree gets an empty folder: a failed mount would stop the desktop.
+if ! mountpoint -q /srv/workspace && [ -d /home/agent/fxa ]; then
   mount --bind /home/agent/fxa /srv/workspace
   mount -o remount,bind,ro /srv/workspace
 fi
@@ -47,7 +48,7 @@ iptables -C OUTPUT -m owner --uid-owner "$a" -o lo -p tcp -m multiport --dports 
 # The desktop is for looking at the FxA stack: start it when it is not running
 # (the agent starts it only when a request needs it). It runs as the agent,
 # as when the agent starts it.
-if ! ss -ltn | grep -q ':3030 ' && ! pgrep -u agent -f fxa-start >/dev/null; then
+if [ -d /home/agent/fxa ] && ! ss -ltn | grep -q ':3030 ' && ! pgrep -u agent -f fxa-start >/dev/null; then
   sudo -u agent bash -c 'cd /workspace && nohup setsid bash -c "source /etc/agent-env.sh && fxa-start" > /workspace/.fxa-auto-stack-start.log 2>&1 < /dev/null & disown'
   echo "stack=starting"
 fi
@@ -151,7 +152,9 @@ if ! pgrep -u viewer -f 'websockify .*:6080 127.0.0.1:5901' >/dev/null; then
 fi
 # Mozilla's build runs as firefox-bin; fxa-firefox (then node) runs before it.
 if ! pgrep -u viewer -f 'fxa-firefox|firefox-bin' >/dev/null; then
-  DISPLAY=:1 nohup setsid ~/fxa-firefox >/tmp/viewer-firefox.log 2>&1 </dev/null &
+  # No FxA tree, no dev profile: plain Firefox on the team's page.
+  ff=~/fxa-firefox; [ -e /srv/workspace/packages/fxa-dev-launcher/profile.mjs ] || ff="/usr/bin/firefox $2"
+  DISPLAY=:1 nohup setsid $ff >/tmp/viewer-firefox.log 2>&1 </dev/null &
 fi
 # Maximized, Firefox follows the desktop's size, which the page sets from the screen it is
 # on (a phone gets a narrow, tall desktop). Unmaximized it keeps 1280 px and runs off a phone.
