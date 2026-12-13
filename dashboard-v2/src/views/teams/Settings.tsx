@@ -393,7 +393,7 @@ function Setup({ t, admin }: { t: J; admin: boolean }) {
       <Card flat>
         <div className="stack sm">
           <h3>Budget</h3>
-          {rowv('caps', 'Spend cap', [c.usd_per_day != null ? `${usd(c.usd_per_day)} a day` : '', c.usd_per_month != null ? `${usd(c.usd_per_month)} a month` : ''].filter(Boolean).join(', ') || 'No spend cap', 'Change')}
+          {rowv('caps', 'Spend cap', [c.usd_per_day != null ? `${usd(c.usd_per_day)} a day` : '', c.usd_per_month != null ? `${usd(c.usd_per_month)} a month` : '', c.usd_per_run != null ? `${usd(c.usd_per_run)} a session` : ''].filter(Boolean).join(', ') || 'No spend cap', 'Change')}
           <p className="hint">{c.runners != null ? `At most ${c.runners} runners at once.` : 'Runners at once: the bot default.'}</p>
         </div>
       </Card>

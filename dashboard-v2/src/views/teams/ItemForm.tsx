@@ -216,7 +216,7 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
     case 'caps':
       body = (
         <div className="fields2">
-          {([['usd_per_day', 'Spend cap a day, USD'], ['usd_per_month', 'Spend cap a month, USD'], ['runners', 'Runners at once']] as const).map(([k, l]) => (
+          {([['usd_per_day', 'Spend cap a day, USD'], ['usd_per_month', 'Spend cap a month, USD'], ['usd_per_run', 'Spend cap for one session or run, USD'], ['runners', 'Runners at once']] as const).map(([k, l]) => (
             <Field key={k} k={k} label={<>{l} {opt(`· ${O.caps?.[k] != null ? `at most ${O.caps[k]}, ` : ''}${k === 'runners' ? 'empty for the default' : 'empty for none'}`)}</>}>
               <input id={`tf-${k}`} className="input" type="number" min={k === 'runners' ? 1 : 0} value={d[k]} onChange={set(k)} />
             </Field>

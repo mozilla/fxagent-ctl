@@ -24,6 +24,20 @@ check "the record gives the loader each command as it is written" 'uv rust|uv sy
 check "setup is a platform key: a team admin's setup waits in pending" "null|uv sync --frozen" \
   "$(jq '.people = [{email: "ann@example.com", slack: "U0ANN00001", admin: true}]' "$(rec "$GOOD")" > "$tmp/n.json"; jq 'del(.setup)' "$tmp/n.json" > "$tmp/o.json"; py hold "$tmp/n.json" "$tmp/o.json" | jq -r '(.setup | tostring) + "|" + .pending.setup.install')"
 
+# The fields a folder team had and a record did not.
+more() { jq -n --argjson j "$1" --argjson r "$2" --argjson c "$3" '{schema: 1, name: "pyteam", repos: [{slug: "example/py", role: "work"}], prompts: {goal_md: "Run the tests."}, jira: ({project: "PY"} + $j), runner: $r, caps: $c}' > "$tmp/m.json"; echo "$tmp/m.json"; }
+check "a record sets the Jira site, the sprint field, the agent runtime and the cap for one run" "https://example.atlassian.net|customfield_10042|codex|12" \
+  "$(py env "$(more '{"site": "https://example.atlassian.net", "sprint_field": "customfield_10042"}' '{"runtime": "codex"}' '{"usd_per_run": 12}')" pyteam | awk -F'\t' '{ v[$1] = $2 } END { print v["PIPE_JIRA_SITE"] "|" v["PIPE_JIRA_SPRINT_FIELD"] "|" v["PIPE_AGENT_RUNTIME"] "|" v["PIPE_TEAM_USD_RUN"] }')"
+check "a Jira site that is not an Atlassian cloud site, a bad sprint field and an unknown runtime are refused" "1|1|1" \
+  "$(py validate "$(more '{"site": "https://jira.example.com"}' '{}' '{}')" pyteam 2>&1 | grep -c 'jira.site must be')|$(py validate "$(more '{"sprint_field": "sprint"}' '{}' '{}')" pyteam 2>&1 | grep -c 'jira.sprint_field must be')|$(py validate "$(more '{}' '{"runtime": "gpt"}' '{}')" pyteam 2>&1 | grep -c 'runner.runtime must be')"
+check "a team's cap for one run stays at or below the host's" "1|0" \
+  "$(FXA_LLM_RUN_CAP_USD=50 py validate "$(more '{}' '{}' '{"usd_per_run": 51}')" pyteam 2>&1 | grep -c 'caps.usd_per_run must be')|$(FXA_LLM_RUN_CAP_USD=50 py validate "$(more '{}' '{}' '{"usd_per_run": 50}')" pyteam 2>&1 | grep -c 'usd_per_run')"
+check "the Jira site is a platform key, and the sprint field is the team's" "null|customfield_10042|https://example.atlassian.net" \
+  "$(jq '.people = [{email: "ann@example.com", slack: "U0ANN00001", admin: true}]' "$(more '{"site": "https://example.atlassian.net", "sprint_field": "customfield_10042"}' '{}' '{}')" > "$tmp/n.json"; jq 'del(.jira.site, .jira.sprint_field)' "$tmp/n.json" > "$tmp/o.json"; py hold "$tmp/n.json" "$tmp/o.json" | jq -r '(.jira.site | tostring) + "|" + .jira.sprint_field + "|" + .pending.jira.site')"
+# The proxy token of a run takes the team's cap.
+check "a run's token takes the team's cap for one run, else the host's" "12|50" \
+  "$(for c in 12 ""; do ( FXA_LLM_PROXY_DIR="$tmp/px$c"; PIPE_PROFILE=pyteam PIPE_TEAM_USD_RUN="$c"; [ -n "$c" ] || unset PIPE_TEAM_USD_RUN; unset FXA_LLM_RUN_CAP_USD _FXA_LLM_TOKEN_LOADED; source "$root/lib/llm-token.sh"; t="$(llm_token_for run1)"; jq -r .cap_usd "$FXA_LLM_PROXY_DIR/tokens/$t.json" ); done | tr '\n' '|' | sed 's/|$//')"
+
 # The boot script: built on the host, run as root on the runner.
 SANDBOX_ROOT="$root"
 eval "$(sed -n '/^_setup_boot_script() {/,/^}/p; /^_setup_has() {/,/^}/p' "$root/lib/agent.sh")"

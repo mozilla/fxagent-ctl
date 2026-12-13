@@ -50,7 +50,7 @@ KEYS = {"schema", "name", "label", "status", "admins", "access", "repos", "stack
 # The platform keys decide what code and data a runner reaches, so a team admin's change to one waits in
 # pending until a platform admin approves it. Every other key is the team's own.
 PLATFORM = ("repos", "stack", "runner", "egress", "mcp", "boot", "secrets", "setup")
-JIRA_PLATFORM = ("project", "queue", "secret")
+JIRA_PLATFORM = ("project", "queue", "secret", "site")
 # A record names code only from this repo, where it is reviewed: skills/<name> on the catalog, and
 # boot/<script>.sh pinned by its SHA-256, so an edit to the script needs a new pin.
 REPO = os.environ.get("FXA_TEAM_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -274,9 +274,11 @@ def check(rec, name=None):
     if stack.get("kind", "none") != "fxa" and "stack" not in pend and not str(rec.get("prompts", {}).get("goal_md", "")).strip():
         bad.append("a team without the FxA stack needs prompts.goal_md: FxA's goal names FxA's skills, lint and PR template")
 
-    run = obj(rec.get("runner", {}), "runner", {"backend", "android", "desktop_url"})
+    run = obj(rec.get("runner", {}), "runner", {"backend", "android", "desktop_url", "runtime"})
     if run.get("backend", "gce") not in ("gce", "firecracker"):
         bad.append("runner.backend must be gce or firecracker")
+    if run.get("runtime", "claude") not in ("claude", "codex"):
+        bad.append("runner.runtime must be claude or codex")
     if "android" in run:
         flag(run["android"], "runner.android")
     if "desktop_url" in run and not DESKTOP.fullmatch(str(run["desktop_url"])):
@@ -289,7 +291,12 @@ def check(rec, name=None):
             bad.append(f"egress host {h} can take data out with no account, so it is refused")
     strs(rec.get("mcp", []), "mcp", CONNECTOR, 10)
 
-    jira = obj(rec.get("jira", {}), "jira", {"project", "queue", "secret", "usage", "board", "sprint", "done_status"})
+    jira = obj(rec.get("jira", {}), "jira", {"project", "queue", "secret", "usage", "board", "sprint", "done_status", "site", "sprint_field"})
+    # jira.site: the Jira login goes to this host, so only an Atlassian cloud site.
+    if "site" in jira and (not isinstance(jira["site"], str) or not re.fullmatch(r"https://[a-z0-9][a-z0-9-]{0,40}\.atlassian\.net", jira["site"])):
+        bad.append("jira.site must be https://<name>.atlassian.net")
+    if "sprint_field" in jira and (not isinstance(jira["sprint_field"], str) or not re.fullmatch(r"customfield_[0-9]{1,9}", jira["sprint_field"])):
+        bad.append("jira.sprint_field must be customfield_<digits>")
     # jira.done_status: the status a merged ticket gets, for a project whose workflow has no "Done".
     if "done_status" in jira and (not isinstance(jira["done_status"], str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]{0,30}", jira["done_status"])):
         bad.append("jira.done_status must be a Jira status name: 1 to 31 letters, digits or spaces")
@@ -363,7 +370,7 @@ def check(rec, name=None):
             if (k in rel or k == "workflow") and (not isinstance(rel.get(k), str) or not WORKFLOW.fullmatch(rel[k])):
                 bad.append(f"release.{k} must be a workflow file name, for example release-stage.yml")
 
-    caps = obj(rec.get("caps", {}), "caps", {"launches_per_day", "usd_per_day", "usd_per_month", "runners", "run_minutes", "stall_minutes"})
+    caps = obj(rec.get("caps", {}), "caps", {"launches_per_day", "usd_per_day", "usd_per_month", "usd_per_run", "runners", "run_minutes", "stall_minutes"})
     # caps.run_minutes: when Google deletes a pipeline runner. caps.stall_minutes: a run with no new file for this long is stalled.
     for k, least, most in (("run_minutes", 30, 240), ("stall_minutes", 10, 60)):
         if k in caps and (not isinstance(caps[k], int) or isinstance(caps[k], bool) or not least <= caps[k] <= most):
@@ -372,7 +379,8 @@ def check(rec, name=None):
         most, v = ceiling("TEAM_CAP_RUNNERS", 8), caps["runners"]
         if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= most:
             bad.append(f"caps.runners must be 1 to {most}")
-    for k, env_key, default in (("usd_per_day", "TEAM_CAP_USD_PER_DAY", 200), ("usd_per_month", "TEAM_CAP_USD_PER_MONTH", 3000)):
+    # caps.usd_per_run: one run's or one session's spend. A team sets it below the host's cap, never above.
+    for k, env_key, default in (("usd_per_day", "TEAM_CAP_USD_PER_DAY", 200), ("usd_per_month", "TEAM_CAP_USD_PER_MONTH", 3000), ("usd_per_run", "FXA_LLM_RUN_CAP_USD", 50)):
         if k in caps:
             most, v = ceiling(env_key, default), caps[k]
             if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 < v <= most:
@@ -570,6 +578,8 @@ def env(rec):
         yield "PIPE_ANDROID", "1"
     if run.get("desktop_url"):
         yield "PIPE_DESKTOP_URL", run["desktop_url"]
+    if run.get("runtime"):
+        yield "PIPE_AGENT_RUNTIME", run["runtime"]
     yield "PIPE_EGRESS_EXTRA", " ".join(rec.get("egress", {}).get("approved", []))
     # Always set, so a team without connectors gets none, not the bot's FxA set.
     yield "PIPE_MCP", ",".join(rec.get("mcp", []))
@@ -584,6 +594,10 @@ def env(rec):
     jira = rec.get("jira", {})
     if jira.get("project"):
         yield "PIPE_JIRA_PROJECT", jira["project"]
+    if jira.get("site"):
+        yield "PIPE_JIRA_SITE", jira["site"]
+    if jira.get("sprint_field"):
+        yield "PIPE_JIRA_SPRINT_FIELD", jira["sprint_field"]
     if jira.get("board"):
         yield "PIPE_JIRA_BOARD", jira["board"]
     if jira.get("sprint"):
@@ -638,6 +652,8 @@ def env(rec):
         yield "PIPE_RUN_SECONDS", str(rec["caps"]["run_minutes"] * 60)
     if "stall_minutes" in rec.get("caps", {}):
         yield "PIPE_STALL_MINUTES", str(rec["caps"]["stall_minutes"])
+    if "usd_per_run" in rec.get("caps", {}):
+        yield "PIPE_TEAM_USD_RUN", str(rec["caps"]["usd_per_run"])
     if "usd_per_day" in rec.get("caps", {}):
         yield "PIPE_TEAM_USD_DAY", str(rec["caps"]["usd_per_day"])
     if "usd_per_month" in rec.get("caps", {}):
@@ -743,7 +759,7 @@ def options():
     bdir = os.path.join(REPO, "boot")
     boot = [{"script": f[:-3], "sha256": file_sha(os.path.join(bdir, f))} for f in sorted(os.listdir(bdir))
             if f.endswith(".sh") and SCRIPT.fullmatch(f[:-3])] if os.path.isdir(bdir) else []
-    return {"caps": {"usd_per_day": ceiling("TEAM_CAP_USD_PER_DAY", 200), "usd_per_month": ceiling("TEAM_CAP_USD_PER_MONTH", 3000),
+    return {"caps": {"usd_per_day": ceiling("TEAM_CAP_USD_PER_DAY", 200), "usd_per_month": ceiling("TEAM_CAP_USD_PER_MONTH", 3000), "usd_per_run": ceiling("FXA_LLM_RUN_CAP_USD", 50),
                      "launches_per_day": ceiling("TEAM_CAP_LAUNCHES_PER_DAY", 40), "runners": ceiling("TEAM_CAP_RUNNERS", 8)},
             "skills": sorted(catalog()), "tools": sorted(tools()), "connectors": conns, "boot": boot, "egress_deny": list(EGRESS_DENY)}
 

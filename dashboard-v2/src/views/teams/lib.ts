@@ -197,7 +197,7 @@ export function teamItemDraft(item: string, rec: J): J {
     runs: () => ({ launches_per_day: c.launches_per_day ?? '', run_minutes: c.run_minutes ?? '', stall_minutes: c.stall_minutes ?? '' }),
     merge: () => ({ done_status: j.done_status ?? '', board: j.board ?? '', sprint: j.sprint ?? '', usage: j.usage !== false }),
     tools: () => ({ mcp: (rec.mcp ?? []).join(', '), dflt: !('mcp' in rec) }),
-    caps: () => ({ usd_per_day: c.usd_per_day ?? '', usd_per_month: c.usd_per_month ?? '', runners: c.runners ?? '' }),
+    caps: () => ({ usd_per_day: c.usd_per_day ?? '', usd_per_month: c.usd_per_month ?? '', usd_per_run: c.usd_per_run ?? '', runners: c.runners ?? '' }),
     pr: () => ({ open: p.open !== false, reviewers: (p.reviewers ?? []).join(', '), labels: (p.labels ?? []).join(', '),
       infra: (p.infra_checks ?? []).join(', '), review_rounds: p.review_rounds ?? '', admin_review_rounds: p.admin_review_rounds ?? '', review_quiet_minutes: p.review_quiet_minutes ?? '',
       squash: p.squash_rebase === true, rerun: p.rerun_infra !== false, title_key: p.title_key === true }),
@@ -267,7 +267,7 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
     case 'merge': return { jira: some(drop({ ...(rec.jira ?? {}), done_status: String(d.done_status ?? '').trim() || undefined, board: String(d.board ?? '').trim() || undefined,
       sprint: d.sprint || undefined, usage: d.usage ? undefined : false })) };
     case 'tools': return { mcp: d.dflt ? undefined : list(d.mcp) };
-    case 'caps': return { caps: caps({ usd_per_day: num(d.usd_per_day), usd_per_month: num(d.usd_per_month), runners: num(d.runners) }) };
+    case 'caps': return { caps: caps({ usd_per_day: num(d.usd_per_day), usd_per_month: num(d.usd_per_month), usd_per_run: num(d.usd_per_run), runners: num(d.runners) }) };
     case 'name': return { label: d.label.trim() || undefined };
     case 'prompts': {
       // An empty text removes its key; the goal has its own form and stays as it is.
@@ -277,7 +277,7 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
     case 'release': return { release: d.workflow.trim() ? drop({ workflow: d.workflow.trim(), smoke_workflow: d.smoke_workflow.trim() }) : undefined };
     case 'runner': {
       const st = d.kind === 'fxa' ? { kind: 'fxa', ...(d.srepo && (d.srepo.toLowerCase() !== 'mozilla/fxa' || rec.stack?.repo) ? { repo: d.srepo } : {}) } : rec.stack ? { kind: 'none' } : undefined;
-      return { stack: st, runner: some(drop({ backend: d.backend !== 'gce' || rec.runner?.backend ? d.backend : undefined, android: d.android || undefined, desktop_url: d.desktop_url.trim() || undefined })) };
+      return { stack: st, runner: some(drop({ backend: d.backend !== 'gce' || rec.runner?.backend ? d.backend : undefined, android: d.android || undefined, desktop_url: d.desktop_url.trim() || undefined, runtime: rec.runner?.runtime })) };
     }
     case 'egress': return { egress: some(drop({ requested: many(d.requested), approved: many(list(d.approved)) })) };
     case 'skills': return { skills: many(d.skills) };

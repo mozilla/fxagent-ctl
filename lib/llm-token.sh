@@ -31,7 +31,7 @@ llm_token_for() {
   fi
   ( umask 077
     jq -n --arg r "$run" --arg th "$thread" --arg tm "$team" --argjson now "$(date +%s)" --argjson ttl "${FXA_LLM_TOKEN_TTL:-86400}" \
-      --argjson cap "${FXA_LLM_RUN_CAP_USD:-50}" \
+      --argjson cap "${PIPE_TEAM_USD_RUN:-${FXA_LLM_RUN_CAP_USD:-50}}" \
       --argjson dl "${dl:-0}" \
       '{run: $r, team: $tm, created: $now, expires: (if $dl > 0 then $dl else $now + $ttl end), cap_usd: $cap, spent_usd: 0} + (if $th != "" then {thread: $th} else {} end)' \
       > "${FXA_LLM_PROXY_DIR}/tokens/${tok}.json" ) || return 1
