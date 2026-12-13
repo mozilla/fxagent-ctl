@@ -126,6 +126,12 @@ android_runner_env() {
   export FXA_ANDROID=1 FXA_GCE_MACHINE_TYPE="$FXA_GCE_MACHINE_TYPE_ANDROID" FXA_GCE_IMAGE="$FXA_GCE_IMAGE_ANDROID" \
     FXA_GCE_NESTED=1 FXA_GCE_MACHINE_FALLBACK="$FXA_GCE_MACHINE_FALLBACK_ANDROID" FXA_GCE_DISK_GB="$FXA_GCE_DISK_GB_ANDROID"
 }
+# --ios: a Firefox for iOS run. The agent and the FxA stack stay on a Linux runner; a Namespace macOS
+# instance is the build and simulator device the runner drives over ssh.
+# ios_runner_env   The runner an iOS run needs. The Linux side is the normal one.
+ios_runner_env() {
+  export FXA_IOS=1
+}
 FXA_GCE_NETWORK="${FXA_GCE_NETWORK:-fxa-sandbox}"
 # The manager's service account. gcloud reads this variable
 # on every call, ssh's IAP ProxyCommand included, so one export covers them all.

@@ -58,6 +58,7 @@ _vm_skill_allowlist() {
   [ "${PIPE_NO_STACK:-}" = 1 ] || printf '%s\n' fxa-test-plan fxa-jira-link
   echo fxa-end
   [ "${FXA_ANDROID:-}" = 1 ] && echo android-verify
+  [ "${FXA_IOS:-}" = 1 ] && echo ios-verify
   # A team record's skills, by name.
   [ -z "${PIPE_TEAM_SKILLS:-}" ] || printf '%s\n' $PIPE_TEAM_SKILLS
   # Each repo's own sandbox skills, for the repos of the profile.

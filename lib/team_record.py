@@ -274,13 +274,20 @@ def check(rec, name=None):
     if stack.get("kind", "none") != "fxa" and "stack" not in pend and not str(rec.get("prompts", {}).get("goal_md", "")).strip():
         bad.append("a team without the FxA stack needs prompts.goal_md: FxA's goal names FxA's skills, lint and PR template")
 
-    run = obj(rec.get("runner", {}), "runner", {"backend", "android", "desktop_url", "runtime"})
+    run = obj(rec.get("runner", {}), "runner", {"backend", "android", "ios", "desktop_url", "runtime"})
     if run.get("backend", "gce") not in ("gce", "firecracker"):
         bad.append("runner.backend must be gce or firecracker")
     if run.get("runtime", "claude") not in ("claude", "codex"):
         bad.append("runner.runtime must be claude or codex")
     if "android" in run:
         flag(run["android"], "runner.android")
+    if "ios" in run:
+        flag(run["ios"], "runner.ios")
+        # An iOS run drives a Mac VM beside its Linux runner: one device per run, and the simulator signs in to the run's FxA stack.
+        if run["ios"] is True and run.get("android") is True:
+            bad.append("runner.ios and runner.android cannot both be on: a run drives one device")
+        if run["ios"] is True and stack.get("kind") != "fxa":
+            bad.append("runner.ios needs stack.kind fxa: the simulator signs in to the run's FxA stack")
     if "desktop_url" in run and not DESKTOP.fullmatch(str(run["desktop_url"])):
         bad.append("runner.desktop_url must be http://localhost:<port>/")
 
@@ -576,6 +583,8 @@ def env(rec):
     yield "PIPE_VM_BACKEND", run.get("backend", "gce")
     if run.get("android"):
         yield "PIPE_ANDROID", "1"
+    if run.get("ios"):
+        yield "PIPE_IOS", "1"
     if run.get("desktop_url"):
         yield "PIPE_DESKTOP_URL", run["desktop_url"]
     if run.get("runtime"):
