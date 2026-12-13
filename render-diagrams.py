@@ -3,7 +3,7 @@
 
     python3 render-diagrams.py [--theme dark|default] [--scale 2]
 
-Writes diagrams/<n>-<name>.png. Uses headless Chrome, so it needs no npm
+Writes docs/diagrams/<n>-<name>.png. Uses headless Chrome, so it needs no npm
 install, but it does need network access for the mermaid CDN.
 
 Chrome screenshots the viewport, not the content, so this runs two passes:
@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SRC = ROOT / "AI_FIXME_PIPELINE.md"
-OUTDIR = ROOT / "diagrams"
+OUTDIR = ROOT / "docs" / "diagrams"
 
 CHROME_CANDIDATES = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -32,10 +32,8 @@ CHROME_CANDIDATES = [
 # Name each diagram by the order it appears in the source.
 NAMES = ["lifecycle", "state-machine"]
 
-# Render direction override, by diagram index. The lifecycle is a ten stage
-# chain, so top-down gives a 1:2.6 image that scrolls forever in a Slack canvas
-# or a chat message. Left to right is wider and shorter for the same graph. The
-# markdown and HTML keep the top-down version, which reads better on a page.
+# Render direction override, by diagram index. Top-down, the ten stage lifecycle gives a 1:2.6
+# image that scrolls forever in a Slack canvas. The markdown and HTML keep the top-down version.
 DIRECTIONS = {0: "LR"}
 
 FLOW_HEADER = re.compile(r"^(\s*flowchart\s+)(TD|TB|LR|RL|BT)\b", re.M)

@@ -2,6 +2,8 @@
 
 What the product is for, its goals, and how product decisions are made: [PRODUCT.md](PRODUCT.md).
 
+The architecture, the main flows and the glossary are in one place: [docs/README.md](docs/README.md).
+
 Run multiple Claude Code agents in self-contained Linux VMs on macOS. Each agent gets its own MySQL, Redis, Firestore, and full Node.js toolchain. A host directory (git worktree) is mounted via VirtioFS. Interact with agents through `screen` sessions (multi-attach with `screen -x`).
 
 Two main modes:
@@ -732,7 +734,7 @@ fxa-sandbox-ctl/               # Repo root
 ├── AI_FIXME_PIPELINE.canvas.md  # Generated: build-canvas-md.py
 ├── build-pipeline-html.py       # AI_FIXME_PIPELINE.md -> standalone HTML
 ├── build-canvas-md.py           # AI_FIXME_PIPELINE.md -> Slack Canvas markdown
-├── render-diagrams.py           # Mermaid blocks -> diagrams/*.png
+├── render-diagrams.py           # Mermaid blocks -> docs/diagrams/*.png
 ├── test-oauth.js                # OAuth smoke test
 ├── packer/
 │   ├── fxa-dev.pkr.hcl         # Golden image Packer template
@@ -758,7 +760,8 @@ fxa-sandbox-ctl/               # Repo root
 │   └── fxa-ai-fixme.conf        # Repo, label family, pool state, telemetry paths
 ├── dashboard/
 │   ├── server.py                # Serves the snapshot as a live status page
-├── diagrams/                    # Generated PNGs of the pipeline diagrams
+├── docs/                        # Architecture, flows and glossary (start at docs/README.md)
+│   └── diagrams/                # Generated PNGs of the pipeline diagrams (stale, see docs/README.md)
 ├── skills/
 │   ├── fxa-ai-fixme/            # Pass logic; ~/.claude/skills/ symlinks here
 │   │   ├── SKILL.md             # The decision rules

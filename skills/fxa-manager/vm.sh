@@ -34,8 +34,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CTL_ROOT="$(cd "$HERE/../.." && pwd)"
 mask() { sed -E 's/(sk-ant-[a-z0-9]+-)[A-Za-z0-9_-]+/\1<masked>/g; s/(xox[abpr]-|xapp-|ghs_|ghp_|github_pat_)[A-Za-z0-9_-]+/\1<masked>/g'; }
 
-# The exact content of a working tree, as a git tree id: what vm.sh dev sends (tracked and
-# untracked, not ignored), written from a scratch index so the real index is untouched.
+# worktree_tree <repo>   The working tree's content as a git tree id (tracked and untracked, not ignored), from a scratch index so the real index stays untouched.
 worktree_tree() {
   local idx; idx="$(mktemp)"; cp "$(git -C "$1" rev-parse --absolute-git-dir)/index" "$idx" 2>/dev/null || rm -f "$idx"
   GIT_INDEX_FILE="$idx" git -C "$1" add -A >/dev/null 2>&1 && GIT_INDEX_FILE="$idx" git -C "$1" write-tree; local rc=$?
@@ -43,12 +42,11 @@ worktree_tree() {
 }
 # FXA_DEV_BOT_ROOT: a bot tree other than the sibling one, such as a second worktree on another branch.
 BOT_ROOT="$(cd "${FXA_DEV_BOT_ROOT:-$(bash "$CTL_ROOT/skills/fxa-ctl-dev/bot-tree.sh" "$CTL_ROOT")}" 2>/dev/null && pwd || true)"
-# dev_tar <ctl tree> <bot tree>   Both trees' tracked and new files (not ignored ones: .env, ai/, logs/, node_modules) and the
-# dev env, gzipped to stdout under the names the VM expects, whatever the local folders are called.
+# dev_tar <ctl tree> <bot tree>   Both trees' tracked and new files (not ignored ones) and the dev env, gzipped to stdout under the names the VM expects.
 dev_tar() {
   { for x in "fxa-sandbox-ctl $1" "fxa-agent-bot $2"; do n="${x%% *}" r="${x#* }"
-      # Not diagrams/*.png: half of the upload, and only the laptop's doc scripts read them.
-      git -C "$r" ls-files -co --exclude-standard | while IFS= read -r f; do case "$f" in diagrams/*.png) continue ;; esac; [ -e "$r/$f" ] && printf '%s\t%s\n' "$r/$f" "$n/$f"; done
+      # Not docs/diagrams/*.png: half of the upload, and only the laptop's doc scripts read them.
+      git -C "$r" ls-files -co --exclude-standard | while IFS= read -r f; do case "$f" in docs/diagrams/*.png) continue ;; esac; [ -e "$r/$f" ] && printf '%s\t%s\n' "$r/$f" "$n/$f"; done
     done; printf '%s\t%s\n' "$2/.env.dev" fxa-agent-bot/.env.dev; } \
   | python3 -c 'import sys, tarfile
 t = tarfile.open(fileobj=sys.stdout.buffer, mode="w|gz")
@@ -95,8 +93,6 @@ promote_tests() {
   fi
 }
 
-# secret_clean [prefix] < value   The value alone: no "NAME=" in front, no quotes or
-# whitespace around it. Fails when a prefix is given and the value does not start with it.
 # secret_unit <name>   The service that reads the secret once at start, so a new value needs its restart;
 # nothing for a secret read per run or per request (the Jira login, the dashboard key, the GitHub App key).
 secret_unit() {
@@ -107,6 +103,8 @@ secret_unit() {
   esac
 }
 
+# secret_clean [prefix] < value   The value alone: no "NAME=" in front, no quotes or whitespace around it.
+# Fails when a prefix is given and the value does not start with it.
 secret_clean() {
   local v; v="$(cat)"
   v="$(printf '%s' "$v" | tr -d '\r\n')"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
@@ -122,8 +120,8 @@ promote_ci() {
   case "$1 $2" in *red*) echo red ;; *running*) echo running ;; "green green") echo skip-tests ;; *) echo test ;; esac
 }
 # promote_ci_wait <ctl dir> <ctl sha> <bot dir> <bot sha>   "<ctl state> <bot state>", after waiting up to
-# FXA_PROMOTE_CI_WAIT_S (1200) for runs still going: a promote right after a push need not be run again. CI takes about 7 min.
-# A failed read (unknown) waits too: one gh error once ended the wait and sent the promote to the tests.
+# FXA_PROMOTE_CI_WAIT_S (1200) for runs still going: a promote right after a push need not be run again.
+# A failed read (unknown) waits too, so one gh error does not send the promote to the tests.
 promote_ci_wait() {
   local cs bs said="" end=$(( $(date +%s) + ${FXA_PROMOTE_CI_WAIT_S:-1200} ))
   while :; do
@@ -163,7 +161,6 @@ promote_watch() {
   fi
   echo "  no new errors on live"
 }
-# open_sigs   The open error signatures in the JSON list on stdin; fails when stdin is not a list.
 # promote_access_teams <bot env>   The teams that env lets someone start (PROFILE_OPEN, PROFILE_USERS), one a line.
 promote_access_teams() {
   sed -n 's/^PROFILE_OPEN=//p; s/^PROFILE_USERS=//p' "$1" 2>/dev/null | tr ',' '\n' | cut -d: -f1 | tr -d ' "' | grep . | sort -u
@@ -173,6 +170,7 @@ promote_access_drift() {
   comm -23 <(promote_access_teams "$1") <(promote_access_teams "$2")
 }
 
+# open_sigs   The open error signatures in the JSON list on stdin; fails when stdin is not a list.
 open_sigs() { jq -er 'if type == "array" then [.[] | select(.status != "resolved") | .sig] | join("\n") else error("not a list") end' 2>/dev/null; }
 
 # deploy_heads_script   A script for fxa on the VM: "<ctl sha> <bot sha>" of the live checkouts.
@@ -207,8 +205,6 @@ echo "$(date -u +%FT%TZ) rollback $nc $nb $oc $ob" >> "$L"
 EOS
 }
 
-# deploy_record_script <old heads> <new heads>   The VM line that records a promote, or nothing: a
-# promote that moved no commit (or whose heads could not be read) must not become rollback's target.
 # promote_refresh_due <ctl repo> <old sha> <new sha>   True when the range changes a script the snapshot
 # host runs: sync installs it, but a stopped host never runs it until a refresh starts the host.
 promote_refresh_due() {
@@ -216,6 +212,8 @@ promote_refresh_due() {
   ! git -C "$1" diff --quiet "$2" "$3" -- packer/scripts/03b-toolchain.sh infra/firecracker/refresh.sh 2>/dev/null
 }
 
+# deploy_record_script <old heads> <new heads>   The VM line that records a promote, or nothing: a
+# promote that moved no commit (or whose heads could not be read) must not become rollback's target.
 deploy_record_script() {
   [ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ] || return 0
   printf 'echo %q >> ~/.fxa-deploys.log\n' "$(date -u +%FT%TZ) promote $1 $2"
@@ -275,7 +273,7 @@ dev_fn_script() {
     'source lib/vm-gce.sh; trap - ERR; set +eu +o pipefail; exec 2>&1' "$1"
 }
 
-# dev_stop_bots   Stop every dev bot, not only the one in bot.pid: one left by two deploys at once ran 2 days, and Slack gave it half the events.
+# dev_stop_bots   Stop every dev bot, not only the one in bot.pid: two deploys at once can leave a second one, and Slack gives it half the events.
 dev_stop_bots() {
   local p='--env-file=.env.devhost src/app.js' i
   pkill -f -- "$p" || return 0
@@ -336,7 +334,6 @@ EOF
     [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: vm.sh runner <name> '<command>'" >&2; exit 1; }
     printf 'sudo -u fxa -H bash -lc %q\n' "cd ~/Desktop/working2/fxa-sandbox-ctl && ./fxa-sandbox-ctl --backend gce exec $(printf %q "$2") $(printf %q "$3")" | on_vm | mask ;;
   fc)
-    # The Firecracker snapshot: status, the refresh log, or a refresh with the repo's scripts.
     case "${2:-status}" in status|log|install|refresh) ;; *) echo "usage: vm.sh fc status | log [lines] | install | refresh" >&2; exit 1 ;; esac
     [[ "${3:-80}" =~ ^[0-9]+$ ]] || { echo "usage: vm.sh fc log [lines]" >&2; exit 1; }
     printf 'sudo -u fxa -H bash -lc %q\n' "cd ~/Desktop/working2/fxa-sandbox-ctl && ./fxa-sandbox-ctl fc ${2:-status} ${3:-} 2>&1" | on_vm | mask ;;  # on_vm drops stderr: keep the reason a start failed
@@ -355,12 +352,10 @@ EOF
       echo 'B64'
       # The git identity and default branch the checks commit with, as the Docker run sets them; scratch only.
       echo 'export GIT_CONFIG_GLOBAL="$d/.gitconfig"; git config --global user.email test@example.com; git config --global user.name test; git config --global init.defaultBranch main'
-      # One check file, with its full output, when named; else the whole suite.
       if [ -n "${2:-}" ]; then printf 'bash %q; rc=$?; cd /; rm -rf "$d"; exit $rc\n' "$2"
       else echo 'bash skills/fxa-ctl-dev/test.sh here; rc=$?; cd /; rm -rf "$d"; exit $rc'; fi
     } | on_vm | mask ;;
   dev)
-    # Each dev path, and what the dev bot runs with, as fxa on the VM.
     vars='D=$HOME/dev; S=$HOME/.claude/state/agent-sessions-dev; export FXA_SESSION_DIR=$S FXA_AGENT_STATE=$HOME/.fxa-agent-dev-sessions.json FXA_ENV=dev'
     case "${2:-up}" in
       stop) printf 'exec sudo -u fxa -H bash -s\n%s\n%s\ndev_stop_bots; echo "dev bot stopped"\n' "$vars" "$(declare -f dev_stop_bots)" | on_vm ;;
@@ -368,12 +363,10 @@ EOF
       # The dev bot's last n Slack calls: time, method, message, and each row or text it sent.
       calls) printf 'exec sudo -u fxa -H bash -s\n%s\ntail -n %d $D/slack-calls.jsonl | jq -r %q\n' "$vars" "${3:-60}" \
           '"\(.at / 1000 | strftime("%H:%M:%S")) \(.method) \(.args.ts // .args.thread_ts // "")" + ([(.args.chunks // [])[] | if .type == "task_update" then "\n    [\(.id) \(.status)] \(.title)\(if .details then " | " + (.details | gsub("\n"; " ⏎ ")) else "" end)" else "\n    text: \(.text // "" | gsub("\n"; " ⏎ ") | .[0:120])" end] | join("")) + (if .args.text and (.args.chunks | not) then "\n    \(.args.text | gsub("\n"; " ⏎ ") | .[0:160])" else "" end) + (if .args.name then " :\(.args.name):" else "" end)' | on_vm | mask ;;
-      # The dev controller, with its own sessions folder: vm.sh dev ctl diff <key>, ctl stop <key>.
       ctl) shift 2; [ $# -gt 0 ] || { echo "usage: vm.sh dev ctl <args>" >&2; exit 1; }
         printf 'exec sudo -u fxa -H bash -s\n%s\ncd $D/fxa-sandbox-ctl && ./fxa-sandbox-ctl --backend gce%s 2>&1\n' "$vars" "$(printf ' %q' "$@")" | on_vm | mask ;;
       # The smoke check before a promote: fake-mode threads, then a quick answer; it ends on the real controller.
       smoke) FXA_DEV_BOT_ROOT="$BOT_ROOT" SMOKE_BOT_ROOT="${SMOKE_BOT_ROOT:-$BOT_ROOT}" exec bash "$CTL_ROOT/skills/fxa-ctl-dev/dev-smoke.sh" ;;
-      # The dev controller's functions on the VM: vm.sh dev fn '_answer_dns_gate', or a script with -.
       fn) [ -n "${3:-}" ] || { echo "usage: vm.sh dev fn '<commands>' | vm.sh dev fn - <<'EOF' ... EOF" >&2; exit 1; }
         cmds="$3"; [ "$cmds" = - ] && cmds="$(cat)"
         printf 'exec sudo -u fxa -H bash -s\n%s\n%s\n' "$vars" "$(dev_fn_script "$cmds")" | on_vm | mask ;;
@@ -385,7 +378,7 @@ EOF
         on_vm <<< true >/dev/null || exit $?
         { echo 'exec sudo -u fxa -H bash -s'
           echo "$vars"
-          # Stop the old dev bot first: its timers ran ctl against a half-extracted tree ("Permission denied").
+          # Stop the old dev bot first: its timers would run ctl against a half-extracted tree.
           declare -f dev_stop_bots
           echo 'mkdir -p $D $S && chmod 700 $S && cd $D && dev_stop_bots && t=$(mktemp) && base64 -d <<"B64" > "$t" && tar -xzf "$t"'
           dev_tar "$CTL_ROOT" "$BOT_ROOT" | base64
@@ -478,7 +471,7 @@ EOF2
     if [ "$errs_read" = 0 ]; then
       echo "WARN: the live watch is skipped: vm.sh api errors failed before the sync, so no error can be called new" >&2
     elif [ "$w" -gt 0 ] 2>/dev/null; then
-      # A wait cut short still checks live errors: under set -e a killed sleep once ended the promote with no verdict.
+      # A wait cut short still checks live errors: under set -e a killed sleep would end the promote with no verdict.
       trap 'echo "WARN: the live watch was cut short; checking live errors now" >&2; promote_watch "$errs_before"; exit $?' TERM INT
       echo "Watching live for ${w} s..."; sleep "$w" || echo "WARN: the live watch wait was cut short; checking live errors now" >&2
       trap - TERM INT
