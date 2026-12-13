@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for check.sh: scratch files, formatting, and the handoff file.
-#   bash skills/fxa-vm-handoff/check.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

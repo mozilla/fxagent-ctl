@@ -1,8 +1,8 @@
 #!/bin/bash
 # Everything about one Slack session, for finding why it failed.
 #   why.sh [agent-xxxx]   default: the newest session
-# Run it on the host that runs the controller (the laptop before the cutover,
-# the manager VM after: vm.sh run 'bash skills/fxa-session-debug/why.sh agent-xxxx').
+# Run it on the host that runs the controller (the manager VM:
+# vm.sh run 'bash skills/fxa-session-debug/why.sh agent-xxxx').
 set -uo pipefail
 D="${FXA_SESSION_DIR:-$HOME/.claude/state/agent-sessions}"
 CTL="$(cd "$(dirname "$0")/../.." && pwd)/fxa-sandbox-ctl"

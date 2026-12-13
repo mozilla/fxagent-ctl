@@ -223,7 +223,7 @@ check "app-token for a PR profile still asks GitHub" "1" "$([ -s "$tmp/curl-call
   check "a known answer is cached, an error is asked again" "0 1" "$(grep -c . "$tmp/vcurls") $(r a/flaky >/dev/null; grep -c . "$tmp/vcurls")"
   exit "$fail" ) || fail=1
 
-# The App's one PR comment (A15, A41) and the label, on a copy of the recorded fixture. The stub API writes to the copy:
+# The App's one PR comment and the label, on a copy of the recorded fixture. The stub API writes to the copy:
 # a create adds a comment as the App (POST_LOST=1 loses the reply), an edit changes that comment's body.
 ( eval "$(sed -n '/^_prfix_comment_id() {/,/^}/p;/^prfix_comment() {/,/^}/p;/^prfix_label() {/,/^}/p;/^PRFIX_MARK=/p' "$here/github.sh")"
   cp -R "$here/testdata/prfix" "$tmp/pf"; export PATH="$here/testdata/prfix/bin:$PATH" PRFIX_DIR="$tmp/pf" GITHUB_APP_ID=123456

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for _inbox_copy: the files a person sent in Slack, before they reach a runner.
-#   bash lib/session-inbox.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

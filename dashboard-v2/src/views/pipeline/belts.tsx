@@ -1,4 +1,3 @@
-// The Belts tab (v1 beltsHtml, beltRow, beltDetails): tiles, the 9-stop belts by phase, the outside list, and the flow.
 import { m, useReducedMotion } from 'motion/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { Belt, Spark } from '../../charts';

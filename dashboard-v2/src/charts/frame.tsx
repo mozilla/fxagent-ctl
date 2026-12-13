@@ -1,8 +1,8 @@
-// The shared chart frame and hooks: one look, one keyboard model and one table for every chart (section 7.3).
+// One look, one keyboard model and one table for every chart.
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ChartFrameProps, ChartTable } from './index';
 
-/** The keyboard model of section 7.1: one tab stop, arrows move, Home and End go to the ends, Enter picks. */
+/** The keyboard model: one tab stop, arrows move, Home and End go to the ends, Enter picks. */
 export function useChartKeys(count: number, onPick?: (i: number) => void, rowStep = 1) {
   const [active, setActive] = useState<number | null>(null);
   const at = active == null || count === 0 ? null : Math.min(active, count - 1);
@@ -46,7 +46,7 @@ export function useWidth(fallback = 640) {
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Rule 8: a number counts to its new value once, in 300 ms; the first paint and reduced motion do not count. */
+/** A number counts to its new value once, in 300 ms; the first paint and reduced motion do not count. */
 export function useTween(target: number | null, ms = 300) {
   const [shown, setShown] = useState(target);
   const on = useRef(target);
@@ -153,7 +153,6 @@ export function ChartFrame(props: ChartFrameProps) {
   return <Frame {...props} keys={k.keys} tip={tip} />;
 }
 
-/** An empty chart says so in words. */
 export function NoData({ children = 'No data yet.' }: { children?: ReactNode }) {
   return <p className="m-0 py-s4 text-center text-sub text-dim">{children}</p>;
 }

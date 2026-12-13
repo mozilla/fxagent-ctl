@@ -1,4 +1,3 @@
-// Parts that Overview, Sandboxes and Stats share: the stats feed note and the outcome tag of a run.
 import { ago, sentence } from '../../format';
 import type { J } from '../../model/base';
 import type { FeedState } from '../../store/types';

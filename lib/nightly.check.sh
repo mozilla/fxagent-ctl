@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline check that every runner image and the Firecracker snapshot get Firefox Nightly and its env:
 # packer/scripts/03b-toolchain.sh installs it once a day, 06-agent-init.sh and refresh.sh export it,
-# and 13-android.sh no longer installs a second copy.
+# and 13-android.sh installs no second copy.
 #   bash lib/nightly.check.sh
 set -u
 fail=0

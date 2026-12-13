@@ -1,8 +1,6 @@
 #!/bin/bash
-# guest-provision.sh: run the Packer build's steps, in the Packer order, inside
-# a Firecracker build guest. Run as root from a copy of the repo's packer/ dir
-# with the built guide in it (vm_guide_build pipeline > packer/.vm-agent-guide.md):
-#   sudo bash guest-provision.sh
+# guest-provision.sh: run the Packer build's steps, in the Packer order, inside a Firecracker build guest.
+# Run as root from a copy of the repo's packer/ dir that holds the built guide (packer/.vm-agent-guide.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 S=packer/scripts

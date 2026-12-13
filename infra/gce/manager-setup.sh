@@ -1,9 +1,6 @@
 #!/bin/bash
-# Runs as root on the manager VM (infra/gce/manager.sh sends it). Safe to run
-# again: each step checks before it acts.
-#
-# The services run as the `fxa` user, which owns the repos, the state and the
-# credentials. You work as that user too: `sudo -iu fxa`, then tmux and claude.
+# Runs as root on the manager VM (infra/gce/manager.sh sends it). Safe to run again: each step checks before it acts.
+# The services run as the `fxa` user, which owns the repos, the state and the credentials.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 U=fxa H=/home/fxa
@@ -22,8 +19,7 @@ if ! command -v gh >/dev/null; then
 fi
 
 say "node"
-# FxA's install refuses any Node but the exact one in its .nvmrc; before the
-# first clone, take the newest 24.
+# FxA's install refuses any Node but the exact one in its .nvmrc; before the first clone, take the newest 24.
 want="$(sed 's/^v//' "$W/fxa/.nvmrc" 2>/dev/null || true)"
 if [ -z "$want" ] && node --version 2>/dev/null | grep -q '^v24\.'; then want="$(node --version | sed 's/^v//')"; fi
 if [ "$(node --version 2>/dev/null)" != "v${want:-none}" ]; then
@@ -107,16 +103,13 @@ for f in ctl.env.base bot.env.base; do
 done
 
 say "sshd keepalive"
-# Drop a client that stopped answering (an IAP tunnel that died) after 3 min;
-# the default never checks, and 34 dead sessions piled up on 2026-09-29.
+# Drop a client that stopped answering (a dead IAP tunnel) after 3 min: the default never checks, and dead sessions pile up.
 printf '%s\n' 'ClientAliveInterval 60' 'ClientAliveCountMax 3' > /etc/ssh/sshd_config.d/60-fxa-keepalive.conf
 sshd -t && systemctl reload ssh
 
 say "secrets unit"
-# Writes the .env files and key files from Secret Manager at every boot, so no
-# secret is baked into the disk image and a rotation needs only a reboot.
-# The script itself is infra/gce/fxa-secrets.sh; manager.sh splices it in at the marker, and
-# vm.sh sync installs a changed one.
+# Runs at every boot, so no secret is baked into the disk image and a rotation needs only a reboot.
+# manager.sh splices infra/gce/fxa-secrets.sh in at the marker, and vm.sh sync installs a changed one.
 cat > /usr/local/sbin/fxa-secrets <<'SEC'
 __FXA_SECRETS__
 SEC

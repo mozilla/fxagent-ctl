@@ -1,15 +1,11 @@
 #!/bin/bash
-# agent-startup.sh — Runs inside the VM after boot
-# This script is the entrypoint for the screen session that hosts Claude Code.
-# It sources the FxA environment, ensures the workspace is ready, and launches Claude.
+# agent-startup.sh: the entrypoint of the screen session that hosts Claude Code in the VM.
 set -euo pipefail
 
-# ── Source environment ─────────────────────────────────────────
 if [ -f /etc/agent-env.sh ]; then
   source /etc/agent-env.sh
 fi
 
-# ── Verify workspace mount ────────────────────────────────────
 if [ ! -d /workspace ]; then
   echo "ERROR: /workspace is not mounted. The VirtioFS mount may have failed."
   echo "Check that the host directory was passed to 'tart run --dir=workspace:<path>'"
@@ -21,10 +17,8 @@ fi
 
 cd /workspace
 
-# ── Wait for infrastructure ───────────────────────────────────
 echo "Waiting for infrastructure services..."
 
-# Wait for MySQL
 for i in $(seq 1 30); do
   if mysqladmin ping -u root --silent 2>/dev/null; then
     echo "  MySQL: ready"
@@ -36,7 +30,6 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
-# Wait for Redis
 for i in $(seq 1 10); do
   if redis-cli ping 2>/dev/null | grep -q PONG; then
     echo "  Redis: ready"
@@ -52,7 +45,6 @@ echo "  Firestore: localhost:9090 (emulator)"
 echo "  goaws: localhost:4100 (SNS/SQS)"
 echo ""
 
-# ── Workspace info ────────────────────────────────────────────
 echo "=== FxA Agent Sandbox ==="
 echo "  Workspace: /workspace"
 echo "  Node:      $(node --version 2>/dev/null || echo 'not found')"
@@ -69,11 +61,7 @@ echo ""
 echo "Starting Claude Code..."
 echo "─────────────────────────────────────────────"
 
-# ── Launch Claude Code ────────────────────────────────────────
-# The --dangerously-skip-permissions flag is safe here because
-# the VM is the security boundary.
-
-# If a prompt was provided via environment variable, use it
+# --dangerously-skip-permissions is safe here: the VM is the security boundary.
 if [ -n "${CLAUDE_INITIAL_PROMPT:-}" ]; then
   exec claude --dangerously-skip-permissions -p "$CLAUDE_INITIAL_PROMPT"
 else

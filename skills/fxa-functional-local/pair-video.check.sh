@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that pair-video.sh joins authority and supplicant frames of any size into one video.
-#   bash skills/fxa-functional-local/pair-video.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

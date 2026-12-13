@@ -1,4 +1,3 @@
-// The Overview's own rules over the stats rows, the floor and the recent runs, ported from the retired v1 dashboard.
 import type { ChartColor } from '../../charts';
 import { age, usd } from '../../format';
 import { type J } from '../../model/base';
@@ -19,7 +18,7 @@ export const rowMs = (r: J): number => r.ms ?? Date.parse(r.at);
 const HR = 3600000, DAY = 86400000;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// v1 OV: the slim /api/overview answer, as the stats shape.
+// The slim /api/overview answer, as the stats shape.
 export const overviewOf = (j: J): J => (j && Array.isArray(j.cols) && Array.isArray(j.rows)
   ? { rows: j.rows.map((a: J[]) => Object.fromEntries(j.cols.map((k: string, i: number) => [k, a[i]]))), prs: j.merged == null ? null : j.merged.map((merged: string) => ({ merged })), prs_at: j.prs_at, llm: j.llm ?? {}, slim: true }
   : null);

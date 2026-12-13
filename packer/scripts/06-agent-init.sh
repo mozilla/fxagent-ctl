@@ -1,30 +1,21 @@
 #!/bin/bash
-# 06-agent-init.sh — Systemd service that starts all infra on boot
+# 06-agent-init.sh: the systemd service that starts all infra on boot
 set -euo pipefail
 
 echo "==> Creating agent-init systemd service..."
 
-# The agent environment file (sourced by Claude Code at runtime)
 cat > /etc/agent-env.sh <<'AGENTENV'
 #!/bin/bash
 # FxA Agent Environment Variables
 # Sourced before running Claude Code or FxA services
 
-# Claude Code. The global npm prefix is root-owned, so the agent cannot
-# self-update; the attempt only prints "Auto-update failed" on every start.
-# Silence it and pin the version to whatever the image was built with.
+# Claude Code: the global npm prefix is root-owned, so a self-update can only fail. Silence it; the image pins the version.
 export DISABLE_AUTOUPDATER=1
 
-# The VM has no IPv6 route, and Node 24 tries AAAA answers first, so a
-# download from any dual-stack CDN dies with ENETUNREACH. On 2026-09-19 that
-# left `playwright install` with firefox but no chromium or ffmpeg.
+# The VM has no IPv6 route, and Node 24 tries AAAA answers first: a download from a dual-stack CDN dies with ENETUNREACH.
 export NODE_OPTIONS="--dns-result-order=ipv4first"
 
-# The instance has no service account and the firewall drops the agent user's
-# packets to the metadata server, so a Google client library probing for
-# default credentials sits in SYN-SENT until it gives up. On 2026-09-19 that
-# held every /cms/config call in the auth server for over 75 s. Tell
-# gcp-metadata the server is absent and name a project so nothing looks one up.
+# The firewall drops the agent user's packets to the metadata server, so a Google client that probes for default credentials hangs. Say the server is absent, and name a project so nothing looks one up.
 export METADATA_SERVER_DETECTION=none
 export GOOGLE_CLOUD_PROJECT=demo-fxa
 
@@ -97,7 +88,6 @@ export NODE_OPTIONS="--dns-result-order=ipv4first --max-old-space-size=4096"
 AGENTENV
 chmod 644 /etc/agent-env.sh
 
-# The boot service script
 cat > /usr/local/bin/agent-init.sh <<'INITSCRIPT'
 #!/bin/bash
 # agent-init: start all infrastructure services on boot
@@ -124,13 +114,9 @@ if [ -n "$GATEWAY" ]; then
   iptables -A OUTPUT -d 10.0.0.0/8 -j DROP
   iptables -A OUTPUT -d 172.16.0.0/12 -j DROP
   iptables -A OUTPUT -d 192.168.0.0/16 -j DROP
-  # Link-local carries the metadata server. The guest agent needs it (it is what
-  # delivers the ssh key, and a blocked agent delayed ssh by ~80 s); the agent
-  # user must not reach it. Drop by owner, not by address.
+  # Link-local carries the metadata server. The guest agent needs it (it delivers the ssh key); the agent user must not reach it. Drop by owner, not by address.
   iptables -A OUTPUT -d 169.254.0.0/16 -m owner --uid-owner agent -j DROP
-  # No trailing ACCEPT. The chain policy is already ACCEPT, and an explicit
-  # rule here sat in front of the launch-time allowlist, so the agent user's
-  # REJECT never saw a packet: on 2026-09-15 a runner reached example.com.
+  # No trailing ACCEPT: the chain policy is ACCEPT already, and an explicit rule here sits in front of the launch-time allowlist, so the agent user's REJECT never sees a packet.
   log "Egress firewall configured (private networks blocked, public internet allowed by policy)"
 else
   log "WARN: Could not determine gateway, skipping firewall"
@@ -175,9 +161,7 @@ if mount -t virtiofs com.apple.virtio-fs.automount /mnt/shared 2>/dev/null; then
         log "WARN: Playwright browser install failed"
     fi
   fi
-  # NOTE: Claude config files (settings.json, CLAUDE.md) are copied by the
-  # host-side agent.sh via tart exec — NOT mounted from the host filesystem.
-  # This prevents exposing sensitive host data (history, cookies, session data).
+  # The host's agent.sh copies the Claude config files (settings.json, CLAUDE.md) in; nothing is mounted from the host, so no host history, cookies or session data is exposed.
 else
   log "WARN: VirtioFS mount failed (shared dirs unavailable)"
 fi
@@ -253,7 +237,6 @@ log "Infrastructure ready."
 INITSCRIPT
 chmod +x /usr/local/bin/agent-init.sh
 
-# Systemd unit
 cat > /etc/systemd/system/agent-init.service <<'UNIT'
 [Unit]
 Description=FxA Agent Infrastructure Init

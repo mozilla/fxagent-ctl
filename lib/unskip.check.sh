@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that `unskip` drops a skip record, so the next pass judges the ticket again.
-#   bash lib/unskip.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

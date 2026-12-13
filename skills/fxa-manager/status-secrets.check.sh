@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that vm.sh status lists every secret infra/gce/fxa-secrets.sh reads, from that script itself.
-#   bash skills/fxa-manager/status-secrets.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

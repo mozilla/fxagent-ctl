@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for gh_red_rerun: one rerun of the failed GitHub Actions or CircleCI jobs for each head sha, only when every
 # failed check logs an outside fault.
-#   bash lib/red-rerun.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

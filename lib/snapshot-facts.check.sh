@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the Board's facts in the snapshot: why a ticket is blocked, when it was first queued and
 # its skip kind, read in one pass for the listed keys only, and joined only to the right rows.
-#   bash lib/snapshot-facts.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

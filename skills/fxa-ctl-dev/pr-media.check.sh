@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of skills/fxa-ctl-dev/pr-media.sh with a stub gh: it counts visible PRs by source and lists the gaps.
-#   bash skills/fxa-ctl-dev/pr-media.check.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"; cat > "$tmp/bin/gh" <<'GH'

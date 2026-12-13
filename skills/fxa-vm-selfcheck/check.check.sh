@@ -27,7 +27,6 @@ TS
 echo old > lib/senders/emails/mail.ts; echo old > lib/senders/emails/storybook-email.ts; echo old > apps/x.ts; echo dist/ > .gitignore
 printf "test.describe('severity-1 sign in', () => {});\n" > packages/functional-tests/tests/signin/old.spec.ts
 g add -A; g commit -qm base; git update-ref refs/remotes/origin/main HEAD
-# The change.
 printf 'export function keep() {}\n' > packages/app/src/a.ts
 echo new > lib/senders/emails/mail.ts; echo new > lib/senders/emails/storybook-email.ts; echo new > apps/x.ts
 printf "fireEvent.click(screen.getByTestId('x'));\n" > packages/app/src/a.test.tsx

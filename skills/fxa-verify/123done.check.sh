@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for verify.sh's 123done row: it runs jest on the related tests, so a fix's new test counts.
-#   bash skills/fxa-verify/123done.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

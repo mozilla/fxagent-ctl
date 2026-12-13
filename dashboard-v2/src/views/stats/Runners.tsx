@@ -1,4 +1,3 @@
-// The Runners and LLM tab, and the Pipeline tab: the v1 cards, with a chart next to each day table.
 import { memo } from 'react';
 import { StripPlot } from '../../charts';
 import { modelName, tokn, usd } from '../../format';

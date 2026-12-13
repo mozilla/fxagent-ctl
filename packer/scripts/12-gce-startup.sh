@@ -1,5 +1,5 @@
 #!/bin/bash
-# 12-gce-startup.sh — install the boot unit that links /workspace to the baked clone.
+# 12-gce-startup.sh: install the boot unit that links /workspace to the baked clone.
 set -euo pipefail
 
 cat > /usr/local/bin/fxa-gce-checkout <<'CHECKOUT'
@@ -9,9 +9,7 @@ set -euo pipefail
 # The firewall blocks the metadata DNS, so sudo cannot resolve the hostname and
 # warns on every call. Pin it.
 grep -q "$(hostname)" /etc/hosts || echo "127.0.1.1 $(hostname)" >> /etc/hosts
-# The host pins the exact commit right after boot, and installs dependencies
-# only when that commit's yarn.lock differs from the image's. A fetch here was
-# redundant with it and cost 25-40 s on a fresh disk. Link and finish.
+# The host pins the exact commit right after boot and installs dependencies only when yarn.lock differs from the image's, so no fetch here: link and finish.
 ln -sfn /home/agent/fxa /workspace
 echo "fxa-gce-checkout: linked /workspace to the baked clone at $(sudo -u agent git -C /home/agent/fxa rev-parse --short HEAD)"
 CHECKOUT

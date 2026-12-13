@@ -1,4 +1,4 @@
-// C2, the store shape. W1-DATA fills the store; the shell and the views read it through selectors.
+// The store shape. The shell and the views read it through selectors.
 import type { FlowPoint, Session, Viewer } from '../live/schema';
 import type { Route } from '../router/types';
 
@@ -60,7 +60,7 @@ export type Store = {
   conn: { mode: ConnMode; lastEventAt: number; seq: string | null; error?: string };
   viewer: Viewer;
   feeds: Partial<Record<FeedName, FeedState>>;
-  // Replaces the v1 AGENTS.sessions, FRESH and overlay(): one merged list.
+  // One merged list: the agents feed's sessions and the newer store rows.
   sessions: { byKey: Record<string, Session>; order: string[] };
   tails: Record<string, { lines: string[]; state: TailState; at: number }>;
   history: Record<string, { rows: HistRow[]; at: number; error?: string }>;

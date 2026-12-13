@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of pipeline_find_pr: a PR whose branch is a ticket a team's pipeline ran names that ticket and team.
-#   bash lib/pipeline-find-pr.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

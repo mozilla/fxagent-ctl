@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of `ci-cause`: it finds the ticket's PR and hands only the failed checks' links to circleci_digests.
-#   bash lib/ci-cause.check.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"; fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

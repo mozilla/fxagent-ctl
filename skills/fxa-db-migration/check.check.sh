@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for check.sh and the reverse extractor in roundtrip.sh, on a scratch repo shaped like FxA's.
-#   bash skills/fxa-db-migration/check.check.sh
 set -u
 fail=0 here="$(cd "$(dirname "$0")" && pwd)"
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

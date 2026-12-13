@@ -1,4 +1,3 @@
-// Each target on the Sandboxes and Teams pages is at least 24 px tall at 375 px (WCAG 2.5.8), and team memory text is 13 px.
 import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 375, height: 900 } });

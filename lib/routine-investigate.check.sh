@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of an investigation routine (on jira-label) in lib/routine.py: the config check, the host frame,
 # the fxa-investigation parser and the Jira comment renderer with its sanitizer.
-#   bash lib/routine-investigate.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

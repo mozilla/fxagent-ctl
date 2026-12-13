@@ -1,12 +1,5 @@
 #!/bin/bash
 # telemetry.sh: token, cost, and run accounting for a pipeline.
-#
-# Reference data only. Nothing here reaches Jira or a PR.
-#
-# Public API:
-#   telemetry_usage KEY     Token and model usage read out of the VM
-#   telemetry_record KEY    Append one run to the event log, then roll up
-#   telemetry_costs         Rebuild the per-issue rollup from the event log
 
 [ -n "${_FXA_TELEMETRY_LOADED:-}" ] && return 0
 _FXA_TELEMETRY_LOADED=1
@@ -23,10 +16,8 @@ jq -s "[.[] | select(.message.usage != null)] as \$m
       cache_read: (\$m|map(.message.usage.cache_read_input_tokens // 0)|add) }" "$f"
 REMOTE
 
-# jq that sums the stream-json transcript the launcher pulls back into the slot
-# as .fxa-auto-claude.jsonl. The `result` event carries per-model totals for the
-# whole run (modelUsage), which is the authoritative count and includes subagent
-# models. A run that died before its result event falls back to summing the
+# jq that sums the stream-json transcript in the slot (.fxa-auto-claude.jsonl). The `result` event's modelUsage is the
+# authoritative count and includes subagent models. A run that died before that event falls back to the sum of its
 # assistant messages, which undercounts subagents but is never empty.
 read -r -d '' _TELEMETRY_LOCAL <<'LOCAL' || true
 def sum_models: to_entries | map(.value) |
@@ -139,8 +130,6 @@ _telemetry_price_for() {
   esac
 }
 
-# Which pool worktree holds this ticket's branch. Do not assume the first slot:
-# that records a slot-2 ticket against another ticket's HEAD.
 # runner_tool_check <KEY> [<transcript>]   A run whose tool output shows a binary built for another CPU (an x86-64
 # tool on an arm64 runner) records an error: the agent works around it, so nothing else shows the broken image.
 runner_tool_check() {
@@ -151,6 +140,8 @@ runner_tool_check() {
   errors_record pipeline runner_tool "$1" runner "a runner tool is not built for the runner's CPU: ${hit//\\/}"
 }
 
+# Which pool worktree holds this ticket's branch. Do not assume the first slot:
+# that records a slot-2 ticket against another ticket's HEAD.
 _telemetry_worktree_for_key() {
   local br root parent slot path
   br="$(worktree_branch_for "$1")" || return 1
@@ -167,12 +158,8 @@ _telemetry_worktree_for_key() {
 }
 
 # _telemetry_strictness <worktree> <base-ref>   (changed paths on stdin)
-#   "strict", "loose", "mixed", or "" when no source file changed. A file is
-#   strict when it is .ts/.tsx and its package's tsconfig.json on the base ref
-#   does not turn `strict` or `noImplicitAny` off (tsconfig.base.json sets
-#   strict: true, so unset means strict). Plain .js is loose. Read at record
-#   time so a month of runs can answer whether strict packages cost fewer
-#   feedback rounds.
+#   "strict", "loose", "mixed", or "" when no source file changed. A .ts/.tsx file is strict unless its package's tsconfig.json
+#   on the base ref turns `strict` or `noImplicitAny` off (tsconfig.base.json sets strict: true). Plain .js is loose.
 _telemetry_strictness() {
   local wt="$1" base="$2" f pkg cfg n_strict=0 n_loose=0
   while IFS= read -r f; do
@@ -195,9 +182,6 @@ _telemetry_strictness() {
   fi
 }
 
-# telemetry_record <KEY>
-#   Append one run to the event log. The log is append-only, one line per run,
-#   so a relaunched ticket keeps both attempts. The rollup is derived from it.
 # _telemetry_proxy_cost <key> <from epoch> <to epoch>   What the LLM proxy logged for this
 # run, subagents included: {"usd": n, "models": {model: usd}}. Nothing when the store has
 # no calls for it (no proxy then, or a run before it). The proxy names a pipeline run by
@@ -224,6 +208,8 @@ _telemetry_keep_transcript() {
   find "$d" -name '*.claude.tgz' -mtime +30 -exec rm -f {} + 2>/dev/null || true
 }
 
+# telemetry_record <KEY>   Append one run to the event log: append-only, one line per run, so a relaunched ticket keeps both
+# attempts. The rollup is derived from it.
 telemetry_record() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: record needs <KEY>" >&2; return 1; }
@@ -243,16 +229,14 @@ telemetry_record() {
     echo "already recorded $key (launched_at $launched_at)"; return 0
   fi
   local usage secs pr sha files base
-  # A failed read already printed an error document; `|| echo` inside the
-  # substitution made it two, which beat the zero check and wrote two rows.
+  # A failed read already printed an error document, so no `|| echo` inside the substitution: two documents write two rows.
   usage="$(telemetry_usage "$key" 2>/dev/null)" || usage='{}'
   # No transcript means no run. A zero row would show as a phantom run in the merge summary.
   if [ "$(printf '%s\n' "$usage" | jq -r '((.input//0)+(.output//0)+(.cache_read//0)+(.cache_write//0))')" = "0" ]; then
     echo "WARN: no transcript found for $key; nothing recorded." >&2; return 1
   fi
-  # A relaunch reads the same transcript as the run it resumes, under a new
-  # launch time, and each relaunch attempt recorded that run again. The same
-  # token counts for the same ticket are the same run.
+  # A relaunch reads the same transcript as the run it resumes, under a new launch time: the same token counts for the
+  # same ticket are the same run.
   if [ -s "$PIPE_RUNS_FILE" ] && jq -e --arg k "$key" --argjson u "$usage" \
        'select(.issue == $k and .input == $u.input and .output == $u.output and .cache_read == $u.cache_read
                and .cache_write == $u.cache_write and .messages == $u.messages)' "$PIPE_RUNS_FILE" >/dev/null 2>&1; then
@@ -321,9 +305,8 @@ print(max(0,int(end-start)) if start else 0)" "$log" "${done_file:-}" "$launched
     cost='{"cost_usd":null,"priced":null}'
   fi
 
-  # The transcript holds only the main agent: its subagents (the wrap-up steps) were
-  # about half the real cost. The proxy logs every call, so its total wins when it has
-  # this run; the transcript's price stays beside it. 2 minutes of slack for the last call.
+  # The transcript holds only the main agent, and its subagents are about half the real cost. The proxy logs every call, so its
+  # total wins when it has this run; the transcript's price stays beside it. 2 minutes of slack for the last call.
   local proxy="" to
   to=$(( launched_at + ${secs:-0} + 120 )); [ "${secs:-0}" -gt 0 ] || to="$(date +%s)"
   [ "$launched_at" != "0" ] && proxy="$(_telemetry_proxy_cost "$key" "$launched_at" "$to" 2>/dev/null || true)"
@@ -410,12 +393,9 @@ telemetry_costs() {
   echo "$PIPE_COSTS_FILE"
 }
 
-# telemetry_merge_comment <KEY>
-#   Render the comment posted when a ticket is labelled merged: what landed,
-#   how long the agent runs took, which models, and the API-list-price estimate
-#   (the dashboard keeps the token counts). Rows come from the run log; a ticket with no rows
-#   gets a one-line comment rather than invented numbers. Deliberately says
-#   nothing about how the runs were billed. PIPE_MERGE_USAGE=0 (jira.usage: false) leaves only the head.
+# telemetry_merge_comment <KEY>   The comment posted when a ticket is labelled merged: what landed, how long the agent runs
+#   took, which models, and the API-list-price estimate. A ticket with no rows gets a one-line comment, not invented numbers.
+#   Deliberately says nothing about how the runs were billed. PIPE_MERGE_USAGE=0 (jira.usage: false) leaves only the head.
 telemetry_merge_comment() {
   pipeline_require || return 1
   local key="${1:-}" pr="${2:-}"

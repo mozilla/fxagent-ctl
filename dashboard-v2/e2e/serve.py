@@ -53,7 +53,7 @@ def rel(v):
 
 fx = rel(json.load(open(a.fixture))) if a.fixture else {}
 snap = fx.get("/api/snapshot") or {}
-# A fixture with no stats gets {}, as the retired page.sh answered a missing path.
+# A fixture with no stats gets {}.
 for name, data in (("FULL", snap.get("snapshot")), ("AGENTS", snap.get("agents")), ("STATS", fx.get("/api/stats", {} if a.fixture else None)),
                    ("TEAMS", (fx.get("/api/teams") or {}).get("teams"))):
     f = server.Feed(name.lower(), [], 60, 30)

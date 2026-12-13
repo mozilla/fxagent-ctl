@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of the pass report's fixed part: the counts, the PRs that wait on review, the runs in flight.
-#   bash lib/pass-report.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for per-run MCP gateway tokens and the MCP config a runner writes.
-#   bash lib/mcp-token.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

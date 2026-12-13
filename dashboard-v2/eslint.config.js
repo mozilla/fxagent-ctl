@@ -4,12 +4,12 @@ import { defineConfig } from 'eslint/config';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
-// Rule 1: colours and sizes come from theme.css tokens. The fox palettes are the one exception.
+// Colours and sizes come from theme.css tokens. The fox palettes are the one exception.
 const HEX = '/#[0-9a-fA-F]{3,8}\\b/';
 const ARBITRARY = '/-\\[/';
 const noHex = (node) => ({ selector: `${node}=${HEX}]`, message: 'Use a token from theme.css, not a hex value.' });
 const noArbitrary = (node) => ({ selector: `${node}=${ARBITRARY}]`, message: 'Use a token class, not an arbitrary value.' });
-// Section 5.6: a copy-in keeps the project token names, never the shadcn aliases.
+// A copy-in keeps the project token names, never the shadcn aliases.
 const SHADCN = '/\\b(bg|text|border|ring|fill|stroke|outline)-(background|foreground|primary|secondary|muted|accent|destructive|popover|input)\\b|--(background|foreground|muted-foreground|primary|secondary|accent|destructive|popover|ring)\\b/';
 const noShadcn = (node) => ({ selector: `${node}=${SHADCN}]`, message: 'Use a project token, not a shadcn alias.' });
 

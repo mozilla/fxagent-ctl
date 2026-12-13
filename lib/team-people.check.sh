@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the readers of a team's people (lib/github.sh, lib/jira.sh): the record's people
 # map an email to a GitHub login first, and reporters.tsv is the fallback.
-#   bash lib/team-people.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

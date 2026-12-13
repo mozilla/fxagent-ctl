@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for text files in session_media: masked, capped at 2 MB, and refused when they are
 # .har, not UTF-8, hold a NUL byte or have a pii_guard hit.
-#   bash lib/session-media-text.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 ws="$tmp/ws/.fxa-auto-media"; mkdir -p "$ws"
 SECRET="hunter2-team-secret"

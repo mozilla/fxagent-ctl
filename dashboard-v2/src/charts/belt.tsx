@@ -1,4 +1,3 @@
-// The belt track from v1 (.belt .trk): a base line, the stops, and the current stop, which moves once in 300 ms.
 import { cx, FILL } from '../ui/tone';
 import type { Tone } from '../ui';
 import type { BeltProps } from './index';

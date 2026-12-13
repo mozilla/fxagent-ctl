@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for verify.sh's format row: it writes Prettier on the changed files and
 # passes, naming them, and fails only when Prettier cannot parse a file.
-#   bash skills/fxa-verify/format.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

@@ -1,7 +1,6 @@
 #!/bin/bash
-# finish.sh: host-side handoff. The agent writes the handoff file in the slot
-# when it finishes its change; the host commits, pushes and opens the PR with
-# its own credentials, because the VM cannot commit or reach GitHub.
+# finish.sh: host-side handoff. The agent writes the handoff file in its slot; the host commits, pushes
+# and opens the PR with its own credentials, because the VM cannot commit or reach GitHub.
 
 [ -n "${_FXA_FINISH_LOADED:-}" ] && return 0
 _FXA_FINISH_LOADED=1
@@ -200,7 +199,6 @@ _finish_recommit_failed() {
 
 # _finish_release_runner <worktree>
 #   gce only. Nothing reads the runner after the push, and it bills by the hour.
-#   A feedback round boots a fresh one. Tart keeps its VM, which costs nothing.
 _finish_release_runner() {
   [ "${FXA_VM_BACKEND:-tart}" = "gce" ] || return 0
   local name; name="$(_worktree_agent_for_workspace "$1")"
@@ -229,20 +227,18 @@ _finish_bucket_cp() {
   echo "https://storage.googleapis.com/${FXA_MEDIA_BUCKET}/$2"
 }
 
-# _finish_media_to_bucket <body_file> <array-name>
-#   The App cannot upload GitHub attachments, so upload to the public bucket at
-#   an unguessable path and rewrite the body. Prints the Markdown for all files.
-#   GitHub plays no video from outside its own uploads, so a video shows as a still frame that links to its MP4.
-# _finish_play_frame <video> <png>   A still frame of the video, 480 px wide, with a white play triangle on a dark disc in
-# its center: GitHub strips CSS, so the overlay that tells a reader "this is a video" is drawn into the picture.
+# _finish_play_frame <video> <png>   A 480 px still frame with a play triangle drawn in: GitHub strips CSS
+# and plays no video from outside its own uploads, so the frame links to the MP4.
 _finish_play_frame() {
   local in='lte(hypot(X-W/2,Y-H/2),40)' tri='gte(X,W/2-14)*lte(X,W/2+22)*lte(abs(Y-H/2),(W/2+22-X)*0.62)' c q=""
   for c in r g b; do q="${q}${q:+:}${c}='if(${in},if(${tri},255,${c}(X,Y)*0.35),${c}(X,Y))'"; done
   ffmpeg -nostdin -y -loglevel error -i "$1" -vf "thumbnail,scale=480:-2,format=rgb24,geq=${q}" -frames:v 1 "$2"
 }
 
+# _finish_media_to_bucket <body_file> <array-name> [done_file]   The App cannot upload GitHub attachments, so upload to
+# the public bucket at an unguessable path and rewrite the body. Prints the Markdown for all files.
+# done_file's media_captions, {file name: one line}, show under each picture.
 _finish_media_to_bucket() {
-  # <done_file> (optional): its media_captions, {file name: one line}, show under each picture.
   local body_file="$1" _media_arr="$2" caps="${3:-}" f orig name url furl link dir md="" n=0 files=() vids=0 more="" cap
   eval "files=(\${${_media_arr}[@]+\"\${${_media_arr}[@]}\"})"
   dir="${branch:-media}/$(openssl rand -hex 8)"
@@ -265,13 +261,12 @@ _finish_media_to_bucket() {
           && furl="$(_finish_bucket_cp "${f%.*}.png" "${dir}/${n}/${name%.*}.png")"
         if [ -n "$furl" ]; then link="<a href=\"${url}\"><img src=\"${furl}\" width=\"480\" alt=\"${name} (video: click to play)\"></a>"
         else link="[${name}](${url})"; fi ;;
-      # 480 px wide in the body: a full-size screenshot pushed the PR text out of view. The link opens the full size.
+      # 480 px wide, so the PR text stays in view. The link opens the full size.
       *) link="<a href=\"${url}\"><img src=\"${url}\" width=\"480\" alt=\"${name}${cap:+: ${cap}}\"></a>" ;;
     esac
     [ -z "$cap" ] || link="${link}<br><em>${cap}</em>"
     md="${md}${link}"$'\n'
-    # Rewrite local references in place, `(shot.png)` or `(./.fxa-auto-media/shot.png)`
-    # (never a URL); append the rest.
+    # Rewrite local references to the file in place (never a URL); append the rest.
     python3 - "$body_file" "$orig" "$url" "$link" <<'PY' | slot_write "${body_file}.new" && mv -f "${body_file}.new" "$body_file"
 import re, sys
 path, name, url, link = sys.argv[1:]
@@ -313,9 +308,8 @@ PY
 }
 
 # finish_media_args <worktree> <done_file> <out-array-name>
-#   Turn the handoff's media_paths into `gh pr create --attach` flags. The agent
-#   picks the paths, so refuse any outside the worktree or not media: it would
-#   upload a host file to a public PR. Skip a missing file, it must not cost the PR.
+#   The handoff's media_paths as `gh pr create --attach` flags. The agent picks the paths, so refuse any outside
+#   the worktree or not media: it would upload a host file to a public PR. A missing file is skipped.
 #   Always print the `media:` line, so a handoff with no media is visible.
 finish_media_args() {
   local worktree="$1" done_file="$2" out="$3"
@@ -411,7 +405,6 @@ _finish_risk_section() {
   done < <(git -C "$wt" diff --cached --numstat --no-renames 2>/dev/null)
   [ "$lines" -gt 500 ] || [ "$files" -gt 20 ] && m=3
   [ "$lines" -gt 100 ] && [ "$m" -lt 2 ] && m=2
-  # Verification: the verify verdict's rows, the --revert proof and the media.
   if [ -s "${wt}/.fxa-verify-verdict.txt" ]; then
     pass="$(sed 1d "${wt}/.fxa-verify-verdict.txt" | grep -c '^PASS ' || true)"; bad="$(sed 1d "${wt}/.fxa-verify-verdict.txt" | grep -c '^FAIL ' || true)"
     ci="$(sed 1d "${wt}/.fxa-verify-verdict.txt" | grep -c '^CI ' || true)"
@@ -440,7 +433,6 @@ _finish_risk_section() {
 - Merge risk: ${lv[$((m - 1))]}. ${files} file$([ "$files" = 1 ] || echo s), +${adds} -${dels}: ${areas}.
 - Rollback: ${rb[$((r - 1))]}. ${rt}
 - Verification: ${vs[$((v - 1))]}. ${vt#*. }"
-  # The agent's notes: what the checks would not catch, a rollback step. At most 3 lines.
   n="$(printf '%s\n' "$notes" | grep -v '^[[:space:]]*$' | head -3 | cut -c1-300 | sed -E 's/^[-*][[:space:]]*//; s/^/- /')"
   [ -z "$n" ] || sec="${sec}
 ${n}"
@@ -673,11 +665,8 @@ _finish_push_and_pr() {
     fi
   fi
 
-  # The agent cannot commit: the shared .git is read-only in the VM, because a
-  # linked worktree's commit writes objects and refs that every slot shares.
-  #
-  # A rebase round arrives mid-merge with the agent's resolved files still
-  # unmerged in the index. Check that no markers remain, then stage them here.
+  # The agent cannot commit: the VM mounts the shared .git read-only, because every slot shares its objects and refs.
+  # A rebase round arrives mid-merge with resolved files unmerged in the index: check for markers, then stage them.
   local merging=""
   if git -C "$worktree" rev-parse --verify -q MERGE_HEAD >/dev/null 2>&1; then
     merging=1
@@ -992,9 +981,8 @@ _This comment is from an AI agent._" >/dev/null 2>&1) || echo "  WARN: could not
 
   # gh prints the URL on the last line.
   pr_url="$(printf '%s\n' "$pr_url" | tail -1)"
-  # In the log before the runner is released: progress reads the PR from it, and
-  # agent_stop spares this launcher only once the log has the PR. Without it the
-  # launcher killed itself at the release and left the runner up.
+  # Log the PR before the runner's release: progress reads the PR from the log, and
+  # agent_stop spares this launcher only once the log has it.
   echo "PR opened: ${pr_url}" >&2
   # First, before reviewers, Copilot and the release, each of which can fail.
   finish_approve_functional_gate "$pr_url"
@@ -1007,7 +995,6 @@ _This comment is from an AI agent._" >/dev/null 2>&1) || echo "  WARN: could not
   _finish_release_runner "$worktree"
   printf '%s\n' "$pr_url"
 
-  # Archive the handoff file so the next ticket can write a fresh one.
   mv "$done_file" "${done_file}.$(date +%s)" 2>/dev/null || rm -f "$done_file"
 }
 
@@ -1195,9 +1182,6 @@ _finish_merge_parent() {
   git -C "$1" rev-parse -q --verify "refs/remotes/origin/$2" 2>/dev/null || true
 }
 
-# _finish_squash_base <worktree> <branch> <merge_base> <merging>
-#   Where the squash starts. A person's commits on the PR stay theirs: the change
-#   goes on top of the PR's head. A rebase round (merging) starts at the base, and the App push makes it a merge commit.
 # _finish_folded_message <worktree> <branch> <squash_base>
 #   When the squash folds the pushed PR into one commit, the message of the PR's first
 #   commit, which names the whole change. Empty when the change goes on top of the PR head.
@@ -1209,6 +1193,9 @@ _finish_folded_message() {
   [ -z "$first" ] || git -C "$1" log -1 --format=%B "$first"
 }
 
+# _finish_squash_base <worktree> <branch> <merge_base> <merging>
+#   Where the squash starts. A person's commits on the PR stay theirs: the change goes on top of the PR's head.
+#   A rebase round (merging) starts at the base, and the App push makes it a merge commit.
 _finish_squash_base() {
   local wt="$1" branch="$2" base="$3" merging="${4:-}" head people
   head="$(git -C "$wt" rev-parse -q --verify "refs/remotes/origin/${branch}" 2>/dev/null || true)"
@@ -1366,8 +1353,7 @@ finish_watch_ci() {
   echo "Watching CI checks on ${pr_url}" >&2
   echo "(Ctrl-C stops the watcher; CI keeps running on GitHub.)" >&2
 
-  # Each check once, when it finishes, not the whole table every 30 s: in a
-  # log file each redraw was new lines, most of a launch log. 3 h at most.
+  # Print each check once, when it finishes: a redrawn table fills the launch log. 3 h at most.
   local seen="" cur t0; t0="$(date +%s)"
   while [ $(( $(date +%s) - t0 )) -lt 10800 ]; do
     cur="$(gh pr checks "$pr_url" --json name,bucket 2>/dev/null | jq -r '.[] | "\(.bucket)\t\(.name)"' 2>/dev/null | sort)" || cur=""
@@ -1417,8 +1403,7 @@ finish_watch_ci() {
 #   yarn config (yarnPath, plugins) runs code on the manager in a relock (lib/github.sh).
 #   Task scripts, hooks and _scripts/ pass: CI runs the agent's tests with the same env anyway.
 #   FXA_ALLOW_TOOLING_EDITS=1 allows them all. FXA_ALLOW_CI_EDITS=1 (a team admin asked on the ticket)
-#   allows .github/workflows/ and .circleci/ only: CODEOWNERS and other .github/ files decide who reviews,
-#   and yarn and npm config run code on the manager.
+#   allows .github/workflows/ and .circleci/ only: other .github/ files, such as CODEOWNERS, decide who reviews.
 _finish_tooling_guard() {
   local wt="$1" f hit=""
   [ "${FXA_ALLOW_TOOLING_EDITS:-}" = "1" ] && return 0
@@ -1478,17 +1463,14 @@ _finish_pii_guard() {
   return 1
 }
 
-# _finish_commit_body <commit_body> <pr_body>   The squash commit's body: the agent's short
-# Because / This commit / Closes body, without the harness footer, at most 30 lines. With
-# none (an older handoff), only the PR body's closing line: the PR keeps the detail.
-# _finish_soft_keys <own key>   stdin to stdout: another ticket's key gets a non-breaking hyphen (U+2011), so
-# Jira does not link the PR to it. The own key, a Closes/Fixes line and a key inside a URL stay as they are.
-# ponytail: only FXA, the team's project and the own key's project; add a project when a team cites another.
 # _finish_pr_title <issue> <title>   The PR's title: with pr.title_key, the ticket's key in brackets first. The commit subject stays plain.
 _finish_pr_title() {
   if [ "${PIPE_PR_TITLE_KEY:-}" = 1 ] && [[ "$1" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then printf '[%s] %s\n' "$1" "$2"; else printf '%s\n' "$2"; fi
 }
 
+# _finish_soft_keys <own key>   stdin to stdout: another ticket's key gets a non-breaking hyphen (U+2011), so
+# Jira does not link the PR to it. The own key, a Closes/Fixes line and a key inside a URL stay as they are.
+# ponytail: only FXA, the team's project and the own key's project; add a project when a team cites another.
 _finish_soft_keys() {
   local p="FXA"
   [[ "${PIPE_JIRA_PROJECT:-}" =~ ^[A-Z][A-Z0-9]*$ ]] && p="${p}|${PIPE_JIRA_PROJECT}"
@@ -1497,6 +1479,8 @@ _finish_soft_keys() {
     s{(?<![/\w-])((?:$ENV{PROJS})-\d+)\b}{my $k = $1; $k eq $ENV{OWN} ? $k : $k =~ s/-/\x{2011}/r}ge'
 }
 
+# _finish_commit_body <commit_body> <pr_body>   The squash commit's body: the agent's commit_body without the
+# harness footer, at most 30 lines. With none, only the PR body's Closes/Fixes line.
 _finish_commit_body() {
   if [ -n "${1//[[:space:]]/}" ]; then
     printf '%s\n' "$1" | grep -vE 'Generated with \[?Claude Code|^https://claude\.ai/code/session_|^Claude-Session:' \
@@ -1558,5 +1542,4 @@ finish_notify() {
     # Pass text as arguments: CI check names come from the agent's branch.
     osascript -e 'on run {m, s}' -e 'display notification m with title "fxa-sandbox-ctl" subtitle s' -e 'end run' -- "$message" "$pr_url" 2>/dev/null || true
   fi
-  # A notification only: every caller logs the same message itself.
 }

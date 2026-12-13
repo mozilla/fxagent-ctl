@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for env-drift.sh: a hand edit in the bot .env that the base lacks is named, never its value.
-#   bash skills/fxa-manager/env-drift.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # The dev tools' default bot tree (bot-tree.sh): fxa-agent-bot-main beside the controller, else fxa-agent-bot,
 # and from a worktree under .claude/worktrees, beside its main checkout.
-#   bash skills/fxa-ctl-dev/worktree-paths.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

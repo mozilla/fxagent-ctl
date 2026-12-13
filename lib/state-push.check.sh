@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that a failed state push warns and does not fail pipeline_unlock: under set -e that status
-# ended precheck before its pass row and its quiet line, and the pass then woke a paid model.
+# would end precheck before its pass row and its quiet line, and the pass would then wake a paid model.
 #   bash lib/state-push.check.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

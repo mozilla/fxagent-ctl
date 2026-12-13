@@ -302,7 +302,7 @@ def check(r, team, profile, index, env, count):
     if m:
         ch = r["channel"] = m.group(1)
     if ch in (None, ""):
-        r.pop("channel", None)  # no channel: nothing posts in Slack, the results are in History only (D32)
+        r.pop("channel", None)  # no channel: nothing posts in Slack, the results are in History only
     elif not isinstance(ch, str) or not CHANNEL.fullmatch(ch):
         bad.append("channel: Use a Slack channel ID (C0123ABCD) or a link to the channel")
     else:
@@ -545,7 +545,7 @@ def finding_ticket(f, run, routine, span):
     return {"summary": f"[{f['severity']}] {f['title']}", "description": "\n".join(lines)}
 
 
-# A dependency fix run (on='pr-label'): no admin prompt, only the host frame from heads.fix (D3: no scope rules).
+# A dependency fix run (on='pr-label'): no admin prompt, only the host frame from heads.fix, with no scope rules.
 RULES_FIX = ("Fix the failing checks of this dependency PR. The branch is at the PR head, and the host pushes your change as one "
              "commit on top of it. Change only what the dependency update needs to pass its checks: the code that uses the package, "
              "its tests and its types. Do not edit yarn.lock by hand, and do not change .yarn or .yarnrc files or the CI config: the "

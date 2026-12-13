@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for the gce zone lookup and stop: with no zone file the instance is found by name, so a
 # delete hits its real zone, and agent_stop on gce deletes with no separate stop.
-#   bash lib/vm-gce-zone.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

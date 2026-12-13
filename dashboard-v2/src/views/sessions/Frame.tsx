@@ -1,4 +1,3 @@
-// The session frame: the bar, the outcome card, and the thread (v1 renderSess); the terminal opens in its own window.
 import { memo, useEffect, useMemo, useState } from 'react';
 import { mdHtml, short, stamp } from '../../format';
 import type { State } from '../../live/reducers';

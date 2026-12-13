@@ -1,4 +1,3 @@
-// One routine's page: what it does, its actions, its runs, its setup and Delete.
 import type { ReactNode } from 'react';
 import { Tracker } from '../../../charts';
 import { sentence, stamp, usd } from '../../../format';

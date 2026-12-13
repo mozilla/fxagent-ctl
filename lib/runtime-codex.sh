@@ -1,25 +1,19 @@
 #!/bin/bash
-# runtime-codex.sh: OpenAI Codex as the agent inside the VM.
-#
-# Same contract as runtime-claude.sh. The shape differs in one way that matters:
-# `codex exec` is a subprocess that exits on its final message. There is no TUI,
-# so no prompt to paste and no stuck-prompt state, and `--output-schema` makes
-# that final message the handoff JSON, written by Codex itself. The handoff
-# cannot be forgotten or overrun, which is the failure class Claude runs hit.
+# runtime-codex.sh: OpenAI Codex as the agent inside the VM. Same contract as runtime-claude.sh.
+# `codex exec` is a subprocess that exits on its final message: no TUI and no prompt to paste, and
+# `--output-schema` makes that final message the handoff JSON, so the handoff cannot be forgotten.
 
 [ -n "${_FXA_RUNTIME_LOADED:-}" ] && return 0
 _FXA_RUNTIME_LOADED=codex
 
-# The list of skills is shared with Claude: same SKILL.md format, same allow-list
-# reasoning (no gh, no acli, no MCP in the VM). Only the destination differs.
+# The skill list is shared with Claude (same SKILL.md format, same allow-list). Only the destination differs.
 runtime_setup_config() {
   local name="$1" full_name
   full_name="$(vm_name "$name")"
 
-  # config.toml carries what Claude passes as flags. Both projects paths are
-  # trusted because /workspace is a symlink into /mnt/shared and Codex records
-  # trust by resolved path. approval_policy=never plus the launch flag below is
-  # the Codex form of bypassPermissions; the VM is the sandbox, as today.
+  # config.toml carries what Claude passes as flags. Both project paths are trusted: /workspace is a symlink
+  # into /mnt/shared, and Codex records trust by resolved path. approval_policy=never plus the launch flag is
+  # the Codex form of bypassPermissions; the VM is the sandbox.
   local config_b64 effort_line=""
   # Built here: inside the heredoc, bash 3.2 drops the quotes of a \${x:+...} word.
   [ -z "${FXA_CODEX_EFFORT:-}" ] || effort_line="model_reasoning_effort = \"${FXA_CODEX_EFFORT}\""
@@ -53,8 +47,7 @@ command = "command -v fxa-mem >/dev/null && fxa-mem hook; exit 0"
 timeout = 5
 TOML
 )"
-  # AGENTS.md is Codex's CLAUDE.md. The operator rules come first, the same ones
-  # a Claude runner gets, then the pointers to the one guide both runtimes read.
+  # AGENTS.md is Codex's CLAUDE.md: the operator rules first, then the pointers to the guide both runtimes read.
   local agents_b64 host_agents guide; host_agents="$(_vm_operator_rules)"
   guide="$(printf '%s\n' '# Sandbox VM
 
@@ -70,7 +63,6 @@ What trips agents most often:
 - Skills are in ~/.codex/skills (also reachable as ~/.claude/skills, the path the
   guides use). The skills of the repo are in /workspace/.claude/skills/<name>/SKILL.md:
   read the file to use one. If /workspace/CLAUDE.md exists, read it first.' | _vm_session_git_rule)"
-  # The same team memory a Claude runner gets.
   guide="${guide}$(_vm_team_rules)$(_vm_team_context "$name")"
   agents_b64="$(printf '%s\n\n%s\n' "$host_agents" "$guide" | base64 | tr -d '\n')"
   _vm_git_identity "$name"
@@ -88,7 +80,6 @@ What trips agents most often:
     chmod 700 /home/agent/.codex
   " 2>/dev/null || { echo "ERROR: could not write Codex config into the VM." >&2; return 1; }
 
-  # Skills ship from the same host directory Claude's do; only the target moves.
   local skills_tar tar_items=() s
   skills_tar="$(mktemp "${TMPDIR:-/tmp}/fxa-codex-skills.XXXXXX")"
   for s in $(_vm_skill_allowlist); do

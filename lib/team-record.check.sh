@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for team records (lib/team_record.py and the record path of pipeline_load): a record
 # is data that a validator checks and an allowlist maps, never sourced, and it names no host key.
-#   bash lib/team-record.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

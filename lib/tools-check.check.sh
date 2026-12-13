@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of packer/scripts/14-tools-check.sh: the image build's last step, and it fails the
 # build when a runner tool does not run or is built for another CPU. Tools are stubbed on PATH.
-#   bash lib/tools-check.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

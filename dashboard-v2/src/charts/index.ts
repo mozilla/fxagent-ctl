@@ -1,4 +1,4 @@
-// C3, the charts: the props here, the charts in the files next to it.
+// The chart props; the charts are in the files next to this one.
 import type { ReactNode } from 'react';
 import type { Tone, Toned } from '../ui';
 

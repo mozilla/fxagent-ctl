@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that tsc_files fails only on type errors in the changed files.
-#   bash skills/fxa-verify/types.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

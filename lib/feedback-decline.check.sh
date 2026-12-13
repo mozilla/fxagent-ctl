@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that a declined review comment gets one short reply, and that the reply
 # never reads as new feedback.
-#   bash lib/feedback-decline.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

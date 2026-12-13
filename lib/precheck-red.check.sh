@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that a done PR's red check wakes one pass, not every pass: the pass can only
 # report it, so the same red again is quiet until its head or its failures change.
-#   bash lib/precheck-red.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

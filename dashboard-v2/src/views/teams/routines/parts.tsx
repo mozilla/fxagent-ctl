@@ -1,4 +1,3 @@
-// Small parts of the Routines and Memory tabs: the start glyph, the routine sentence, and the form field.
 import type { ReactNode } from 'react';
 import { sentence } from '../../../format';
 import type { J } from '../../../model/base';
@@ -59,7 +58,6 @@ export function Field({ id, label, children, hint, err }: { id: string; label: R
     </div>
   );
 }
-// The aria props of an input with a field error.
 export const bad = (id: string, err?: string) => (err ? { 'aria-invalid': true, 'aria-describedby': `${id}-err` } : {});
 export const Opt = () => <span className="font-normal text-faint">· optional</span>;
 

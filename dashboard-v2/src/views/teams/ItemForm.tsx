@@ -1,4 +1,4 @@
-// One item's form of a record team, opened in place. Save posts the whole record with only this item replaced.
+// One item's form of a record team. Save posts the whole record with only this item replaced.
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { J } from '../../model/base';
 import { Tag } from '../../ui';

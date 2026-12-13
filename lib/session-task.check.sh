@@ -164,8 +164,7 @@ for f in "$tmp"/agent-*.json; do [ -f "$f" ] && session_live "$(basename "$f" .j
   for k in agent-cap1 agent-cap2; do FXA_VM_BACKEND=gce cmd_task --source slack --id "$k" --owner U1 --prompt-file "$tmp/p.md" > "$tmp/$k.out" 2>&1 & done; wait )
 got="$(ls "$tmp"/agent-cap[12].json 2>/dev/null | wc -l | tr -d ' ')|$(cat "$tmp"/agent-cap[12].out | grep -c 'cap ')"
 check "two requests for the last slot: one starts, one is refused at the cap" "1|1" "$got"
-# It failed 3 times in full macOS runs and never alone: say what each request printed, on one
-# FAIL line, because test.sh shows only FAIL lines.
+# Say what each request printed, on one FAIL line: test.sh shows only FAIL lines.
 [ "$got" = "1|1" ] || echo "FAIL   the two requests said: cap1 [$(tr '\n' ' ' < "$tmp/agent-cap1.out" | cut -c1-200)] cap2 [$(tr '\n' ' ' < "$tmp/agent-cap2.out" | cut -c1-200)]"
 rm -f "$tmp"/agent-cap*
 

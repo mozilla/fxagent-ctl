@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that relock fixes a yarn.lock-only conflict and refuses anything else.
-#   bash lib/relock.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

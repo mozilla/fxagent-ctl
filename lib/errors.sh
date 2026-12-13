@@ -1,15 +1,8 @@
 #!/bin/bash
 # errors.sh: one log of every failure the host sees, for finding and fixing bugs.
-#
-# Public API:
-#   errors_record <source> <kind> <key> <where> <message> [log]   append one error
-#   errors_err_trap <rc> <command>        the ERR trap: records a crash under set -e
-#   cmd_errors [--json|--all] | show <sig> | resolve <sig> [note]
-#
-# The log is JSON lines in the pipeline state dir. Each write also copies it to
-# GCS (errors/<host>.jsonl in the state bucket), so a triage later, or a
-# controller in GCP, reads every host's errors. Nothing trims it. Each line has
-# a signature, so the same bug in many sessions groups into one row.
+# The log is JSON lines in the pipeline state dir. Each write also copies it to GCS (errors/<host>.jsonl in the state
+# bucket), so a triage later reads every host's errors. Nothing trims it. Each line has a signature, so the same bug
+# in many sessions groups into one row.
 
 [ -n "${_FXA_ERRORS_LOADED:-}" ] && return 0
 _FXA_ERRORS_LOADED=1
@@ -54,11 +47,9 @@ errors_record() {
   disown 2>/dev/null || true
 }
 
-# errors_err_trap <rc> <command>
-#   Under set -e an unexpected failure ends the process silently. Say where, on
-#   stderr (so the job's own log shows it) and in the error log. Only the
-#   top-level shell records: inside $(...) a failure is often expected, and a
-#   failure in main itself is a command returning its error, already reported.
+# errors_err_trap <rc> <command>   The ERR trap: under set -e an unexpected failure ends the process silently, so say
+#   where, on stderr and in the error log. Only the top-level shell records: inside $(...) a failure is often expected,
+#   and a failure in main itself is a command that returns its error, already reported.
 errors_err_trap() {
   local rc="$1" cmd="$2"
   [ "${BASH_SUBSHELL:-0}" = 0 ] || return 0

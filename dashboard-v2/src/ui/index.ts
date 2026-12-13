@@ -1,11 +1,11 @@
-// C3, the small parts: the props here, the parts in parts.tsx.
+// The props of the small parts; the parts are in parts.tsx.
 import type { ReactNode } from 'react';
 import './ui.css';
 
 /** info means live, not neutral; merged is the purple pair. */
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'merged' | 'dim';
 
-/** A part with a tone also takes the word for it (rule 3), so a colour never stands alone. */
+/** A part with a tone also takes the word for it, so a colour never stands alone. */
 export type Toned<T extends Tone = Tone> = { tone?: T; label: string };
 
 /** For a part where the word is in its body: a tone, when given, still needs its word. */

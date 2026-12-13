@@ -1,4 +1,3 @@
-// Small parts of the pipeline view: the source badge, links that fail closed, and details whose open state survives updates.
 import { useReducer, type ReactNode, type SyntheticEvent } from 'react';
 import { StatTile } from '../../ui';
 

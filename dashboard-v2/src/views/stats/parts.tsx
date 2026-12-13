@@ -1,4 +1,3 @@
-// The small Stats parts: a card with its heading, a share row, a KPI tile and a day table.
 import type { CSSProperties, ReactNode } from 'react';
 import { jiraHref, prUrl } from '../../format';
 import { KEY_RE } from '../../model/base';

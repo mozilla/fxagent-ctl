@@ -1,4 +1,4 @@
-// The Memory tab of a team page: the team's facts from the memory repo's main branch (section 6.7).
+// The Memory tab of a team page: the team's facts from the memory repo's main branch.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarList } from '../../../charts';
 import { postJson } from '../../../live/api';
@@ -33,7 +33,7 @@ const memWhere = (sc: string) => (sc === 'team' ? 'Team' : sc);
 
 export function MemoryTab({ team }: { team: J }) {
   const admin = useApp((s) => !!s.viewer.admin);
-  // Q10: the server lets only a TEAM_ADMINS admin read team memory, so a team record admin sees this text.
+  // The server lets only a TEAM_ADMINS admin read team memory, so a team record admin sees this text.
   if (!admin) return <Card><p className="m-0 text-sub">Only a dashboard admin (TEAM_ADMINS) can see and change team memory. A team record admin cannot.</p></Card>;
   return <Memory key={team.profile} team={team} />;
 }

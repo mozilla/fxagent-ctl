@@ -1,22 +1,11 @@
 #!/bin/bash
 # circleci.sh: read CircleCI for sessions. Runners cannot reach it, so the host
 # fetches what a pasted link points at and hands it over as untrusted text.
-#
-# Public API:
-#   circleci_token                    CIRCLECI_TOKEN, CIRCLECI_CLI_TOKEN, or ~/.circleci/cli.yml
-#   circleci_job_path <url>           "<org>/<repo>/<job number>" of a CircleCI job link, any project
-#   circleci_job_workflow <token> <path>   the job's workflow id
-#   circleci_failed_log <token> <path>     the failed steps' output, with no color codes
-#   circleci_rerun_failed <token> <workflow id>   rerun the workflow from its failed jobs
-#   circleci_digests <text> <nonce> [dir]
-#     For each mozilla/fxa job or workflow link in <text> (at most 2): the failed
-#     tests, the end of each failed step, and Playwright's error context for up to
-#     3 failed tests, fenced with <nonce>. With [dir], each of those tests'
-#     trace.zip lands in <dir>/<test>/, which ships to /workspace/.fxa-ci/.
 
 [ -n "${_FXA_CIRCLECI_LOADED:-}" ] && return 0
 _FXA_CIRCLECI_LOADED=1
 
+# circleci_token   CIRCLECI_TOKEN, CIRCLECI_CLI_TOKEN, or the token in ~/.circleci/cli.yml.
 circleci_token() {
   local t="${CIRCLECI_TOKEN:-${CIRCLECI_CLI_TOKEN:-}}"
   if [ -z "$t" ] && [ -f "${HOME}/.circleci/cli.yml" ]; then
@@ -28,6 +17,7 @@ circleci_token() {
 # The token goes in on stdin (-K -), never on curl's command line, where ps shows it.
 _circleci_get() { printf 'header = "Circle-Token: %s"\n' "$1" | curl -sf -m 30 -K - "$2"; }
 
+# circleci_job_path <url>   "<org>/<repo>/<job number>" of a CircleCI job link, any project.
 circleci_job_path() {
   [[ "$1" =~ circleci\.com/gh/([^/]+/[^/?#]+)/([0-9]+) ]] \
     || [[ "$1" =~ app\.circleci\.com/pipelines/(gh|github)/([^/]+/[^/]+)/[0-9]+/workflows/[0-9a-f-]+/jobs/([0-9]+) ]] || { _circleci_id_path "$1"; return; }
@@ -43,10 +33,12 @@ _circleci_id_path() {
     | select(.project_slug | test("^(gh|github)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")) | "\(.project_slug | sub("^(gh|github)/"; ""))/\(.job_number)"' 2>/dev/null
 }
 
+# circleci_job_workflow <token> <path>   The job's workflow id.
 circleci_job_workflow() {
   _circleci_get "$1" "https://circleci.com/api/v2/project/gh/${2%/*}/job/${2##*/}" | jq -r '.latest_workflow.id // empty' 2>/dev/null
 }
 
+# circleci_failed_log <token> <path>   The failed steps' output, with no color codes.
 circleci_failed_log() {
   local url
   _circleci_get "$1" "https://circleci.com/api/v1.1/project/github/$2" \
@@ -61,6 +53,7 @@ ci_scrub() {
     s/\b(?:gh[pousr]_\w{20,}|github_pat_\w+|AKIA[0-9A-Z]{16}|xox[abpr]-[\w-]+|sk-ant-[\w-]+|CCIPAT_\w+|AIza[0-9A-Za-z_-]{35})/[token]/g'
 }
 
+# circleci_rerun_failed <token> <workflow id>   Rerun the workflow from its failed jobs.
 circleci_rerun_failed() {
   printf 'header = "Circle-Token: %s"\n' "$1" | curl -sf -m 30 -K - -X POST -H 'Content-Type: application/json' \
     -d '{"from_failed": true}' "https://circleci.com/api/v2/workflow/$2/rerun" >/dev/null
@@ -100,6 +93,9 @@ _circleci_job() {
   done < <(awk -F'\t' '$1 ~ /\/error-context\.md$/' <<< "$arts")
 }
 
+# circleci_digests <text> <nonce> [dir]   For each job or workflow link of mozilla/fxa or the team's repo in <text> (at most 2):
+#   the failed tests, the end of each failed step, and Playwright's error context for up to 3 failed tests, fenced with <nonce>.
+#   With [dir], each test's trace.zip lands in <dir>/<test>/, which ships to /workspace/.fxa-ci/.
 circleci_digests() {
   local text="$1" nonce="$2" dest="${3:-}" t urls u wf jobs j body repo own="${PIPE_REPO_SLUG:-mozilla/fxa}"
   # Any CircleCI link people paste or a PR's checks give: old and new pipeline pages, job pages, workflow pages.

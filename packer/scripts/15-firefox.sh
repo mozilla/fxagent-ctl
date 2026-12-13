@@ -1,5 +1,5 @@
 #!/bin/bash
-# 15-firefox.sh — Firefox desktop source at ~/firefox as an artifact build (prebuilt C++, local
+# 15-firefox.sh: Firefox desktop source at ~/firefox as an artifact build (prebuilt C++, local
 # front end), so a session can change JS, CSS or .ftl and hand back a diff. Run as agent: the GCE
 # image build runs it, and infra/firecracker/refresh.sh runs it in the snapshot guest, where it
 # rebuilds only when Firefox main moved. The Android image has its own ~/firefox (13-android.sh).
@@ -14,7 +14,7 @@ printf '%s\n' 'ac_add_options --enable-artifact-builds' 'mk_add_options MOZ_OBJD
 old="$(git rev-parse HEAD)"
 git fetch -q --depth 200 origin main && git checkout -q FETCH_HEAD
 if [ ! -x obj-artifact/dist/bin/firefox ] || [ "$old" != "$(git rev-parse HEAD)" ]; then
-  # --no-agentic-tools: sessions do not use mach's agent CLIs, and their install failed on arm64.
+  # --no-agentic-tools: sessions do not use mach's agent CLIs, and their install fails on arm64.
   # A failed bootstrap leaves a partial ~/.mozbuild, so remove it or the next run skips the bootstrap.
   [ -d ~/.mozbuild ] || ./mach --no-interactive bootstrap --no-system-changes --no-agentic-tools \
     --application-choice "Firefox for Desktop Artifact Mode" > /tmp/refresh-firefox.log 2>&1 \

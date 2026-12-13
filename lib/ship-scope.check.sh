@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the pre-ship scope check (pipeline_ship_ok, lib/pipeline.sh): a ticket that left its
 # team's Jira scope during the run, or a scope that cannot be read, never pushes, in cmd_jira and in finish.
-#   bash lib/ship-scope.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

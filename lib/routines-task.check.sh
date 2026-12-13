@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of cmd_task --source routine (epic i168, slice 2): ctl trusts the claimed run row, not the caller.
-#   bash lib/routines-task.check.sh
+# Offline check of cmd_task --source routine: ctl trusts the claimed run row, not the caller.
 source "$(dirname "$0")/session-check-head.sh"
 command -v sqlite3 >/dev/null || { echo "skip: needs sqlite3"; exit 0; }
 export FXA_DB="$tmp/fxa.db" FXA_DB_BACKUP_URI=""
@@ -90,7 +89,7 @@ check "a Slack session still resumes" "agent-rs04 starting" \
   "$(FXA_VM_BACKEND=gce cmd_task --source slack --id agent-rs04 --owner U1 --prompt-file "$tmp/go.md" --resume-from agent-sl01 2>/dev/null)"
 
 
-# A routine run never takes the thread's PR: no resume_from, no fresh round, and not the Slack session's connectors (D7).
+# A routine run never takes the thread's PR: no resume_from, no fresh round, and not the Slack session's connectors.
 echo '{"key":"agent-slk9","state":"stopped","source":"slack","mcp":"slackonly","pr_url":"https://github.com/mozilla/PyFxA/pull/4"}' > "$tmp/agent-slk9.json"
 thread_set C0OWN00:1790000000.000200 pr_url https://github.com/mozilla/PyFxA/pull/4 pr_session agent-slk9
 r7="$(run pyfxa claimed)"
@@ -209,7 +208,7 @@ FXA_LLM_PROXY_URL=http://10.0.0.2:8080 boot agent-fx03
 check "A8b: a PR head that moved between the claim and the boot: no runner boots, the run ends skipped with why new-commit, and the head is free" \
   "|stopped|skipped|new-commit|-x$f3" \
   "$(cat "$tmp/booted")|$(session_get agent-fx03 state)|$(db_value "SELECT state || '|' || json_extract(heads, '$.fix.why') FROM routine_runs WHERE id = $f3;")|$(db_value "SELECT substr(period, instr(period, '-x')) FROM routine_runs WHERE id = $f3;")"
-# A37: the fix context is isolated. The BLEnder comment (read again by id, a Bot with the routine's login) names FXA-1 and
+# The fix context is isolated. The BLEnder comment (read again by id, a Bot with the routine's login) names FXA-1 and
 # a CircleCI link; only heads.fix.check_urls reach the CI digests; no ticket, no review and no 'continues the open PR'.
 CU="https://app.circleci.com/pipelines/github/mozilla/fxa/1000/workflows/00000000-0000-4000-8000-000000000001/jobs/7"
 jq --arg cu "$CU" '. + [{id: 7101, user: {login: "mozilla-blender[bot]", type: "Bot"}, body: "BLEnder gave up on FXA-1. See https://app.circleci.com/pipelines/github/mozilla/fxa/1/workflows/00000000-0000-4000-8000-000000000009"},
@@ -235,7 +234,7 @@ check "a comment by a User with the bot's login is not read" "0" "$(grep -c FORG
 FXA_LLM_PROXY_URL="" boot agent-fx02
 check "a fix run's boot with no LLM proxy boots nothing" "|failed" "$(cat "$tmp/booted")|$(session_get agent-fx02 state)"
 
-# The cap: the run's own, at most the host's (D21); a bad one fails.
+# The cap: the run's own, at most the host's; a bad one fails.
 # An investigation run (heads.investigate of a jira-label routine): memory off, the cap, the read-only connectors, the
 # host frame alone in prompt.md, and at boot the ticket and the earlier results fenced in the context file.
 source "$SANDBOX_ROOT/lib/mcp-token.sh"

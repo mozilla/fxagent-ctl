@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for the perf skill: the throttled server sends whole files at the profile's
 # pace and fills the config; measure skips a build whose results are kept; report takes medians.
-#   bash skills/fxa-perf/perf.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

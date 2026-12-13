@@ -1,4 +1,4 @@
-// Text formatters, ported from the retired v1 dashboard. Pure: no store, no DOM.
+// Text formatters. Pure: no store, no DOM.
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c] ?? c);

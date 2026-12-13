@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that /api/watch/events finds a thread's newest session and streams its view only while it runs.
-#   bash lib/watch-api.check.sh
 set -u
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 echo '{"sessions":"agent-aaaaaa agent-bbbbbb"}' > "$tmp/thread-C0AB12CD3-1791135361.015169.json"
@@ -15,7 +14,7 @@ echo '{"state":"active","profile":"secret"}' > "$tmp/agent-dddddd.json"
 # A gated team (not open), and a channel in CHANNEL_GATES: only a viewer the gateway signs may watch.
 echo '{"sessions":"agent-eeeeee"}' > "$tmp/thread-C0AB12CD3-1790000000.000003.json"
 echo '{"state":"paused","profile":"closed"}' > "$tmp/agent-eeeeee.json"
-# An FxA security-review routine session in an open channel: narrowed by its own record (D9).
+# An FxA security-review routine session in an open channel: narrowed by its own record.
 echo '{"sessions":"agent-nrrw01"}' > "$tmp/thread-C0AB12CD3-1790000000.000007.json"
 echo '{"state":"paused","watch_narrow":"1"}' > "$tmp/agent-nrrw01.json"
 echo '{"sessions":"agent-ffffff"}' > "$tmp/thread-CGATED0001-1790000000.000004.json"

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for session_stop: a runner delete that fails is an error, and marks the session for a retry.
-#   bash lib/session-stop.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

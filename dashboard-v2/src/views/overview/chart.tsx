@@ -1,4 +1,3 @@
-// One Recharts chart in the shared frame: a stacked area, lines with a band, or bars, by day or hour.
 import { createElement, useEffect, useState } from 'react';
 import type { ChartColor, ChartTable } from '../../charts';
 import { Frame, useChartKeys } from '../../charts/frame';

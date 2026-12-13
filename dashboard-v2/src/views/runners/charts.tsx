@@ -1,4 +1,3 @@
-// The Sandboxes charts: the runner timeline, the slot grid, the boot steps and the Recently completed scatter.
 import { scaleLinear } from 'd3-scale';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { ChartFrame, Gantt } from '../../charts';

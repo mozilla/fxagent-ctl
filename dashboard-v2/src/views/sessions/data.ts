@@ -1,4 +1,3 @@
-// The Sessions view's rules over the store, ported from renderSess, sideGroups, outcomeHtml, threadHtml and sessionDetails.
 import type { SideGroup } from '../../app/store';
 import { prHref, REPO_RE, stamp, usd } from '../../format';
 import { pipeSnap, sessHeads, statsBounds } from '../../model';

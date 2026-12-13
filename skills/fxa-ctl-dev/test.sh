@@ -49,14 +49,14 @@ say_others() {
   [ -z "$o" ] || echo "note $HOST: other test.sh runs on this host (pids $o): this run takes longer, and a check with a time limit can fail" >&2
 }
 
-# check_one <file> <host>   Run once, then read the output: grep -q in a pipe stopped at the
-# first FAIL, the check died of SIGPIPE, and pipefail hid the failure. A nonzero exit fails too.
+# check_one <file> <host>   Run once, then read the output: with grep -q in a pipe the check dies of SIGPIPE at the
+# first FAIL, and pipefail hides the failure. A nonzero exit fails too.
 check_one() {
   local out code=0
   out="$(_tmo bash "$1" 2>&1)" || code=$?
   [ "$code" != 142 ] || out="${out}
 FAIL $1 did not finish in ${FXA_CHECK_TIMEOUT}s"
-  # A pass whose check skipped itself (a missing tool, bash 3.2) says so: a silent skip read as a pass.
+  # A pass whose check skipped itself (a missing tool, bash 3.2) says so, so a skip does not read as a pass.
   if ! grep -q '^FAIL' <<< "$out" && [ "$code" = 0 ]; then
     local s; s="$(grep -m1 -iE '^skip' <<< "$out" | sed -E 's/^[sS][kK][iI][pP]:? *//' || true)"; [ -z "$s" ] || echo "skip $2: $1: $s"; return 0; fi
   echo "FAIL $2: $1"; { grep '^FAIL' <<< "$out" || printf '  exit %s: %s\n' "$code" "$(tail -2 <<< "$out" | tr '\n' ' ')"; } | head -3

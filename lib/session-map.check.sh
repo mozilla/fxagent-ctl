@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that the section maps at the top of lib/session.sh and lib/agent.sh name only
 # functions that exist in that file, so a rename or a removal cannot leave a map stale.
-#   bash lib/session-map.check.sh
 set -u
 fail=0
 here="$(dirname "$0")"

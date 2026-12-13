@@ -1,4 +1,3 @@
-// The shell's own rules over the store and the selectors: rail badges, tab counts, the tab title.
 import type { Alert, Needs } from '../model';
 import { LIVE_STATES, SESS_STATES } from '../router';
 import type { ViewId } from '../router/types';
@@ -84,7 +83,7 @@ export function docTitle(needs: Needs | null, alerts: Alert[]) {
   return `${n ? `(${n}) ` : ''}${alerts.some((a) => a.tone === 'bad') ? '⚠ ' : ''}FxAgent`;
 }
 
-// The status bar word for each connection mode (design 4.5), with its dot tone.
+// The status bar word for each connection mode, with its dot tone.
 export function connWord(s: Store): { tone: string; word: string; live?: boolean } {
   switch (s.conn.mode) {
     case 'live': return { tone: 'info', word: 'live', live: true };

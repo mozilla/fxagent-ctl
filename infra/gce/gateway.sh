@@ -10,7 +10,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ -f "$ROOT/.env" ]; then
-  # One matching pair of quotes comes off both ends: a quoted user list kept its opening quote before.
+  # One matching pair of quotes comes off both ends.
   unq() { case "$1" in \"*\") v="${1#\"}"; v="${v%\"}" ;; \'*\') v="${1#\'}"; v="${v%\'}" ;; *) v="$1" ;; esac; printf '%s' "$v"; }
   while IFS='=' read -r k v; do case "$k" in FXA_GCE_PROJECT|FXA_DASHBOARD_USERS|FXA_GATEWAY_IAP_AUDIENCE|FXA_MANAGER_ZONE) [ -n "${!k:-}" ] || export "$k=$(unq "$v")" ;; esac; done < "$ROOT/.env"
 fi

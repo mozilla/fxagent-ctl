@@ -64,8 +64,7 @@ profile() {
   case "${1:-}" in list) jq -c . "$FAKE_PROFILES" ;; show) jq -c --arg p "${pipe:-fxa}" '.[] | select(.profile == $p) | .private //= false' "$FAKE_PROFILES" ;; esac
 }
 now() { if [ -n "${FAKE_NOW_FILE:-}" ]; then cat "$FAKE_NOW_FILE"; else date +%s; fi; }
-# This call's time, read once: the e2e driver moves the clock as soon as the call is logged, and a second read
-# after that move put a job's start past it (78-routine-no-channel-pr waited for a finish that never ended).
+# This call's time, read once: the e2e driver moves the clock as soon as the call is logged, so a second read would be later.
 AT="$(now)"
 if [ -n "${FAKE_CTL_LOG:-}" ]; then
   # The bot deletes each file after the call, so keep its text here.
@@ -151,7 +150,6 @@ script() {
 events() {
   local k="$1" since="${3:-0}" sc
   [ -f "$DIR/$k/t0" ] || { jq -n --argjson c "$since" '{cursor: $c, state: "stopped", events: []}'; return; }
-  # FAKE_EVENTS_FAIL_AFTER=<s>: from that long after the start, every poll fails, as when the runner stops answering.
   [ -z "${FAKE_EVENTS_FAIL_AFTER:-}" ] || [ "$AT" -lt $(( $(cat "$DIR/$k/t0") + FAKE_EVENTS_FAIL_AFTER )) ] || { echo "ERROR: ssh to the runner timed out" >&2; exit 1; }
   sc="$(script "$k")"
   # A run that went past the tape: say so once, so the results show where it left the recording.

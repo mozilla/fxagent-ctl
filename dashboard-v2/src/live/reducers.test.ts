@@ -21,7 +21,7 @@ test('every fixture replays, the seq is the last ring id, and a session delta so
   for (const n of names) {
     const xs = frames(n), st = run(xs);
     expect(st.conn.seq, n).toBe(lastId(xs));
-    // With no newer row, the list keeps the feed order, as v1 does.
+    // With no newer row, the list keeps the feed order.
     expect(sorted(st) || !xs.some((f) => f.event === 'delta' && f.data.tbl === 'sessions'), n).toBe(true);
     expect(st.sessions.order.length, n).toBe(Object.keys(st.sessions.byKey).length);
   }
@@ -66,7 +66,7 @@ test('reset: the snapshot after a reset wins over the deltas before it', () => {
   const st = run(frames('reset'));
   expect(sess(st, 'agent-ex0001')).toMatchObject({ turns: 20, last_activity: NOW + 50 });
   expect(sess(st, 'agent-ex0002')?.last_activity).toBe(NOW + 51);
-  // The agents feed still lists the other sessions (the v1 merge rule removes a session only on a delete).
+  // The agents feed still lists the other sessions (the merge removes a session only on a delete).
   expect(st.sessions.order).toContain('agent-ex0004');
 });
 

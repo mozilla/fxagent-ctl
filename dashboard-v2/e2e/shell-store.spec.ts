@@ -1,4 +1,3 @@
-// The shell on the real store: the rail and the Refresh button, with the live fixtures through serve.py.
 import { expect, test, type Page } from '@playwright/test';
 
 // The fixtures' clock, so an age or a day group reads the same on every run.

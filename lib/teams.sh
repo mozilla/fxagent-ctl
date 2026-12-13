@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Team records in the GCS state bucket (self-service teams spec, phase 0). One object for each team,
+# Team records in the GCS state bucket. One object for each team,
 # teams/<name>.json, written only with --if-generation-match, so a stale write fails instead of
 # replacing a newer one. FXA_TEAMS_DIR caches each record with its generation (<name>.gen) and its
 # prompts (<name>/), and holds index.json, which the bot and the dashboard read.
@@ -49,10 +49,9 @@ teams_secret_status() {
   printf '%s\n' "$out"
 }
 
-# teams_secret_set <name> <secret>   WRITE: store stdin as the new version of a secret the team's record
-# names. It writes as FXA_TEAM_SECRETS_SA, an account that IAM lets touch fxa-team-* secrets only, so
-# a misused caller reaches no other secret. The value is never on a command line, in a log or in the
-# audit row, and the team's cached Jira credential is dropped so the next load reads the new one.
+# teams_secret_set <name> <secret>   WRITE: store stdin as the new version of a secret the team's record names.
+# It writes as FXA_TEAM_SECRETS_SA, which IAM lets touch fxa-team-* secrets only, so a misused caller reaches
+# no other secret. The value is never on a command line, in a log or in the audit row.
 teams_secret_set() {
   local team="$1" sec="$2" v
   [[ "$team" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "${FXA_TEAMS_DIR}/${team}.json" ] || { echo "ERROR: no team record ${team}" >&2; return 1; }
@@ -110,10 +109,9 @@ _teams_pull() {
   rm -f "$tmp"; return $rc
 }
 
-# _teams_live <file>   Facts outside the record, checked live: the GitHub App on each work repo, and
-# the Jira project and what the pipeline's login may do there. WARN lines (stdout) do not refuse a
-# write; ERROR lines (stderr) do: an active queue whose login cannot edit or transition its tickets
-# would lose track of them and launch one again on every pass. FXA_TEAMS_LIVE=0 skips the checks.
+# _teams_live <file>   Facts outside the record, checked live: the GitHub App on each work repo, and the Jira
+# project and the pipeline login's rights there. WARN lines (stdout) do not refuse a write; ERROR lines (stderr) do:
+# an active queue whose login cannot edit its tickets launches them again on every pass. FXA_TEAMS_LIVE=0 skips the checks.
 _teams_live() {
   [ "${FXA_TEAMS_LIVE:-1}" = 1 ] || return 0
   local f="$1" s code proj st queue have p miss="" rc=0
@@ -341,7 +339,6 @@ _teams_probe_script() {
 teams_test() {
   local name="$1" ctl="${SCRIPT_DIR:-.}/fxa-sandbox-ctl" key f gen out rc=0
   [[ "$name" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "${FXA_TEAMS_DIR}/${name}.json" ] || { echo "ERROR: no team record ${name}; run profile sync" >&2; return 1; }
-  # A pass records the generation it tested, so a test with none is refused, not run.
   gen="$(cat "${FXA_TEAMS_DIR}/${name}.gen" 2>/dev/null || true)"
   [[ "$gen" =~ ^[0-9]+$ ]] || { echo "ERROR: no generation for team ${name}; run profile sync" >&2; return 1; }
   key="agent-tst$(head -c 48 /dev/urandom | base64 | LC_ALL=C tr -dc 'a-z0-9' | cut -c1-5)"   # bounded: see llm_token_for

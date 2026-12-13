@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of the multi-team snapshot: which teams get a feed, and what each viewer sees of each team.
-#   bash lib/snapshot-teams.check.sh
 set -u
 T=$(mktemp -d "${TMPDIR:-/tmp}/snap-teams.XXXXXX"); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/state/pub" "$T/state/fxa-ai-fixme"; : > "$T/state/pub/PUB-2.secured-noted"

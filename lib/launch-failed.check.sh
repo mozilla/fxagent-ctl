@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that a failed launch returns a ticket to the queue only when it has no open PR.
-#   bash lib/launch-failed.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

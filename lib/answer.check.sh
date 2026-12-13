@@ -147,7 +147,6 @@ check "no draft, or one that is not an object, is null" "null|null" \
 rules() { local x; x="$(_answer_rules)"; echo "$(grep -c '@@jira-draft {"type"' <<< "$x") $(grep -c fxa-jira-link <<< "$x")"; }
 check "the draft rule replaces the link skill only when drafts are on and the team has a project" "1 0|0 1|0 1" \
   "$(FXA_JIRA_DRAFTS=1 PIPE_PROFILE=fxa rules)|$(rules)|$(FXA_JIRA_DRAFTS=1 PIPE_PROFILE=monitor rules)"
-# Host writes: the last op line counts, every op line leaves the answer, and bad JSON is null.
 r="$(_answer_result ask-t014 1 '{"type":"result","result":"Ready.\n@@pr-comment {\"url\": \"https://github.com/mozilla/fxa/pull/1\", \"body\": \"old\"}\n@@jira-comment {\"key\": \"FXA-12\", \"body\": \"Line 1\\nLine 2\"}"}')"
 check "the last host write line wins and both lines leave the answer" '{"op":"jira-comment","key":"FXA-12","body":"Line 1\nLine 2"}|Ready.' \
   "$(jq -c .host_write <<< "$r")|$(jq -r .answer <<< "$r")"

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The pipeline view on the v1 pipeline page fixture, through the poll converters and the reducers of the real store.
+// The pipeline view on the pipeline page fixture, through the poll converters and the reducers of the real store.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { Profiler } from 'react';

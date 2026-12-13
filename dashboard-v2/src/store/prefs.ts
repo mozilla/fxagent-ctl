@@ -1,4 +1,4 @@
-// The v1 localStorage keys, so v1 and v2 share them; storage can throw, and a stored value is checked.
+// The localStorage keys keep their first names, so a person keeps their settings; storage can throw, and a stored value is checked.
 import type { Prefs, StatsFilter, Theme } from './types';
 
 export const SF_DEFAULT: StatsFilter = { range: '30d', from: '', to: '', src: 'all', kind: 'all', model: 'all', team: 'all', q: '' };

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that Claude Code and Codex each have one pin, in packer/scripts/03b-toolchain.sh,
 # which the image, the snapshot refresh and the manager all read.
-#   bash lib/claude-pin.check.sh
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
 fail=0

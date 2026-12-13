@@ -56,7 +56,7 @@ class _Session(TypedDict):
 
 
 class Session(_Session, total=False):
-    # The v1 fields that /api/snapshot sends, after the SESSION_UNUSED drop. Other v1 fields can come too.
+    # The fields that /api/snapshot sends, after the SESSION_UNUSED drop. Other fields can come too.
     agent: Optional[Dict[str, Any]]
     agent_alive: bool
     base: Any

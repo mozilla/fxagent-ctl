@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for _jira_rebase_merge: a clean merge leaves HEAD on the pushed branch tip,
 # so the runner can fetch it from the remote by sha.
-#   bash lib/rebase-merge.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
@@ -28,7 +27,7 @@ check "relaunch: an open merge of the same base resumes" "0|$tip" "$(_jira_rebas
 git -C "$tmp/wt" fetch -q origin main
 _jira_rebase_merge FXA-1 "$tmp/wt" main 2>/dev/null
 check "relaunch: a newer base merges again" "$(git -C "$tmp/wt" rev-parse origin/main)|c d" "$(git -C "$tmp/wt" rev-parse MERGE_HEAD)|$(git -C "$tmp/wt" diff --cached --name-only | tr '\n' ' ' | sed 's/ $//')"
-# An older round committed its merge here (before the fix): drop it, so HEAD is on GitHub again.
+# A merge commit that an older round left here is dropped, so HEAD is on GitHub again.
 g clone -q -b fxa-1 "$tmp/origin.git" "$tmp/wt2" 2>/dev/null
 ( cd "$tmp/wt2" && g merge -q --no-edit origin/main 2>/dev/null )
 _jira_rebase_merge FXA-1 "$tmp/wt2" main 2>/dev/null

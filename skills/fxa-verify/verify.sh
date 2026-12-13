@@ -118,10 +118,8 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
     packages/fxa-settings)
       add "${pre}$p tests" "$p" "CI=true SKIP_PREFLIGHT_CHECK=true node scripts/test.js --watchAll=false --findRelatedTests $r" ;;
     packages/fxa-auth-server)
-      # Jest defaults to CPUs - 1 = 3 workers here; the whole unit project then left
-      # 0.2 GB free. Two workers; oauth-api one, as in CI (its specs share a DB).
-      # Four Jest projects; integration ignores oauth_api and test/scripts, which
-      # have projects of their own, so each file goes to the one that runs it.
+      # Two workers (Jest's default of 3 leaves the VM out of memory); oauth-api one, as in CI (its specs share a DB).
+      # Four Jest projects: integration ignores oauth_api and test/scripts, so each file goes to the project that runs it.
       unit=(); integ=(); scr=(); oapi=()
       for f in "${code[@]}"; do case "$f" in
         */test/scripts/*.in.spec.ts) scr+=("$f") ;;
@@ -172,8 +170,7 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
       # No tests on main, so a fix adds a jest *.test.js beside the code (root jest, CommonJS, defaults).
       add "${pre}$p tests" "$p" "npx jest --passWithNoTests --findRelatedTests $r" ;;
     apps/payments/next)
-      # Checked 2026-09-27 on main: all 18 suites fail to transform in the VM
-      # (babel-jest 30 under jest 29). CI covers them; do not blame the change.
+      # All suites fail to transform in the VM on main (checked 2026-09-27); CI covers them, so do not blame the change.
       add "${pre}$p tests" "." "echo 'payments-next jest does not run in the VM on main (babel-jest 30 under jest 29); CI covers it'" ;;
     packages/fxa-content-server)
       add "${pre}$p tests" "." "echo 'content-server has no unit runner; covered by functional tests (/fxa-functional-local)'" ;;
@@ -304,7 +301,7 @@ if [ "$REVERT" = 1 ]; then
     for _ in $(seq 60); do curl -sf -m 5 localhost:9000/__heartbeat__ >/dev/null 2>&1 && return 0; sleep 2; done
     echo "ERROR: the auth heartbeat did not come back in 2 minutes; see: pm2 logs auth --lines 50 --nostream"; return 1; }
 
-  # One folder per user: a fixed /tmp path that another user made first refused every write.
+  # One folder per user: a fixed /tmp path that another user made first refuses every write.
   logs="${TMPDIR:-/tmp}/fxa-verify-revert-$(id -u)"; rm -rf "$logs"; mkdir -p "$logs"
   declare -A res=()
   run_rows() { local i label dir cmd v; for i in "${!rows[@]}"; do IFS='|' read -r label dir cmd <<<"${rows[$i]}"

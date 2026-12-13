@@ -1,4 +1,3 @@
-// Sessions and quick answers, ported from the retired v1 dashboard.
 import { age } from '../format';
 import type { Session, Store } from '../store/types';
 import { type J, LIVE_SESSION, SS, STATS, TEAM_ADMIN, memo } from './base';
@@ -17,7 +16,6 @@ export function slackText(t: unknown): string {
     .replace(/https?:\/\/[^\s<>]+/g, label).replace(/<[@#!][^>]*>/g, '').replace(/(^|\s):[a-z0-9_+-]+:(?=\s|$|[,.!?])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
-// The first line of a request, as a title.
 export function firstLine(t: unknown): string {
   const [head = '', ctx = ''] = String(t ?? '').split('\n\nEarlier messages');
   const owner = (ctx.match(/^> owner: (.+)$/m)?.[1] ?? '').replace(/^(@\S+\s+)+/, '');
@@ -76,7 +74,7 @@ export const convTitle = (s: Store, x: J): string => {
   const ch = chainOf(x, SS(s));
   return firstLine(ch[ch.length - 1]?.request);
 };
-// The first recorded name of each Slack user, in list order, as the v1 find gives it.
+// The first recorded name of each Slack user, in list order.
 const NAMES = memo((s) => [SS(s)], (s) => {
   const m = new Map<unknown, string>();
   for (const y of SS(s)) if (y.owner_name && !m.has(y.owner)) m.set(y.owner, y.owner_name as string);

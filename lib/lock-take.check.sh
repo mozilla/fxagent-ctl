@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of _lock_take_stale: a stale lock is taken by one taker at a time, so racing takers end
 # with exactly one holder, and a fresh lock or one under another take is left alone.
-#   bash lib/lock-take.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

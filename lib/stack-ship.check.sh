@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check: a team stack ships several repos in one Open PR (finish --repo a --repo b), and
 # its PRs link each other ("Related PRs:"), with a fake gh.
-#   bash lib/stack-ship.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
 unset -f trees_on

@@ -1,7 +1,7 @@
 #!/bin/bash
 # profiles/monitor/boot.sh: set up Monitor beside the running FxA stack. The controller
 # runs it once as root on the runner, detached, after the egress firewall and before
-# the agent edits anything. Steps from the spike (ai/docs/004); each one is skipped
+# the agent edits anything. Each step is skipped
 # when its result is already there. Repo code runs only as agent, behind the firewall.
 # Log: /var/log/profile-boot.log. Done: /run/fxa-profile/ready, or failed.
 set -uo pipefail

@@ -1,4 +1,4 @@
-// The help dialog and the command palette. A native modal dialog traps the focus and makes the page inert.
+// A native modal dialog traps the focus and makes the page inert.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BELT_KEY_RE, format, HOME, SESSION_RE, sessTabOf, TEAM_RE, viewHash } from '../router';
 import type { Store } from '../store/types';

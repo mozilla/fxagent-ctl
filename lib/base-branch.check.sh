@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for a repo whose default branch is not main (syncstorage-rs uses master): the
 # session fetches the profile's base, and the runner gets origin/main as an alias of it.
-#   bash lib/base-branch.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

@@ -72,7 +72,7 @@ class ProxyTest(unittest.TestCase):
                    ANTHROPIC_API_KEY="sk-real-key", LLM_PROXY_LISTEN="127.0.0.1:%d" % cls.port,
                    LLM_PROXY_WARM_SECONDS="1", LLM_PROXY_WARM_TICK="0.2", LLM_PROXY_WARM_MAX="2")
         cls.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "proxy.py")], env=env, stderr=subprocess.DEVNULL)
-        # Up to 30 s: a busy CI runner took more than the old 5 s, and the first tests then met a closed port.
+        # Up to 30 s: a busy CI runner can take more than 5 s, and the first tests then meet a closed port.
         for _ in range(300):
             try:
                 socket.create_connection(("127.0.0.1", cls.port), 0.1).close()
@@ -148,8 +148,7 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(self.call(self.token("c"), path="/v1/files")[0], 403)
 
     def test_a_refusal_with_a_large_body_reaches_the_client(self):
-        # The proxy refuses before it reads the body: unread data at close makes the OS reset the connection,
-        # and the client got "connection reset" in place of the 403 (flaky on the macOS CI runner).
+        # The proxy must read the body before it refuses: unread data at close makes the OS reset the connection, in place of the 403.
         status, body = self.call(self.token("c"), path="/v1/files", body={"stream": False, "pad": "x" * 4_000_000})
         self.assertEqual((status, json.loads(body)["error"]["type"]), (403, "permission_error"))
 

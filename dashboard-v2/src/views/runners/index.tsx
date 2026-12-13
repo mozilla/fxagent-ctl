@@ -1,4 +1,3 @@
-// Sandboxes (#runners): the cards, the runner timeline and slot grid, the list, Needs a fix, Recently completed and the details.
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Boundary } from '../../app/parts';
 import { MODEL, useParts, useStore } from '../../app/store';
@@ -23,7 +22,7 @@ import './runners.css';
 
 const ADMIN_ONLY = 'Only a team admin can see routine runs.';
 
-// A row button sets the selection in the hash; below 1280 px the details open as a drawer, as in v1.
+// A row button sets the selection in the hash; below 1280 px the details open as a drawer.
 function pick(s: Store, id: string) {
   location.hash = format({ ...s.route, sel: id, rid: '' });
   const b = document.getElementById('tright');

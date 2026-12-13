@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the dependency PR sweep (prfix_sweep in lib/routines.sh): the shared fixture lib/testdata/prfix and
 # its fake gh, copies of it (PRFIX_DIR) for the extra cases, and a fixed clock (FXA_ROUTINE_NOW).
-#   bash lib/prfix-sweep.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 command -v sqlite3 >/dev/null || { echo "skip: needs sqlite3"; exit 0; }
 export FXA_DB="$tmp/fxa.db" FXA_DB_BACKUP_URI="" FXA_TEAMS_DIR="$tmp/teams" FXA_LLM_PROXY_DIR="$tmp/proxy" FXA_BOT_ENV="$tmp/bot.env"
@@ -35,7 +34,7 @@ sweep() { db_exec "UPDATE routines SET swept_at = NULL, sweep_pr = NULL WHERE id
 reads() { sed -nE 's#^api repos/mozilla/fxa/commits/(.).*#\1#p' "$tmp/log" | paste -sd, -; }
 dir() { rm -rf "$tmp/$1"; cp -R "$fx" "$tmp/$1"; echo "$tmp/$1"; }
 
-# i555: red in both check shapes, pending waits, and one budget for the sweep.
+# Red in both check shapes, pending waits, and one budget for the sweep.
 check "red by a check run, red by a status, pending, green, red by a time-out and a cancel" "red|red|pending|green|red|red" \
   "$(for n in 90001 90002 90003 90004 90005 90006; do _prfix_red "$(cat "$fx/pr/$n.json")"; done | paste -sd'|' -)"
 sweep
@@ -48,7 +47,7 @@ tick $((N + 301)) >/dev/null
 check "a tick past sweep_min sweeps again" "2" "$(grep -c '^pr list' "$tmp/log")"
 db_exec "DELETE FROM routine_runs WHERE routine_id = $rid;"
 
-# A40: a slow GitHub. 20 red PRs, each call 2 s, a budget of 8 s: the tick still answers its claimed run, the sweep stops at
+# A slow GitHub. 20 red PRs, each call 2 s, a budget of 8 s: the tick still answers its claimed run, the sweep stops at
 # its budget and keeps sweep_pr, and the next tick continues after it. (The live values are 90 s and 30 s for each call.)
 # The budget leaves about 3 s for the tick's own work before the first PR, so a busy test host still sweeps one PR.
 d="$(dir slow)"; rm -f "$d"/pr/*.json
@@ -75,7 +74,7 @@ rows() { db_value "SELECT json_extract(heads, '$.fix.pr') || ' ' || state || coa
   db_exec "DELETE FROM routine_runs WHERE routine_id = $rid;"; }
 writer_at="$(iso 2026-10-24T10:00:00Z)"
 
-# i556 A20, A21: the label signal.
+# The label signal.
 sweep
 check "A20: the writer's agent-help on page 2 of the timeline queues one run on the head, with heads.fix, and the comment says Queued" \
   "pr-90001-$PA|90001|$PA|$writer_at|example-pkg|comment 90001 Queued: the fix starts when a runner is free.|90001 queued label example-writer" \
@@ -93,7 +92,7 @@ check "a label older than the head commit: no run" "" "$(PRFIX_DIR="$d" sweep; r
 db_exec "INSERT INTO routine_runs (routine_id, period, state, heads, ended_at) VALUES ($rid, 'pr-90001-old-x1', 'failed', json('{\"fix\":{\"pr\":90001}}'), $((writer_at + 60)));"
 check "a label older than the end of the last run on the PR: no new run" "90001 failed" "$(sweep; rows 90001)"
 
-# i557 A22, A24: the BLEnder signal.
+# The BLEnder signal.
 sweep
 check "A22: the BLEnder Bot comment queues a run with its comment id, and the row exists before the App adds agent-help" \
   "90001 queued label example-writer,90002 queued blender mozilla-blender[bot]|7002|label 90002 add agent-help rows=1" \
@@ -105,7 +104,7 @@ db_exec "INSERT INTO routine_runs (routine_id, period, state, heads, ended_at) V
   ($rid, 'pr-90002-9999', 'ok', json('{\"fix\":{\"pr\":90002,\"new_sha\":\"$PB\"}}'), $at930);"
 check "A24: on the App's fix commit a writer's label queues one run, and a BLEnder comment does nothing" "90001 ok,90002 ok,90001 queued label example-writer" "$(sweep; rows)"
 
-# i558: drops, the dedupe, and the row before the writes.
+# Drops, the dedupe, and the row before the writes.
 pc() { grep "^$1 $2" "$tmp/pc" | cut -d' ' -f3- | paste -sd'#' -; }
 sweep
 check "two red PRs give two rows, and the second says In line behind" "Queued: the fix starts when a runner is free.|In line behind #90001. The fix starts after that run ends." \
@@ -137,7 +136,7 @@ check "a kill after the INSERT (the comment write fails) leaves the row, and the
   "$(db_value "SELECT state || '|' || coalesce(json_extract(heads, '$.fix.comment'), '') FROM routine_runs WHERE routine_id = $rid AND json_extract(heads, '$.fix.pr') = 90001;")|$(: > "$tmp/pc"; _prfix_repair live "$N"; pc comment 90001)"
 rows >/dev/null
 
-# i559 A25, A26: the live-run stop, guarded on the push claim.
+# The live-run stop, guarded on the push claim.
 live() { # live <pr> <trigger> [fix keys json]   A started fix row on the PR; prints its id.
   db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, session, heads, started_at) VALUES ($rid, 'pr-$1-live', '$2', 'started', 'agent-fx$1',
     json($(db_q "$(jq -cn --argjson n "$1" --argjson x "${3:-null}" '{fix: ({pr: $n, url: "https://github.com/mozilla/fxa/pull/\($n)"} + ($x // {}))}')")), $N); SELECT last_insert_rowid();"; }

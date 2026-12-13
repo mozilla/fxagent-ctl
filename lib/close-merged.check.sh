@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for the three selections jira_close_merged makes. No network.
-#   bash lib/close-merged.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>
@@ -17,7 +16,7 @@ approver() {
 }
 check "one approver" "vpomerleau" "$(echo '[{"reviews":[
   {"state":"APPROVED","author":{"login":"vpomerleau"}}]}]' | approver)"
-# #21225: l10n approved the strings first, the code owner two hours later.
+# l10n approved the strings first, the code owner two hours later.
 check "last of two wins" "vpomerleau" "$(echo '[{"reviews":[
   {"state":"APPROVED","author":{"login":"bcolsson"}},
   {"state":"APPROVED","author":{"login":"vpomerleau"}}]}]' | approver)"

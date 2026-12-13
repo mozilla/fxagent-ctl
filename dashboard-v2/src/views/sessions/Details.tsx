@@ -1,4 +1,3 @@
-// The details panel of the shown session (v1 sessionDetails), and the usage table it shares with Answers.
 import { useEffect, type ReactNode } from 'react';
 import { modelName, short, stamp, tokn, usd } from '../../format';
 import type { Store as State } from '../../store/types';

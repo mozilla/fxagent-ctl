@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that FXA_FAKE_JIRA=1 sends every Jira call of the controller to fake-jira/acli and never to
 # the real acli or the REST API, and that a session's draft files, finds duplicates and undoes against it.
-#   bash skills/fxa-ctl-dev/fake-jira.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

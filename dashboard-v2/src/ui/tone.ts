@@ -1,6 +1,6 @@
 import type { Tone } from './index';
 
-/** The text on background pair of each tone (rule 2). */
+/** The text on background pair of each tone. */
 export const TONE: Record<Tone, string> = {
   ok: 'text-ok bg-okbg',
   warn: 'text-warn bg-warnbg',

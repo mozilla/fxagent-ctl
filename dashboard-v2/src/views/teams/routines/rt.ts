@@ -1,9 +1,9 @@
-// Routine logic ported from the retired v1 dashboard (rtDraft to rtCostHint). Pure: no store, no DOM.
+// Routine logic. Pure: no store, no DOM. rt.test.ts checks it against test/v1-routines.js.
 import { REPO_RE, sentence, usd } from '../../../format';
 import type { J } from '../../../model/base';
 import type { Tone } from '../../../ui';
 
-// Q11: client copies of server limits, in one place until the server sends them.
+// Client copies of server limits, in one place until the server sends them.
 export const RT_LIMIT = 8;
 export const RT_WITHIN_MIN = 60;
 export const RT_STALE_S = 300;
@@ -44,7 +44,7 @@ export const RT_INVESTIGATE: Start = { template: 'investigate', on: 'jira-label'
 export const RT_VERB: Record<string, string> = {
   'code-review': 'Reviews new commits on', 'perf-review': 'Looks for slow paths in', 'security-review': 'Looks for security defects in', 'ux-review': 'Checks the changed screens in',
 };
-// The v1 dot of a run in the strip of last runs, as a tone with its word.
+// The dot of a run in the strip of last runs, as a tone with its word.
 export const RT_DOT: Record<string, Tone> = { ok: 'merged', report: 'info', failed: 'bad', missed: 'bad', stopped: 'warn' };
 
 export const rtStarts = (tpls: Start[] | null) => [...(tpls ?? []), RT_DEPFIX, RT_INVESTIGATE, RT_BLANK];
@@ -99,7 +99,7 @@ export function rtFromTpl(x: Start, repos: J[]): J {
   return { ...d, template: x.template, name: x.template === 'blank' ? '' : x.name, prompt: x.prompt ?? '', mode: x.locked_mode || x.mode || 'report',
     skip_no_commits: x.skip_no_commits !== false, repos: repos.length === 1 ? [repos[0].slug] : [], max_usd: 5 };
 }
-// The pr block's errors go to the field they name (v1 put them all on the fieldset).
+// The pr block's errors go to the field they name.
 const PR_SUB: Record<string, string> = { repo: 'pr_repo', authors: 'pr_authors', label: 'pr_label', blender_mention: 'pr_mention' };
 // The validator answers one "field: reason" line for each bad field; the rest is the summary.
 export function rtErrs(text: unknown): { errs: Record<string, string>; summary: string } {
@@ -238,7 +238,7 @@ export function rtCostHint(sum: J, team: string, d: J, tpls: Start[] | null) {
   const name = d.template === 'blank' ? 'Custom' : (tpls ?? []).find((x) => x.template === d.template)?.name ?? d.template;
   return `${name} runs on this team cost ${usd(lo)} to ${usd(hi)} a run in the last 30 days.`;
 }
-// The routine list from the server: an array today; a {routines, limits} answer gives its limit (Q11).
+// The routine list from the server: an array today; a {routines, limits} answer gives its limit.
 export const rtList = (raw: unknown): { list: J[] | null; limit: number } => {
   if (raw == null) return { list: null, limit: RT_LIMIT };
   if (Array.isArray(raw)) return { list: raw, limit: RT_LIMIT };

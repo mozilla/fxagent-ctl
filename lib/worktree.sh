@@ -1,20 +1,6 @@
 #!/bin/bash
-# worktree.sh: Manage the pool of "fxa-auto" git worktrees for the agent.
-#
-# Slots are reused because a fresh worktree needs a full yarn install (slow).
-# Each ticket swaps its own branch into a slot.
-#
-# Public API:
-#   worktree_repo_root             Resolve the FxA repo root.
-#   worktree_shared_path           Print the first slot's path.
-#   worktree_branch_for KEY        Print the branch name for an issue (lowercased key).
-#   worktree_key_for BRANCH        Invert worktree_branch_for.
-#   worktree_pool_slot_names       The pool, as slot names.
-#   worktree_slots                 Per slot: "<slot> busy <agent>" or "<slot> free -".
-#   worktree_free_slots OWNED      Slots a ticket can actually claim.
-#   worktree_release_branch BRANCH Detach the idle pool slot that holds BRANCH.
-#   worktree_prepare_for_issue KEY Claim a slot and check out the branch for KEY.
-#                                  Prints the worktree path on stdout.
+# worktree.sh: the pool of "fxa-auto" git worktrees (slots) for the agent.
+# Slots are reused because a fresh worktree needs a full yarn install. Each ticket swaps its own branch into a slot.
 
 [ -n "${_FXA_WORKTREE_LOADED:-}" ] && return 0
 _FXA_WORKTREE_LOADED=1
@@ -69,9 +55,8 @@ worktree_shared_path() {
   printf '%s/%s\n' "$parent" "$FXA_SHARED_WORKTREE_NAME"
 }
 
-# Branch name for an issue: the lowercased key (PAY-1234 -> pay-1234).
-# Keep this the ONLY branch-name generator: a second one that prefixed `fxa-`
-# broke every non-FXA key for all readers (reap, drain, feedback, progress...).
+# The lowercased key (PAY-1234 -> pay-1234). Keep this the ONLY branch-name generator: a second one that
+# names branches another way breaks every reader (reap, drain, feedback, progress).
 worktree_branch_for() {
   local key="${1:-}"
   if [ -z "$key" ]; then
@@ -95,8 +80,7 @@ _worktree_each_active_agent() {
     NAME=""; WORKSPACE=""
     source "$meta" 2>/dev/null
     [ -z "$NAME" ] || [ -z "$WORKSPACE" ] && continue
-    # </dev/null: callers loop over a slot list on stdin, and an ssh (a Firecracker runner) or
-    # gcloud here read the rest of it, so the loop saw only the first slot.
+    # </dev/null: callers loop over a slot list on stdin, and an ssh or gcloud here would read the rest of it.
     if vm_is_running "$NAME" 2>/dev/null </dev/null; then
       printf '%s %s\n' "$NAME" "$WORKSPACE"
     fi
@@ -131,8 +115,7 @@ _worktree_pull_if_remote() {
   [ "${FXA_VM_BACKEND:-tart}" = "gce" ] || return 0
   # finish owns the slot while it stages and commits; a pull now would race it.
   worktree_finishing "$1" && return 0
-  # So does a launch: a --delete pull before the runner had the token removed
-  # it from the slot, and the agent died at turn 1. Ignore markers over 20 min.
+  # So does a launch: a --delete pull before the runner has the token would remove it from the slot. Markers over 20 min are ignored.
   local mk="${LOG_DIR}/$(basename "$1").launching"
   # The launch can remove the marker between the -f and the stat: no time then means no marker.
   local m; [ -f "$mk" ] && m="$(_mtime "$mk" 2>/dev/null)" && [ -n "$m" ] && [ $(( $(date +%s) - m )) -lt 1200 ] && return 0
@@ -226,7 +209,7 @@ worktree_free_slots() {
   local root parent slot path branch key
   root="$(worktree_repo_root)" || return 1
   parent="$(dirname "$root")"
-  # One VM read for every slot: per slot it was a gcloud call per runner, 80 calls, and the feed timed out.
+  # One VM read for all slots: a read per slot is a gcloud call per runner, and the feed times out.
   local active; active="$(_worktree_each_active_agent)"
   while IFS= read -r slot; do
     [ -z "$slot" ] && continue
@@ -374,8 +357,7 @@ worktree_create_named() {
 
   echo "Creating worktree ${path} off origin/${base}." >&2
   _worktree_add "$root" "$path" "$name" "$base" || return 1
-  # The host's pre-commit hook (lint-staged) runs in the slot and needs
-  # node_modules there; without it gce runs died at commit with "prettier ENOENT".
+  # The host's pre-commit hook (lint-staged) runs in the slot and needs node_modules there.
   [ -d "${root}/node_modules" ] && [ ! -e "${path}/node_modules" ] && ln -s "${root}/node_modules" "${path}/node_modules"
   printf '%s\n' "$path"
 }
@@ -481,10 +463,6 @@ worktree_copy_ai_docs() {
   echo "  Mirrored ai/ into ${path}." >&2
 }
 
-# _worktree_sync_to_origin <path> <branch>
-#   Bring a resumed local branch up to origin, which is what the reviewer reads.
-#   A slot once resumed a three-week-old local ref and the agent rewrote a guard
-#   that was already merged on the PR.
 # _origin_has_branch <path> <branch>   0 on origin, 1 not there, 2 origin did
 # not answer. ls-remote exits 2 for "no such ref" and 128 for a network error.
 _origin_has_branch() {
@@ -526,6 +504,7 @@ _worktree_resume_branch() {
   _worktree_sync_to_origin "$path" "$branch"
 }
 
+# _worktree_sync_to_origin <path> <branch>   Bring a resumed local branch up to origin, which is what the reviewer reads.
 _worktree_sync_to_origin() {
   local path="$1" branch="$2"
   # FxA's post-checkout hook clones external/l10n and is not idempotent.
@@ -586,7 +565,6 @@ worktree_prepare_for_issue() {
   local branch path
   branch="$(worktree_branch_for "$key")" || return 1
   if [ -n "$named_slot" ]; then
-    # Explicit slot: create if missing, reuse if already there.
     path="$(worktree_create_named "$named_slot" "$base")" || return 1
     local busy_agent
     busy_agent="$(_worktree_agent_for_workspace "$path")"

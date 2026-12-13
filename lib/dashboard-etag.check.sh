@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that /api/errors and /api/stats send an ETag and answer a matching If-None-Match with 304 and no body.
-#   bash lib/dashboard-etag.check.sh
 set -u
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/sh\ncase "$*" in *"errors --json"*) echo %s ;; esac\n' "'[{\"sig\":\"a1\",\"status\":\"open\"}]'" > "$tmp/ctl"; chmod +x "$tmp/ctl"

@@ -22,7 +22,7 @@ function rel(v: J, now: number): J {
   const t = now + Number(m[2]);
   return m[1] === 'epoch' ? Math.trunc(t) : new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
-// The fetch stub of the retired v1 page.sh: the longest fixture key that the path starts with; a miss is [] for a list path, else {}.
+// The fetch stub: the longest fixture key that the path starts with; a miss is [] for a list path, else {}.
 function stub(fx: Record<string, J>, path: string): J {
   const k = Object.keys(fx).filter((x) => path === x || path.startsWith(x + '/')).sort((a, b) => b.length - a.length)[0];
   return k ? fx[k] : /sessions/.test(path) ? { sessions: [], cursor: null } : /routines|errors/.test(path) ? [] : {};

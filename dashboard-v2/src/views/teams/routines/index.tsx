@@ -1,4 +1,3 @@
-// The Routines tab of a team page: the list, a routine's page with its runs, and the form (section 6.7).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJson, postJson } from '../../../live/api';
 import type { J } from '../../../model/base';
@@ -92,7 +91,7 @@ function Routines({ team }: { team: J }) {
     void loadChans(p).then((x) => on && setChans(x));
     return () => { on = false; };
   }, [load, p]);
-  // The stream reads the list again on each routine delta; without it, the list polls as v1 did.
+  // The stream reads the list again on each routine delta; without it, the list polls.
   useEffect(() => {
     if (live) return;
     const t = setInterval(() => void load(), 15000);

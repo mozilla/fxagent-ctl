@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for per-run proxy tokens and the credential line a runner gets.
-#   bash lib/llm-token.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

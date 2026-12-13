@@ -1,5 +1,5 @@
 #!/bin/bash
-# infra/gce/firewall.sh — give each ingress rule of the runner network a target, so a port
+# infra/gce/firewall.sh: give each ingress rule of the runner network a target, so a port
 # opens only on the VMs that use it. plan prints the gcloud writes; apply runs them.
 #   bash infra/gce/firewall.sh plan|apply
 # Run apply only after the manager runs a vm_clone that tags runners: a runner made

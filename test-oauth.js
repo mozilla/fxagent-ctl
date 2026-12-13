@@ -49,14 +49,12 @@ async function main() {
   const tokenId = d.subarray(0,32).toString("hex");
   const key = d.subarray(32,64).toString("hex");
 
-  // Test session status first
   const auth1 = hawkHeader(tokenId, key, "GET", "http://localhost:9000/v1/session/status", "", "");
   const sr = await fetch("http://localhost:9000/v1/session/status", {
     headers: { "Authorization": auth1 },
   });
   console.log("Session status:", sr.status, await sr.text());
 
-  // Now OAuth token
   const payload = JSON.stringify({
     grant_type: "fxa-credentials",
     client_id: "dcdb5ae7add825d2",
@@ -78,7 +76,6 @@ async function main() {
   console.log(JSON.stringify(result).substring(0, 300));
 
   if (or.ok) {
-    // Second request
     const auth3 = hawkHeader(tokenId, key, "POST", "http://localhost:9000/v1/oauth/token", payload, "application/json");
     const t1 = Date.now();
     const or2 = await fetch("http://localhost:9000/v1/oauth/token", {

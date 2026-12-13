@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for record.sh argument handling, and the blank-video hint on stop.
 # Needs no X; the stop check needs ffmpeg.
-#   bash skills/fxa-page-shot/record.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

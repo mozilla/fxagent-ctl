@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the GCE pin's Node step: between the checkout and the install, the runner installs the Node in the
 # pinned tree's .nvmrc with 03b-toolchain.sh's node_release, and the pin still answers the pinned sha.
-#   bash lib/pin-node.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

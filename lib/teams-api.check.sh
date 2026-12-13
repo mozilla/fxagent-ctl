@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of /api/teams: the profile diff, the bot .env access read, and the team issues.
-#   bash lib/teams-api.check.sh
 set -u
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 for p in fxa pyfxa-team broken solo crew; do mkdir -p "$tmp/profiles/$p"; : > "$tmp/profiles/$p/profile.conf"; done

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for dashboard/server.py feed gating: a gated feed refreshes only while a viewer is around,
 # and the first request after an idle spell refreshes it at once.
-#   bash lib/feed-idle.check.sh
 set -u
 python3 - "$(dirname "$0")/../dashboard" <<'PY'
 import sys, time, threading

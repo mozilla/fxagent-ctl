@@ -94,7 +94,7 @@ class Feed:
         self.name, self.args, self.interval, self.timeout = name, args, interval, timeout
         self.lock = threading.Lock()
         self.data = None          # last SUCCESSFUL result
-        self.fetched_at = None    # when that succeeded
+        self.fetched_at = None
         self.error = None         # error from the most recent attempt, if any
         self.refreshing = False
         self.gated = False        # True: refresh only while a viewer is around (see seen())
@@ -156,10 +156,10 @@ class Feed:
             time.sleep(self.interval)
 
 
-# The snapshot, agents and stats feeds cost 0.8-1.3 of the VM's cores (measured 2026-10-20) with or without a
-# viewer: a gated feed refreshes only while an /api request came in the last IDLE_S, and the first one after wakes it.
+# The snapshot, agents and stats feeds cost about one VM core with or without a viewer: a gated feed refreshes
+# only while an /api request came in the last IDLE_S, and the first one after wakes it.
 # While nobody looks, a gated feed cannot fail either, so its feed_failed alert waits for the next viewer.
-# Session fields the page never reads: about 45 KB of each 15 s snapshot poll (measured 2026-10-20). /api/sessions keeps them.
+# Session fields the page never reads: about 45 KB of each 15 s snapshot poll. /api/sessions keeps them.
 SESSION_UNUSED = frozenset("""owner_image base_sha claude_session_id trees turn_started job_pid turn_logged turn_ended_at history_cursor
     push_lease boot_reported handoff_at notes_stale round_fixed tree_changes pr_announced pr_updated review_pr routine_mode desktop_open
     pushed_announced last_error last_say cap_usd""".split())
@@ -178,9 +178,8 @@ def seen():
     return woke
 
 
-# A feed that keeps failing leaves the page empty with no other sign (the sessions
-# feed failed every refresh on 2026-10-03). The third failure in a row goes to the
-# error log, which DMs the operator; the next success resolves it.
+# A feed that keeps failing leaves the page empty with no other sign: the third failure in a row
+# goes to the error log, which DMs the operator; the next success resolves it.
 def _feed_sig(name):
     return hashlib.sha1(f"dashboard|feed_failed|{name}".encode()).hexdigest()[:10]
 
@@ -1606,7 +1605,7 @@ class Handler(BaseHTTPRequestHandler):
             user = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time()))
             self._json(200, {"user": user, "admin": bool(user and user in team_admins()), "teams": admin_teams(user) if user else []})
             return
-        # Each team's routine counts and failures for the Teams page: admins only (i168 D1). A store that
+        # Each team's routine counts and failures for the Teams page: admins only. A store that
         # cannot be read is an error, never an empty summary that would read as "no routines".
         if path == "/api/routines/summary":
             if self._admin("GET", path):
@@ -1619,7 +1618,7 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:  # noqa: BLE001  a fixed text: the error may name a path
                     self._json(503, {"error": "the routine store cannot be read"})
             return
-        # Routines: admins only, for reading too (the design's D1). routine-channels: the channels the live bot is in.
+        # Routines: admins only, for reading too. routine-channels: the channels the live bot is in.
         # The list, a history and the templates are read here with lib/routine.py, the code the CLI runs: a ctl
         # process for each took about 1 s. The channels need the team's profile, so they stay a ctl command.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/(routines(?:/([0-9]{{1,9}})/history)?|routine-channels)", path)
@@ -1844,7 +1843,7 @@ class Handler(BaseHTTPRequestHandler):
                              "access_error": access_err, "age_seconds": age, "error": err,
                              "refreshing": busy, "interval": TEAMS.interval})
         elif path == "/api/errors":
-            # With the hub on, its in-process read of the store; else the ctl's, as before.
+            # With the hub on, its in-process read of the store; else the ctl's.
             body = json.dumps(HUB.errors) if HUB is not None and HUB.errors is not None else cached_ctl(ERRORS, ["errors", "--json"], 20, 20)
             if body is None:  # no read has worked yet: not the same as no errors
                 self._json(503, {"error": "the errors read failed"})

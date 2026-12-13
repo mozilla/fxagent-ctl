@@ -1,4 +1,3 @@
-// The pipeline view's pure parts: v1 doneRows, beltTone and the belt phases, and the data of the new charts.
 import { days, plural } from '../../format';
 import type { J } from '../../model/base';
 import type { Tone } from '../../ui';

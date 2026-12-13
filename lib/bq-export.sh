@@ -31,7 +31,6 @@ _bq_routine_runs_sql() {
 
 # One row per unit of work, from the Stats page's rows so both count the same way.
 # A routine's session moves to src routine (or depfix); a routine run with no session gets its own row.
-# A dependency fix is depfix, as on the Stats page. outcome: the PR state when the PR list has it.
 _BQ_PRKEY='def prkey($r; $n): "\($r)#\($n)";
   def prurl: [strings | capture("github.com/(?<r>[^/]+/[^/]+)/pull/(?<n>[0-9]+)") | {r, n: (.n | tonumber)}] | first // null;'
 _BQ_WORK="$_BQ_PRKEY"'
@@ -48,8 +47,7 @@ _BQ_WORK="$_BQ_PRKEY"'
      | { ts: .started_at, src: (if .fix == 1 then "depfix" else "routine" end), team, key: "routine-\(.id)", kind: .name,
          pr_repo: $u.r, pr_number: $u.n, usd: (.cost_usd // 0), minutes: null, model: "", outcome: .state })'
 
-# One row per PR of every team, with the source from its branch (a ticket branch is pipeline, so a session
-# that continues a pipeline PR leaves it pipeline), the ticket's rounds, and the team the Stats feed gives it.
+# One row per PR of every team. The source is from the branch, so a session that continues a pipeline PR leaves it pipeline.
 # A PR that a live routine run opened is routine (or depfix), as in work.
 _BQ_PRS="$_BQ_PRKEY"'
   ($rr | map(select(.env == "live") | (.pr_url | prurl) as $u | select($u != null)

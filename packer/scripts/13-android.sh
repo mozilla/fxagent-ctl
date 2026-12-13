@@ -1,5 +1,5 @@
 #!/bin/bash
-# 13-android.sh — the fxa-dev-android image only (FXA_ANDROID=true): Firefox for Android (Fenix)
+# 13-android.sh: the fxa-dev-android image only (FXA_ANDROID=true): Firefox for Android (Fenix)
 # built from source and an x86_64 emulator. Firefox Nightly, the pairing authority, is in every image (03b-toolchain.sh).
 # Measured on n2-standard-8 (2026-10-15): clone 2.5 min, bootstrap 1 min, build 8 min,
 # Fenix 9 min; about 35 GB more disk. The build needs about 15 GB of RAM.

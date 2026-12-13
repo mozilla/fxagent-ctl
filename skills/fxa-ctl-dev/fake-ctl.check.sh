@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for fake-ctl.sh, the controller stand-in of the dev bot and the e2e harness.
-#   bash skills/fxa-ctl-dev/fake-ctl.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
@@ -119,8 +118,7 @@ FAKE_TICK=0.2 FAKE_TAPE="$tmp/tape0.json" bash "$F" watch agent-tp1 > "$tmp/w" &
 check "a tape turn with an empty diff has no diffstat in the watch" "1|0" "$(grep -c '"step"' "$tmp/w")|$(grep -c diffstat "$tmp/w")"
 export FAKE_CTL_DIR="$tmp/s1"   # a routine task is the first call on an empty store
 check "a routine task as the first call starts its session" "started agent-rr9 (fake)" "$(f --pipeline fxa task --id agent-rr9 --source routine --routine-run 39 2>&1)"
-# The e2e driver moves the clock as soon as it sees a call in the log: a job must start at the call's logged time,
-# or a move between the two reads pushes its end past the next move (78-routine-no-channel-pr hung on its stop).
+# The e2e driver moves the clock as soon as it sees a call in the log: a job must start at the call's logged time.
 # Here each read of the clock moves it 12 s, as the driver's advance can.
 export FAKE_CTL_DIR="$tmp/s2"; mkdir -p "$tmp/race"
 printf '#!/bin/bash\nif [ "${1:-}" = "$FAKE_NOW_FILE" ]; then v=$(/bin/cat "$1"); echo "$v"; echo $((v + 12)) > "$1"; else exec /bin/cat "$@"; fi\n' > "$tmp/race/cat"; chmod +x "$tmp/race/cat"

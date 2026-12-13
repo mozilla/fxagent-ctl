@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the investigation sweep (inv_sweep in lib/routines.sh): a team admin's label on a public ticket queues
 # one run, a non-admin's or a twice-failed one gets one comment, and the tick hands the run to the bot. Jira is stubbed.
-#   bash lib/routines-investigate.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 command -v sqlite3 >/dev/null || { echo "skip: needs sqlite3"; exit 0; }
 export FXA_DB="$tmp/fxa.db" FXA_DB_BACKUP_URI="" FXA_TEAMS_DIR="$tmp/teams" FXA_LLM_PROXY_DIR="$tmp/proxy" FXA_BOT_ENV="$tmp/bot.env"

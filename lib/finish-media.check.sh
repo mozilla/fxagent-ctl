@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that a PR's media is attached from the worktree, on macOS and Linux.
-#   bash lib/finish-media.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

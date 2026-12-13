@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of the runner postmortem: a team profile's failed boot reaches the error store.
-#   bash lib/postmortem.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

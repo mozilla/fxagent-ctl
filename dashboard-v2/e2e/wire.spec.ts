@@ -1,4 +1,3 @@
-// The app on the real store: the stream from serve.py's live fixtures, and the fallback poller.
 import { expect, test } from '@playwright/test';
 
 test('the page opens the stream and shows the live fixture', async ({ page }) => {

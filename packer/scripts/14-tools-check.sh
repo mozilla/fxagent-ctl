@@ -1,6 +1,6 @@
 #!/bin/bash
-# 14-tools-check.sh — the build's last step: each tool a runner uses must run on this image's CPU,
-# not only unpack. Nightly 10-21 to 10-29 was an x86_64 build on the arm64 image, and nothing ran it.
+# 14-tools-check.sh: the build's last step: each tool a runner uses must run on this image's CPU,
+# not only unpack (an x86_64 Nightly unpacks on the arm64 image, and never runs).
 # A tool that does not run fails the build. Run as root.
 set -uo pipefail
 OPT="${OPT:-/opt}" PW="${PW:-/home/agent/.cache/ms-playwright}"
@@ -22,7 +22,7 @@ runs "firefox nightly" as_agent "$OPT/firefox-nightly/firefox" --headless --vers
 for b in "$PW"/firefox-*/firefox/firefox "$PW"/chromium-*/chrome-linux/chrome; do
   [ -x "$b" ] && runs "playwright ${b#"$PW"/}" as_agent "$b" --version
 done
-# x86_64 only (03b-toolchain.sh sync_tools); absent on arm64.
+# The storage team's tools (03b-toolchain.sh sync_tools); one that did not install is skipped.
 cpu spanner-emulator "$OPT/spanner-emulator/gateway_main"
 cpu fake-gcs "$OPT/fake-gcs/fake-gcs-server"
 # FxA's Sync server (03b-toolchain.sh syncserver): its build only warns, so a missing one fails here.

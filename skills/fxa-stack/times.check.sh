@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that stack.sh records a start and a restart with their seconds.
-#   bash skills/fxa-stack/times.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

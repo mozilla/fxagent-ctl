@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that personal or internal data never reaches a PR: the scanner, and the guard on a staged change.
-#   bash lib/finish-pii.check.sh
 set -euo pipefail
 fail=0
 here="$(cd "$(dirname "$0")" && pwd)"

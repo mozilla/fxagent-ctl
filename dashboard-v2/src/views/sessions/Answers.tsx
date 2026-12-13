@@ -1,4 +1,3 @@
-// Answers: the quick answers of the Stats range as one table, each row opens to its cost (v1 renderAnswers).
 import { memo, useCallback, useMemo, useState } from 'react';
 import { plural, usd } from '../../format';
 import type { State } from '../../live/reducers';

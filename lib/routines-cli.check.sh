@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of `routine tick` and `routine run-now` through the real CLI (set -euo pipefail), with the
 # team pause read for real: a status capture that set -e ends would answer nothing here.
-#   bash lib/routines-cli.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
@@ -106,7 +105,7 @@ out="$(NOW=$((T + 3600 + 30)) ctl routine tick --env live 2>"$tmp/err")"; rc=$?
 check "the CLI tick, a repo GitHub hides: exit 0 and the channel refusal, not posted" "0|channel|false" \
   "$rc|$(jq -r --argjson r "$rp" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"' <<< "$out" 2>/dev/null)"
 rm -f "$tmp/private"
-# One migration read per process: each $(db_json ...) is a subshell, and once ran db_init again (6 times for a list).
+# One migration read per process: each $(db_json ...) is a subshell, which must not run db_init again.
 mkdir -p "$tmp/shim"; real="$(command -v sqlite3)"
 printf '#!/bin/sh\nin="$(cat)"; case "$in" in *"PRAGMA user_version;"*) echo x >> "%s/inits" ;; esac\nprintf "%%s\\n" "$in" | "%s" "$@"\n' "$tmp" "$real" > "$tmp/shim/sqlite3"
 chmod +x "$tmp/shim/sqlite3"

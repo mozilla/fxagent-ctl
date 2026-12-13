@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that each mode's runner guide builds whole and holds only its own rules.
-#   bash lib/vm-guide.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

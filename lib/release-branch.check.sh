@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for worktree_release_branch on a throwaway repo. No network.
-#   bash lib/release-branch.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

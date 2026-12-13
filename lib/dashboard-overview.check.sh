@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of /api/overview: the last 180 days of stats rows with only the Overview's fields, the merged PRs, the LLM summary, and an ETag.
-#   bash lib/dashboard-overview.check.sh
 set -u
 python3 - "$(dirname "$0")/../dashboard" <<'PY'
 import sys, threading, time, json, urllib.request, urllib.error

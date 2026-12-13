@@ -1,4 +1,4 @@
-// New team: a name, a work repo, a stack and a goal. It starts as a draft; the server judges every rule.
+// A new team starts as a draft; the server judges every rule.
 import { useEffect } from 'react';
 import { useApp } from '../../store';
 import { Card } from '../../ui';

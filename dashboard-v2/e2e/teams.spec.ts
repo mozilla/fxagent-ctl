@@ -1,4 +1,4 @@
-// The Teams parity list of the design (section 6.7, part A), on the fallback polls with the team APIs mocked.
+// The Teams page on the fallback polls, with the team APIs mocked.
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 test.use({ viewport: { width: 1440, height: 900 } });

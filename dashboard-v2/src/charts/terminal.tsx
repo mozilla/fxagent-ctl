@@ -1,4 +1,3 @@
-// The terminal from v1 (.tty): append-only lines in a 200-line window, ttyLine colours; the log stays quiet for a screen reader.
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cx } from '../ui/tone';
 import type { TerminalProps } from './index';
@@ -7,7 +6,7 @@ const WINDOW = 200;
 // Within this many px of the bottom, a new line scrolls the screen down; further up, the reader keeps the place.
 const STICK = 24;
 
-/** The v1 ttyLine rules: a tool call, a test result, an option or a status line. */
+/** The class of a line: a tool call, a test result, an option or a status line. */
 export function ttyLine(l: string): ReactNode {
   const m = /^\[tool\] (\S+)\s*(.*)$/.exec(l);
   if (m)
@@ -24,7 +23,7 @@ export function ttyLine(l: string): ReactNode {
   if (/^\s*(FAIL\b|ERROR\b|Error:|✗|✕|Tests:.*\bfailed\b)/.test(l)) return <span className="text-tty-bad">{l}</span>;
   if (/^\s*(PASS\b|✓|Tests:.*\bpassed\b)/.test(l)) return <span className="text-tty-prompt">{l}</span>;
   if (/^OPTION:/.test(l)) return <span className="text-tty-opt">{l}</span>;
-  // tty-dim, not the v1 tty-muted: tty-muted on tty-bg is below the 4.5:1 contrast for text.
+  // tty-dim, not tty-muted: tty-muted on tty-bg is below the 4.5:1 contrast for text.
   if (/^status:/.test(l)) return <span className="text-tty-dim">{l}</span>;
   return l;
 }

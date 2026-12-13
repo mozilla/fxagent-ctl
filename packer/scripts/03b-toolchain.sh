@@ -1,5 +1,5 @@
 #!/bin/bash
-# 03b-toolchain.sh — the runner's Node, Claude Code and Codex, in /usr/local, the one prefix
+# 03b-toolchain.sh: the runner's Node, Claude Code and Codex, in /usr/local, the one prefix
 # that wins on PATH. The Packer build runs it, and infra/firecracker/refresh.sh runs it
 # in the snapshot guest. Run as root: 03b-toolchain.sh [node-version], fxa main's
 # .nvmrc when it is not given.

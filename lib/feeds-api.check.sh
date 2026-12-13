@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that dashboard/server.py answers a failed errors read with 503 and a reason, never an empty list.
-#   bash lib/feeds-api.check.sh
 set -u
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/feeds-api.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/sh\nexit 1\n' > "$tmp/ctl"; chmod +x "$tmp/ctl"

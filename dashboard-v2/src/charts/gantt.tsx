@@ -1,4 +1,3 @@
-// The Gantt for the session timeline and the runner timeline: SVG with a d3-scale time axis.
 import { scaleLinear } from 'd3-scale';
 import { cx, SVG } from '../ui/tone';
 import { Frame, NoData, timeLabel, useChartKeys, useWidth } from './frame';

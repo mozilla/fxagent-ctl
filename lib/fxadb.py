@@ -147,7 +147,7 @@ def session_row(rec, d):
     key = rec.get("key", "")
     try:
         with open(os.path.join(d, key + ".prompt.md"), "rb") as f:
-            req = f.read(300).decode("utf-8", "ignore").rstrip("\n")   # as $(head -c 300) did
+            req = f.read(300).decode("utf-8", "ignore").rstrip("\n")
     except OSError:
         req = ""
     md = os.path.join(d, key + ".media")

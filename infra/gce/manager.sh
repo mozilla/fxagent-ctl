@@ -100,8 +100,7 @@ grep -vE '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|FXA_GCE_SERVICE_ACCOUNT|GI
   ip="$(gcloud compute instances describe "$VM" --project "$P" --zone "$Z" --format 'value(networkInterfaces[0].networkIP)')"
   echo "FXA_LLM_PROXY_URL=http://${ip}:8788"
   echo "FXA_MCP_GATEWAY_URL=http://${ip}:8789"; } >> "$tmp/ctl.env.base"
-# After the cutover the laptop's bot .env is renamed .env.retired, so no second
-# bot can start there; it is still the source of these settings.
+# The laptop's bot .env can be named .env.retired, so no second bot starts there; it still holds these settings.
 BOT_ENV="${BOT}/.env"; [ -f "$BOT_ENV" ] || BOT_ENV="${BOT}/.env.retired"
 grep -vE '^(SLACK_BOT_TOKEN|SLACK_APP_TOKEN)=' "$BOT_ENV" | grep -E '^[A-Z_]+=' > "$tmp/bot.env.base"
 # A secret must never reach these files; stop if one looks like it did.
@@ -115,9 +114,7 @@ if gh repo clone mozilla/mozcloud "$tmp/mozcloud" -- -q --depth 1 --branch tools
    && (cd "$tmp/mozcloud/tools/mzcld" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "$tmp/mzcld" . >&2); then :
 else echo "WARN: could not build mzcld; the grafana connector cannot reach yardstick" >&2; fi
 
-# _env_guard <dir> <file>...   The VM's own settings win over a stale laptop: a change made
-# on the VM (the bot moved to #fxa and #fxa-team on 2026-10-06) was undone by this copy on
-# 10-07, and the bot went silent there. Refuse to replace a file that differs on the VM.
+# _env_guard <dir> <file>...   Refuse to replace a settings file that differs on the VM: a stale laptop copy must not undo a change made there.
 _env_guard() {
   local d="$1" f rc=0; shift
   for f in "$@"; do

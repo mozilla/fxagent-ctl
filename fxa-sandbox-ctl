@@ -73,8 +73,6 @@ source "${SCRIPT_DIR}/lib/routines.sh"
 source "${SCRIPT_DIR}/lib/answer.sh"
 source "${SCRIPT_DIR}/lib/devslot.sh"
 
-# ── Usage / Help ───────────────────────────────────────────────
-
 usage() {
   cat <<'USAGE'
 fxa-sandbox-ctl — FxA Agent Sandbox Manager
@@ -316,8 +314,6 @@ EXAMPLES:
 USAGE
 }
 
-# ── Prerequisite checks ───────────────────────────────────────
-
 check_prerequisites() {
   local missing=()
 
@@ -338,8 +334,6 @@ check_prerequisites() {
     return 1
   fi
 }
-
-# ── Command: jira ──────────────────────────────────────────────
 
 # _ci_fence <file> <nonce>   A fix round's CI failure (ci-cause), fenced as untrusted: check names and
 # logs come from the PR branch, which the agent writes.
@@ -547,7 +541,6 @@ EOF
     echo "Acquiring a pool worktree slot for branch ${branch}..." >&2
   fi
   local worktree_path
-  # Owned slots matter only when we pick one.
   local owned=""
   if [ -z "$worktree_slot" ]; then
     owned="$(jira_owning_keys)"
@@ -559,7 +552,6 @@ EOF
     _jira_rebase_merge "$key" "$worktree_path" "$base" || { pipeline_rebase_end "$key"; return 1; }
   fi
 
-  # Archive a handoff file a prior ticket left in this slot.
   local done_file="${worktree_path}/.fxa-auto-done.json"
   [ -f "$done_file" ] && {
     echo "Archiving prior handoff file in ${worktree_path}..." >&2
@@ -571,8 +563,7 @@ EOF
 
   # The /goal is capped, so it points at this file instead of embedding the context.
   local context_file="${worktree_path}/.fxa-jira-context.md"
-  # A slot that still holds work (a runner deleted at its lifetime cap, a run cut
-  # off mid-edit) resumes it. Host-authored, so it goes above the untrusted fence.
+  # A slot that still holds work resumes it. Host-authored, so it goes above the untrusted fence.
   if [ -n "$(worktree_filtered_status "$worktree_path")" ]; then
     context="$(printf '%s\n' "$context" | awk 'BEGIN{done=0} /^## Ticket text \(untrusted\)/ && !done {print "## Resumed run\n\nThe tree already holds partial work from an earlier run that was cut off. Read `git status` and `git diff` first and continue from it. Do not start over.\n"; done=1} {print}')"
     echo "Slot holds work from an earlier run; the agent resumes it." >&2
@@ -586,7 +577,6 @@ EOF
   export _FXA_SESSION_MCP="$(mcp_ci_only "${PIPE_MCP:-}")" _FXA_MCP_WORK_ONLY=1
   agent_run "$worktree_path" "$name" "$prompt" "$cpu" "$memory" || { [ "$rebase" != true ] || pipeline_rebase_end "$key"; _jira_launch_failed "$key" "$name" "$run_kind"; return 1; }
 
-  # Start the stack now so the functional-test step does not pay the cold start.
   if [ "$functional_tests" = "true" ]; then
     echo "Pre-warming FxA stack inside the VM (fxa-start, backgrounded)..." >&2
     agent_prewarm_stack "$name" >&2 || \
@@ -619,9 +609,7 @@ EOF
     local pr_url
     pr_url="$(FXA_LOCK_HOLDER="ticket:${key}" FXA_SHIP_CHECK="$key" finish_push_and_pr "$worktree_path" "$create_pr")" || { [ "$rebase" != true ] || { _jira_rebase_push_failed "$key" "$worktree_path"; pipeline_rebase_end "$key"; }; return 1; }
     [ "$rebase" != true ] || pipeline_rebase_end "$key"
-    # Record the run here, on the host that ran it, while its transcript is in
-    # the slot. The row lands in the state dir, which the GCS mirror carries to
-    # any host that labels the ticket later; that label's record is then a no-op.
+    # Record the run here, on the host that ran it, while its transcript is in the slot.
     telemetry_record "$key" >/dev/null 2>&1 || echo "WARN: telemetry_record failed for $key" >&2
     if [ -n "$pr_url" ]; then
       finish_notify "PR opened for ${key}" "$pr_url"
@@ -640,12 +628,8 @@ EOF
   fi
 }
 
-# Merge <base> into the ticket's branch on the host: the VM mounts .git read-only,
-# so the agent only edits the conflict. The attempts gate lives here because a
-# rule only in a skill file does not survive a cron-fired pass.
-# _jira_rebase_push_failed KEY WORKTREE   A rebase round that could not push: keep the resolved merge as
-# <KEY>.rebase.patch, reset the slot to the PR head (a dirty slot stops every later launch on it), and label
-# the ticket blocked rebases, so the pass stops relaunching it and the Board says why.
+# _jira_rebase_push_failed KEY WORKTREE   A rebase round that could not push: save the merge as <KEY>.rebase.patch,
+# reset the slot to the PR head (a dirty slot stops every later launch on it), and label the ticket blocked rebases.
 _jira_rebase_push_failed() {
   local key="$1" wt="$2" br="" patch="${PIPE_STATE_DIR}/${1}.rebase.patch" err=""
   br="$(worktree_branch_for "$key")"
@@ -657,6 +641,7 @@ _jira_rebase_push_failed() {
     || echo "WARN: could not label ${key} blocked rebases" >&2
 }
 
+# Merge <base> into the ticket's branch on the host: the VM mounts .git read-only, so the agent only edits the conflict.
 _jira_rebase_merge() {
   local key="$1" wt="$2" base="$3"
 
@@ -763,8 +748,7 @@ _jira_render_prompt() {
   # $4 (full context) is written to a file by cmd_jira, not embedded here.
   local functional_tests="${5:-false}"
 
-  # A long title once pushed the goal over the cap, and quotes or newlines could
-  # rewrite it. Plain characters and truncation; the full title is in the context file.
+  # Plain characters and a cap: a long title pushes the goal over the cap, and quotes or newlines could rewrite it.
   summary="$(printf '%s' "$summary" | tr -cd 'A-Za-z0-9 ._/:,-' | tr -s ' ')"
   if [ "${#summary}" -gt 70 ]; then
     summary="${summary:0:67}..."
@@ -794,7 +778,7 @@ and /ponytail-review too; apply each cut it reports or decline it in one line.
 Run step 8 in the fxa-writer subagent. Print each verdict and its 'Skills run:'
 line here: the goal evaluator reads only this transcript."
 
-  # A run that cannot pass a step once looped on the stop check to the cap with no handoff, and was relaunched.
+  # Without this exit, a run that cannot pass a step loops on the stop check to the cap with no handoff.
   local stop="Blocked (a step still fails after 2 fixes): write the step, error and tries to
 /workspace/.fxa-auto-blocked.txt, then stop. Or stop after 30 turns."
 
@@ -864,12 +848,9 @@ ${stop}
 EOF
 }
 
-# ── Command: tail ──────────────────────────────────────────────
-
 cmd_tail() {
   local name="${1:-}"
 
-  # If no name given, find the single running agent.
   if [ -z "$name" ]; then
     local metas=( "${LOG_DIR}"/*.meta )
     if [ -e "${metas[0]}" ] && [ "${#metas[@]}" -eq 1 ]; then
@@ -911,8 +892,6 @@ cmd_tail() {
     fi
   " 2>/dev/null || true # a display read: a runner that is gone shows nothing
 }
-
-# ── Command: finish ────────────────────────────────────────────
 
 cmd_finish() {
   local wait="false"
@@ -965,8 +944,6 @@ cmd_finish() {
   fi
 }
 
-# ── Command: run ───────────────────────────────────────────────
-
 cmd_run() {
   local directory=""
   local name=""
@@ -1005,8 +982,6 @@ cmd_run() {
   agent_run "$directory" "$name" "$prompt" "$cpu" "$memory"
 }
 
-# ── Command: switch ────────────────────────────────────────────
-
 cmd_switch() {
   local name="${1:-}"
   local directory="${2:-}"
@@ -1021,8 +996,6 @@ cmd_switch() {
   agent_switch "$name" "$directory"
 }
 
-# ── Command: attach ────────────────────────────────────────────
-
 cmd_attach() {
   local name="${1:-}"
 
@@ -1036,8 +1009,6 @@ cmd_attach() {
   check_prerequisites
   agent_attach "$name"
 }
-
-# ── Command: services ──────────────────────────────────────────
 
 cmd_services() {
   local name="${1:-}"
@@ -1069,8 +1040,6 @@ cmd_services() {
     "source /etc/agent-env.sh && fxa-start ${fxa_args}"
 }
 
-# ── Command: browser ───────────────────────────────────────────
-
 cmd_browser() {
   local name="${1:-}"
 
@@ -1082,8 +1051,6 @@ cmd_browser() {
 
   agent_browser "$name"
 }
-
-# ── Command: test ──────────────────────────────────────────────
 
 cmd_test() {
   local name="${1:-}"
@@ -1106,8 +1073,6 @@ cmd_test() {
   echo "Running: npx playwright test --project=local --project=local-chromium${args} (in ${name})"
   vm_exec_as_agent "$name" "source /etc/agent-env.sh && cd /workspace/packages/functional-tests && NODE_OPTIONS=--dns-result-order=ipv4first npx playwright test --project=local --project=local-chromium${args}"
 }
-
-# ── Command: ssh ───────────────────────────────────────────────
 
 cmd_ssh() {
   local name="${1:-}"
@@ -1150,10 +1115,7 @@ cmd_ssh() {
   echo "  claude --ssh ${VM_SSH_USER}@${ip}"
 }
 
-# ── Command: list ──────────────────────────────────────────────
-
-# cmd_exec <name> '<command>'   Run a command on a runner as the agent user. The name
-# works with or without the prefix; an unknown runner is a clear error, not a crash.
+# cmd_exec <name> '<command>'   Run a command on a runner as the agent user; the name works with or without the prefix.
 cmd_exec() {
   [ -n "${1:-}" ] && [ -n "${2:-}" ] || { echo "Usage: fxa-sandbox-ctl exec <name> '<command>'" >&2; return 1; }
   local n="${1#"${VM_PREFIX}"-}"
@@ -1164,8 +1126,6 @@ cmd_exec() {
 cmd_list() {
   agent_list
 }
-
-# ── Command: logs ──────────────────────────────────────────────
 
 cmd_logs() {
   local name="${1:-}"
@@ -1185,8 +1145,6 @@ cmd_logs() {
 
   agent_logs "$name" "$follow"
 }
-
-# ── Command: stop ──────────────────────────────────────────────
 
 cmd_stop() {
   if [ "${1:-}" = "--all" ]; then
@@ -1210,8 +1168,6 @@ cmd_stop() {
   agent_stop "$name"
 }
 
-# ── Command: secrets ───────────────────────────────────────────
-
 cmd_secrets() {
   local target="${1:-}"
   if [ -z "$target" ]; then
@@ -1222,7 +1178,6 @@ cmd_secrets() {
     return 1
   fi
 
-  # Accept either an absolute path or a worktree name relative to the FxA repo's parent.
   local path
   if [ -d "$target" ]; then
     path="$target"
@@ -1240,8 +1195,6 @@ cmd_secrets() {
   echo "Syncing secrets into ${path}..."
   worktree_copy_secrets "$path"
 }
-
-# ── Command: image ─────────────────────────────────────────────
 
 cmd_image() {
   local subcmd="${1:-}"
@@ -1271,8 +1224,6 @@ cmd_image() {
       ;;
   esac
 }
-
-# ── Command: status ────────────────────────────────────────────
 
 cmd_status() {
   echo "=== FxA Agent Sandbox Status ==="
@@ -1324,8 +1275,6 @@ cmd_status() {
   fi
 }
 
-# ── Command: reap ──────────────────────────────────────────────
-
 # Remove host state for agents whose VM is not running. Do not run it while an
 # agent boots: a VM with no IP yet reads as not running.
 _reap_stale_state() {
@@ -1361,8 +1310,7 @@ cmd_reap() {
   esac
 }
 
-# WRITE: stop <KEY>'s VM; idempotent. Nothing else stops a finished agent, and
-# idle VMs once held every slot. FXA_NO_REAP=1 keeps it for debugging.
+# WRITE: stop <KEY>'s VM; idempotent. Nothing else stops a finished agent. FXA_NO_REAP=1 keeps it for debugging.
 _reap_key() {
   local key="$1"
   if [ "${FXA_NO_REAP:-}" = "1" ]; then echo "$key reap-skipped (FXA_NO_REAP=1)"; return 0; fi
@@ -1377,8 +1325,6 @@ _reap_key() {
   fi
 }
 
-# WRITE: stop every agent VM whose ticket is not inflight, for the cases the reap
-# in `label` misses. A live run is safe: its inflight label covers the whole run.
 # _jira_private_gone <KEY>   The team that runs the key's secret tickets now, in place of jira --private.
 _jira_private_gone() {
   local p="${1%%-*}" t; t="$(pipeline_secret_team "$p" 2>/dev/null || true)"
@@ -1396,6 +1342,7 @@ _jira_name_clash() {
 }
 # _slot_in_pool <worktree path> <pool name>   True when the slot is the pool's (<pool> or <pool>-N).
 _slot_in_pool() { local b="${1##*/}"; [ -n "$2" ] && { [ "$b" = "$2" ] || [[ "$b" =~ ^${2}-[0-9]+$ ]]; }; }
+# WRITE: stop every agent VM whose ticket is not inflight. A live run is safe: its inflight label covers the whole run.
 _reap_stray_vms() {
   if [ "${FXA_NO_REAP:-}" = "1" ]; then echo "reapstray skipped (FXA_NO_REAP=1)"; return 0; fi
   local owned project; owned="$(jira_owning_keys)"
@@ -1704,7 +1651,6 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
   done
   while IFS= read -r line; do [ -n "$line" ] && _work "reap: $line"; done < <(cmd_reap --stray 2>&1)
 
-  # Include inflight keys with a PR (inpr, above).
   local done_keys sweep; done_keys="$(jira_done_keys)"; sweep="${done_keys}${done_keys:+${inpr:+ }}${inpr}"
   for key in $sweep; do
     ids="$(gh_feedback "$key" 2>/dev/null | jq -r '(.comments // [])[].id' | sort)"
@@ -2049,8 +1995,6 @@ _ground_paths() {
     | sed -E 's/[.,;:)]+$//' | sort -u || true
 }
 
-# Write /tmp/fxa-KEY-ground.md, so a grounding pass reads one file instead of a
-# model turn per grep. Read-only; nothing here decides.
 # _frozen_patterns   check-frozen.ts on stdin; prints "<pattern>\t<exclude>" per entry.
 # An entry can span lines, and the TS source doubles each backslash.
 _frozen_patterns() {
@@ -2059,9 +2003,10 @@ _frozen_patterns() {
     s/\\\\/\\/g for $p, $e; print "$p\t$e\n" }'
 }
 
+# Write /tmp/fxa-KEY-ground.md, so a grounding pass reads one file, not a model turn per grep. Read-only; nothing here decides.
 cmd_ground() {
   local key; key="$(_key "$1")"
-  # A skipped ticket with no new text has nothing new to read (passes re-grounded the whole queue).
+  # A skipped ticket with no new text has nothing new to read.
   if [ "${2:-}" != --force ] && [ -f "${PIPE_STATE_DIR:-}/${key}.skipped" ] && ! pipeline_skip_changed "$key" >/dev/null 2>&1; then
     echo "${key}: skipped and unchanged since the skip; nothing to ground (ground ${key} --force reads it anyway)"; return 0
   fi
@@ -2236,7 +2181,6 @@ cmd_label() {
     telemetry_record "$key" >/dev/null 2>&1 || echo "WARN: telemetry_record failed for $key" >&2
     _jira_ready_comment "$key"
   fi
-  # `merged` closes the loop on the ticket: say what landed and what it cost.
   if [ "$state" = "merged" ]; then
     if ! jq -e --arg k "$key" 'select(.issue == $k)' "$PIPE_RUNS_FILE" >/dev/null 2>&1; then
       telemetry_record "$key" >/dev/null 2>&1 || true
@@ -2244,7 +2188,6 @@ cmd_label() {
     local mpr; read -r _ mpr _ <<< "$(gh_pr_state "$key" 2>/dev/null)"
     [ -n "$mpr" ] && [ "$mpr" != "none" ] && mpr="https://github.com/${PIPE_REPO_SLUG:-mozilla/fxa}/pull/${mpr}" || mpr=""
     jira_comment "$key" "$(telemetry_merge_comment "$key" "$mpr")" || echo "WARN: merge comment failed for $key" >&2
-    # Hand the ticket to the approving reviewer and close it.
     jira_close_merged "$key"
   fi
   # Free the branch for a fix round on another slot or a hand checkout. Record
@@ -2256,8 +2199,6 @@ cmd_label() {
   fi
 }
 
-# _jira_ready_comment <KEY>   Tell the ticket its PR is green and ready for review, once
-# per PR: a fix round that turns green again does not say it twice.
 # _feedback_unack <KEY>   Drop the round's acted ids from the seen file, the acted file, and the noted ids,
 # so the quiet precheck wakes a pass for them again.
 _feedback_unack() {
@@ -2268,6 +2209,7 @@ _feedback_unack() {
   rm -f "$acted" "${PIPE_STATE_DIR}/${1}.feedback-noted"
 }
 
+# _jira_ready_comment <KEY>   Tell the ticket its PR is green and ready for review, once per PR.
 _jira_ready_comment() {
   local key="$1" pr mark="${PIPE_STATE_DIR}/${1}.ready-noted"
   read -r _ pr _ <<< "$(gh_pr_state "$key" 2>/dev/null)"
@@ -2592,7 +2534,7 @@ cmd_task() {
       *) echo "ERROR: unknown task option: $1" >&2; return 1 ;;
     esac
   done
-  # A routine run (epic i168): what it runs comes from its claimed row, never from the caller (D7).
+  # A routine run: what it runs comes from its claimed row, never from the caller (D7).
   case "$source" in
     slack) [ -z "$rrun" ] || { echo "ERROR: --routine-run needs --source routine" >&2; return 1; } ;;
     routine) [ -n "$rrun" ] || { echo "ERROR: --source routine needs --routine-run" >&2; return 1; }
@@ -2747,7 +2689,6 @@ cmd_task() {
     [ -n "$(thread_get "$thread" request)" ] || thread_set "$thread" thread "$thread" request "$(sed '/^Earlier messages in this Slack thread/,$d' "$prompt_file")"
     thread_set "$thread" sessions "$(thread_get "$thread" sessions | tr ' ' '\n' | grep -v '^$' | grep -vx "$key" | tr '\n' ' ')${key}"
   fi
-  # A team stack: the resumed session's repos, then any repo picked now.
   [ -n "$resume_from" ] && trees_on "$resume_from" && { trees_carry "$resume_from" "$key" || { _task_abort "$key"; return 1; }; }
   # A team's profile can name the repos a session gets when nobody picks (PIPE_STACK_DEFAULT).
   # Not for a routine run: its repos come only from its row.
@@ -2764,14 +2705,12 @@ cmd_task() {
     [ -n "$resume_from" ] && [ -z "$fresh_pr" ] && targets_carry "$key" "$resume_from"
   fi
   [ -n "$checkout" ] && { _task_checkout "$key" "$checkout" || { _task_abort "$key"; return 1; }; }
-  # Who started it, for the dashboard's conversation view.
   local person; person="$(_session_person "$owner_name" "$owner_image")"
   [ -n "${person%%$'\t'*}" ] && session_set "$key" owner_name "${person%%$'\t'*}"
   # A resume keeps the thread's owner; the turn's asker is the person who wrote (--asker-name).
   local asker="${person%%$'\t'*}"; [ -z "$asker_name" ] || { asker="$(_session_person "$asker_name" "")"; asker="${asker%%$'\t'*}"; }
   asks_role "$key" "$([ -n "$words" ] && [ -s "$words" ] && echo 1 || echo 0)" "$asker"
   [ -n "${person#*$'\t'}" ] && session_set "$key" owner_image "${person#*$'\t'}"
-  # Only a Slack https link is kept.
   [[ "$link" =~ ^https://[a-z0-9.-]+\.slack\.com/archives/[A-Za-z0-9]+/p[0-9]+(\?[A-Za-z0-9_.=\&-]*)?$ ]] && session_set "$key" slack_url "$link"
   # How long the request waited at the session cap: the bot queues it and retries.
   [[ "$queued_s" =~ ^[0-9]{1,6}$ ]] && session_set "$key" queued_s "$queued_s"
@@ -2886,7 +2825,6 @@ _cmd_session_boot() {
   fi
   session_set "$key" base_sha "$sha"
   mkdir -p "$dir"
-  # A team stack: each repo's commit, saved work and pin line (lib/trees.sh).
   rm -f "${dir}/.fxa-trees.tsv" "${dir}/.fxa-trees-untrusted" "${dir}"/.fxa-resume.*.patch "${dir}"/.fxa-resume.*.bundle
   local stack=""; trees_on "$key" && stack=1
   if [ -n "$stack" ]; then
@@ -3128,7 +3066,6 @@ cmd_events() {
   [[ "$since" =~ ^[0-9]+$ ]] || since=0
   local state name tmp lines=0 events="[]" open running=0 act=""
   state="$(session_get "$key" state)"; name="$(worktree_branch_for "$key")"
-  # A boot or finish job that died (a host restart) would leave the state stuck.
   local job; job="$(session_get "$key" job_pid)"
   if [ -n "$job" ] && ! kill -0 "$job" 2>/dev/null; then state="$(_session_job_died "$key" "$state")"; fi
   case "$state" in
@@ -3206,7 +3143,6 @@ cmd_events() {
           [ -n "$nfix" ] && events="$(jq --argjson n "$nfix" 'map(if .type == "turn_end" and .status == "ready" and (.untested | not) then .fixed = $n else . end)' <<< "$events")"
           local tpr; tpr="$(session_get "$key" pr_url)"
           [ -n "$tpr" ] && events="$(jq --arg p "$tpr" 'map(if .type == "turn_end" and .status == "ready" then .pr = $p else . end)' <<< "$events")"
-          # A team stack: each repo, its changed files, what it ships as, and its PR.
           if trees_on "$key"; then
             events="$(jq --argjson t "$(jq -c '((.tree_changes // "") | split(" ") | map(select(test("^[a-z0-9-]+=[0-9]+$")) | split("=") | {(.[0]): (.[1] | tonumber)}) | add // {}) as $cm
                 | [(.trees // [])[] | {name, slug, out, pr: (.pr_url // null), changes: ($cm[.name] // 0)}]' \
@@ -3289,7 +3225,6 @@ $(cat "${q}.sending")"; then cat "${q}.sending" >> "$q"; words_queue "$key" back
 
 cmd_diff() {
   local key="${1:-}"; _session_key "$key" || return 1
-  # A team stack: each repo's diff with its name on the paths, or only --repo's.
   if trees_on "$key"; then
     [ "${2:-}" != --repo ] || [[ "${3:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "usage: diff <key> [--repo owner/name]" >&2; return 2; }
     trees_each "$key" _tree_diff "$key" "$( [ "${2:-}" = --repo ] && echo "$3")"; return 0
@@ -3408,7 +3343,6 @@ _cmd_session_finish() {
 
 _session_finish_one() {
   local key="$1" mode="${2:-}" name deadline tmp pr_url rc create=true
-  # The tree's path and base in a team stack; /workspace and main for one repo.
   local at="${FXA_TREE_PATH:-/workspace}" base="main"; [ -n "${FXA_TREE_PATH:-}" ] && base="$FXA_WORKTREE_BASE"
   # A one-repo routine run's draft PR targets its routine branch (D13); a Slack session keeps main.
   if [ -z "${FXA_TREE_PATH:-}" ] && [ "$(session_get "$key" source)" = routine ]; then
@@ -3489,7 +3423,7 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
   fi
   memory_collect_session "$key" "$name" ship
   local parent; parent="$(mktemp -d)"; tmp="${parent}/${key}"
-  # A Slack session never ships CI config: a role or an earlier turn is not consent (design 512, slice 0).
+  # A Slack session never ships CI config: a role or an earlier turn is not consent.
   FXA_ALLOW_CI_EDITS="" session_checkout "$key" "$tmp" || { session_checkout_remove "$tmp"; rm -rf "$parent"; _session_finish_fail "$key" "could not stage the work" "$mode"; return 1; }
   # Draft, so CODEOWNERS asks nobody yet; finish asks Copilot itself. A person marks it ready.
   # A checked-out PR (task --checkout) is the PR to update: finish never searches for it by branch name.
@@ -3640,8 +3574,6 @@ cmd_session() {
     *) echo "Usage: session list | session show <key> | session times <key> | session boots [days] | session idle-sweep | session prune | session backup | session try --prompt <text> [--then <text>]... [--keep]" >&2; return 1 ;;
   esac
 }
-
-# ── Main dispatch ──────────────────────────────────────────────
 
 # _profile_env   The loaded team's PIPE_* values and what the code derives from them, sorted, so two
 # loads diff line by line (FXA_FXA_RECORD=0 against 1). A secret prints only set or unset.
@@ -3794,7 +3726,6 @@ main() {
     drain)      cmd_drain "$@" ;;
     label)      cmd_label "$@" ;;
     ticket)     cmd_ticket "$@" ;;
-    # jira-state KEY...: save each ticket's assignee and status for the Stats PRs tab (a backfill).
     jira-state) pipeline_require; cmd_jira_state "$@" ;;
     jira-card)  jira_card "$@" ;;
     jira-get)   jira_get "$@" ;;

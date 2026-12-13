@@ -1,10 +1,9 @@
 #!/bin/bash
-# 10-agent-guide.sh — Install agent guide and quick-reference into the golden image
+# 10-agent-guide.sh: install the agent guide and the quick reference into the golden image
 set -euo pipefail
 
 echo "==> Installing VM agent guide and context files..."
 
-# ── Full guide: /etc/vm-agent-guide.md ────────────────────────
 # Built by vm_guide_build (VM_AGENT_GUIDE.md plus guide/pipeline.md) and staged
 # to /tmp/vm-agent-guide.md by the `file` provisioner in fxa-dev.pkr.hcl.
 
@@ -16,9 +15,6 @@ fi
 install -m 0644 /tmp/vm-agent-guide.md /etc/vm-agent-guide.md
 rm -f /tmp/vm-agent-guide.md
 echo "==> Full VM agent guide installed at /etc/vm-agent-guide.md"
-
-# ── Quick reference: /etc/vm-agent-context.md ─────────────────
-# Compact fallback for quick lookups.
 
 cat > /etc/vm-agent-context.md <<'VMCONTEXT'
 # Sandbox VM — Quick Reference

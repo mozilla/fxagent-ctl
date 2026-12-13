@@ -1,5 +1,5 @@
 #!/bin/bash
-# 02-node.sh — Node.js toolchain (node 24, corepack, yarn, nx, pm2)
+# 02-node.sh: Node.js toolchain (node 24, corepack, yarn, nx, pm2)
 set -euo pipefail
 
 NODE_VERSION="24"

@@ -1,5 +1,4 @@
-// Teams part B: the Routines and Memory tabs, on the v1 page fixtures. Most checks port
-// skills/fxa-ctl-dev/page-routine-link.check.sh and page-depfix-routine.check.sh, with the same fixture and the same expected text.
+// Teams part B: the Routines and Memory tabs, on the page fixtures.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 

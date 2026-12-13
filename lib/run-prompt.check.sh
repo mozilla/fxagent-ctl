@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that `run` refuses to boot a VM with no prompt.
-#   bash lib/run-prompt.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

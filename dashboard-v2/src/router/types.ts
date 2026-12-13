@@ -1,5 +1,3 @@
-// The route contract: W1-SHELL writes parse(hash) and format(route) in this folder.
-
 export type ViewId = 'overview' | 'pipeline' | 'sessions' | 'stats' | 'errors' | 'runners' | 'teams';
 
 // The keys that the hash query keeps (#stats/spend?range=7d&src=slack). The router drops the others.

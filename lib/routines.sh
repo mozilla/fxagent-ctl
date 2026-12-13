@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Routines (epic i168, design ai/docs/design-docs/2026-10-17-routines.md): a team's scheduled prompts, in the
-# store (lib/db/006-routines.sql). lib/routine.py is the one validator. Each write checks the version (a stale
+# Routines (design: ai/docs/design-docs/2026-10-17-routines.md): a team's scheduled prompts, in the store
+# (lib/db/006-routines.sql). lib/routine.py is the one validator. Each write checks the version (a stale
 # one exits 2) and writes a team_audit row that names the routine and the changed fields, never the prompt.
 #
 #   routine list <team> | get <id> | history <team> <id> | templates | channels <team> [live|dev]
@@ -34,11 +34,8 @@ _routine_of() {
 ' "$r"
 }
 
-# routine_list <team>   The team's routines, each with its config, next three run times, its live run (claimed or
-# started first, then the newest queued), lives (every live run in that order, each with its heads.fix as fix),
-# its last result, its last 6 results (recent, oldest first), its channel's name when its bot is in it, and the
-# scheduler's last tick (the dashboard warns when it is old).
-# The reading is in lib/routine.py (team_list), which the dashboard calls in-process too.
+# routine_list <team>   The team's routines with their run state, as JSON. The reading is in lib/routine.py
+# (team_list), which the dashboard calls in-process too.
 routine_list() {
   [[ "${1:-}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "ERROR: bad team name" >&2; return 1; }
   _db_ready || return 1
@@ -184,9 +181,9 @@ cmd_routine() {
   esac
 }
 
-# routine_run_read <run> <team>   The claimed run's row ({id, routine_id, team, config, heads}), for cmd_task
-# (D7: ctl reads what to run from the row, never from the caller). Refuses a run of another team, one that
-# is not claimed, or one that already has a session. A store error says so.
+# routine_run_read <run> <team>   The claimed run's row ({id, routine_id, team, config, heads}), for cmd_task:
+# ctl reads what to run from the row, never from the caller. Refuses a run of another team, one that
+# is not claimed, or one that already has a session.
 routine_run_read() {
   _routine_id "$1" || return 1
   local j r; j="$(db_json "SELECT r.id, r.routine_id, t.team, r.state, r.session, r.trigger, r.actor, r.config, r.heads FROM routine_runs r JOIN routines t ON t.id = r.routine_id WHERE r.id = $1;")" \
@@ -279,7 +276,7 @@ _prfix_pr_read() {
     && jq -e '.state and (.number | type == "number")' <<< "$info" >/dev/null 2>&1 && printf '%s\n' "$info"
 }
 
-# _prfix_pr_why <cfg json> <PR json> <url> [head sha]   Why the PR is not this routine's target, as a C2 code: merged,
+# _prfix_pr_why <cfg json> <PR json> <url> [head sha]   Why the PR is not this routine's target, as a code: merged,
 # closed, fork, base, new-commit (not at [head sha]), or target (another repo or author, or a branch name that cannot
 # be used). Nothing when it is the target.
 _prfix_pr_why() {
@@ -303,7 +300,7 @@ _prfix_target() {
 }
 
 # _prfix_text <state> <fix json> <label> [PR ahead]   The public PR comment of a fix row: one fixed host text with its
-# next step, from the state and heads.fix.why (C2), never agent text or a reason. Short SHAs only, no links.
+# next step, from the state and heads.fix.why, never agent text or a reason. Short SHAs only, no links.
 _prfix_text() {
   local l="$3" why wait head sha
   why="$(jq -r '.why // ""' <<< "$2")"; wait="$(jq -r '.wait // ""' <<< "$2")"
@@ -436,12 +433,10 @@ _prfix_live_session() {
 }
 
 # _prfix_consider <routine id> <cfg json> <PR json> <now>   One PR of the sweep. Exit 3 when the budget is used.
-# A PR with a live fix row or a live session is skipped. A label from a person with no write access, on a fork or a base
-# branch, with CI not red, or on a head whose run ended with a result is rejected (_prfix_reject); a BLEnder one is dropped.
-# Label signal: the newest 'labeled' event of the routine's label, by a User with admin, maintain or write permission,
-# newer than the head commit and the end of the last run on the PR. BLEnder signal (no label): the newest comment of a Bot
-# with exactly the blender_login that holds the blender_mention, newer than both, and never on an App head (the App's fix
-# commit), where only a person's label counts. A read that fails, times out or is not JSON: no signal.
+# Label signal: the newest 'labeled' event of the routine's label, by a User with write access, newer than the head
+# commit and the end of the last run on the PR. BLEnder signal (no label): the newest comment of the blender_login Bot
+# that holds the blender_mention, newer than both, and never on the App's own fix commit.
+# A person's label that cannot start a run is rejected with a comment; a BLEnder one is dropped. A failed read: no signal.
 _prfix_consider() {
   local rid="$1" cfg="$2" pr="$3" now="$4" repo num head url lab red label hat lend since ev login at perm pw trigger actor blogin mention c cid="" why
   # The fields in one jq, on stdin (a PR with its checks can pass Linux's 128 KiB argument limit); \x1f keeps an empty field.
@@ -454,7 +449,6 @@ _prfix_consider() {
   red="$(_prfix_red "$pr")"
   if [ "$lab" = true ]; then [ "$red" != pending ] || return 0
   else [ "$red" = red ] || return 0; fi
-  # A request must be newer than the head commit.
   _prfix_left || return 3
   hat="$(_prfix_gh api "repos/${repo}/commits/${head}" --jq '.commit.committer.date | fromdateiso8601')" && [[ "$hat" =~ ^[0-9]{9,11}$ ]] || return 0
   lend="$(db_value "SELECT coalesce(max(ended_at), 0) FROM routine_runs WHERE routine_id = ${rid} AND json_extract(heads, '$.fix.pr') = ${num}
@@ -807,7 +801,7 @@ inv_sweep() {
   done < <(jq -c '.[]' <<< "$rows")
 }
 
-# ── The tick (slice 3): the bot calls `routine tick --env live|dev` every 60 s (D4, D5) ──
+# ── The tick: the bot calls `routine tick --env live|dev` every 60 s ──
 
 # The clock: FXA_ROUTINE_NOW in a check, else the host's.
 _routine_now() { if [[ "${FXA_ROUTINE_NOW:-}" =~ ^[0-9]{9,11}$ ]]; then echo "$FXA_ROUTINE_NOW"; else date +%s; fi; }
@@ -831,7 +825,6 @@ _routine_team_paused() {
 }
 # _routine_sessions_paused   The operator's sessions pause reason, or nothing.
 _routine_sessions_paused() { local w=""; w="$(sessions_paused 2>/dev/null)" || w=""; printf '%s' "$w"; }
-# _routine_free_slots   Session slots left under the cap.
 _routine_free_slots() {
   local f live=0; for f in "$SESSION_DIR"/agent-*.json; do [ -f "$f" ] && session_live "$(basename "$f" .json)" && live=$((live + 1)); done
   echo $(( $(_session_cap) - live ))
@@ -844,7 +837,7 @@ _routine_team_state() {
   elif pipeline_folder_teams | grep -qx "$1"; then echo active; fi
 }
 # _routine_post <routine> <reason>   true unless the last posted skip of this routine had the same reason and no
-# result came after it (D23).
+# result came after it.
 _routine_post() {
   local last; last="$(db_value "SELECT state || char(9) || coalesce(reason, '') FROM routine_runs WHERE routine_id = $1 AND ((posted = 1 AND state IN ('skipped','failed')) OR state IN ('ok','report','nochange')) ORDER BY id DESC LIMIT 1;")" || return 1
   case "$last" in skipped$'\t'"$2"|failed$'\t'"$2") echo false ;; *) echo true ;; esac
@@ -879,11 +872,8 @@ _routine_run_info() {
     since: (if $s == "" then null else ($s | tonumber) end)}' <<< "$3"
 }
 
-# routine_tick --env <live|dev> [--resume]   One pass: heartbeat, reconcile, then each routine of that env's latest period.
-# --resume (the bot's first tick after a start) also answers each run a dead bot claimed but never started.
-# Answers {"runs": [...], "skips": [...]} for the bot. A store error answers nothing and exits 1.
-# _routine_recheck <team> <cfg file>   The saved routine against the team as it is now (D8: a team that
-# turns private, or a channel unbound since the save): the first refusal, or nothing. A team that does not load refuses.
+# _routine_recheck <team> <cfg file>   The saved routine against the team as it is now (a team that turns
+# private, or a channel unbound since the save): the first refusal, or nothing. A team that does not load refuses.
 _routine_recheck() {
   local prof err rc=0
   prof="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")" || { echo "the team does not load"; return 0; }
@@ -896,7 +886,7 @@ _routine_recheck() {
 }
 
 # _routine_quiet <why>   True for a recheck refusal whose skip must not post: the channel itself, or a team that
-# does not load (its channels are unknown). Other refusals post once, as any skip (D23).
+# does not load (its channels are unknown). Other refusals post once, as any skip.
 _routine_quiet() { case "$1" in "the team does not load"|*"passes its checks: channel:"*) return 0 ;; *) return 1 ;; esac; }
 
 # A claimed fix row's actor and fix on its runs entry, from the row ($q, with .data) and its heads.fix ($x).
@@ -913,6 +903,9 @@ _routine_q_fields() {
     (.fix // "" | fromjson? // "" | if . == "" then "" else tojson end), ($d.channel // "")] | map(tostring) | join("\u001f")' <<< "$1"
 }
 
+# routine_tick --env <live|dev> [--resume]   One pass: heartbeat, reconcile, then each routine of that env's latest period.
+# --resume (the bot's first tick after a start) also answers each run a dead bot claimed but never started.
+# Answers {"runs": [...], "skips": [...]} for the bot. A store error answers nothing and exits 1.
 routine_tick() {
   [ "${1:-}" = --env ] && [[ "${2:-}" =~ ^(live|dev)$ ]] && [[ "${3:-}" =~ ^(--resume)?$ ]] && [ $# -le 3 ] \
     || { echo "usage: routine tick --env live|dev [--resume]" >&2; return 1; }
@@ -969,12 +962,11 @@ routine_tick() {
     fi
     # The slot gate as for a scheduled run: it waits queued (and reconcile fails it after 60 min).
     [ "$free" -ge 2 ] || continue
-    # The saved routine against its team as it is now (D8), as for a scheduled run.
     printf '%s' "$qd" > "$f"; qwhy="$(_routine_recheck "$qt" "$f")"
     if [ -n "$qwhy" ]; then
       [ "$(db_value "UPDATE routine_runs SET state = 'skipped', reason = $(db_q "$qwhy"), ended_at = $now WHERE id = $qid AND state = 'queued'; SELECT changes();")" = 1 ] || continue
       qpost=false; _routine_quiet "$qwhy" || qpost="$(_routine_post "$qrid" "$qwhy")" || qpost=false
-      [ -n "$qch" ] || qpost=false   # no channel: History only (D32)
+      [ -n "$qch" ] || qpost=false   # no channel: History only
       skips="$(jq -c --argjson q "$q" --arg why "$qwhy" --argjson post "$qpost" --argjson i "$(_routine_run_info "$qrid" "$qt" "$qd")" \
         '. + [{run: $q.id, routine: $q.routine_id, team: $q.team, name: ($q.data | fromjson | .name), channel: ($q.data | fromjson | .channel), template: $i.template, private: $i.private, reason: $why, next: null, post: $post}]' <<< "$skips")"
       continue
@@ -1013,7 +1005,7 @@ routine_tick() {
     n="$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $id AND period = $(db_q "$period");")" || { rm -f "$f"; echo "$_ROUTINE_STORE" >&2; return 1; }
     [ "$n" = 0 ] || continue
     age=$((now - at))
-    # A late period is not caught up (D17).
+    # A late period is not caught up.
     if [ "$age" -gt 3600 ]; then
       db_exec "INSERT OR IGNORE INTO routine_runs (routine_id, period, trigger, state, reason, ended_at) VALUES ($id, $(db_q "$period"), 'schedule', 'missed', 'the tick did not run within 60 min of the time', $now);" >/dev/null
       continue
@@ -1041,7 +1033,7 @@ routine_tick() {
     if [ -z "$why" ] && [ "$(jq -r '.skip_no_commits != false' <<< "$cfg")" = true ] \
         && [ "$(jq -r --argjson c "$cfg" 'if $c.watch then [.[$c.watch]] else [.[]] end | map(.start == .head) | all' <<< "$heads")" = true ]; then why="no new commits since the last run"; fi
     if [ -z "$why" ] && [ "$free" -lt 2 ]; then
-      # Waiting for a slot stays unclaimed; 30 min after the time it fails (D16).
+      # Waiting for a slot stays unclaimed; 30 min after the time it fails.
       [ "$age" -ge 1800 ] || continue
       why="no runner free"; st=failed
     elif [ -n "$why" ]; then st=skipped
@@ -1053,7 +1045,7 @@ routine_tick() {
       WHERE '$st' != 'claimed' OR NOT EXISTS (SELECT 1 FROM routine_runs WHERE routine_id = $id AND state IN (${_ROUTINE_LIVE_STATES}));
       SELECT changes() || '|' || last_insert_rowid();")" \
       || { rm -f "$f"; echo "$_ROUTINE_STORE" >&2; return 1; }
-    # Only the tick whose INSERT wrote the row answers it: two ticks at once answer one run (D15).
+    # Only the tick whose INSERT wrote the row answers it: two ticks at once answer one run.
     [ "${n%%|*}" = 1 ] || continue
     if [ "$st" = claimed ]; then
       free=$((free - 1))
@@ -1065,8 +1057,7 @@ routine_tick() {
       # The channel may no longer be one the team's results can go to, also when an earlier gate gave the reason.
       [ -n "$recheck" ] || recheck="$(_routine_recheck "$team" "$f")"
       [ -z "$recheck" ] || ! _routine_quiet "$recheck" || post=false
-      jq -e '.channel // empty' <<< "$cfg" >/dev/null || post=false   # no channel: History only (D32)
-      # template and private: the bot checks the channel before it posts a skip too (D8).
+      jq -e '.channel // empty' <<< "$cfg" >/dev/null || post=false   # no channel: History only
       skips="$(jq -c --argjson id "${n#*|}" --argjson rid "$id" --arg t "$team" --argjson c "$cfg" --arg why "$why" --arg next "$next" --argjson post "$post" \
         --argjson i "$(_routine_run_info "$id" "$team" "$cfg")" \
         '. + [{run: $id, routine: $rid, team: $t, name: $c.name, channel: $c.channel, template: $i.template, private: $i.private, reason: $why, next: (if $next == "" then null else ($next | tonumber) end), post: $post}]' <<< "$skips")"
@@ -1097,11 +1088,10 @@ _prfix_end() {
   else echo "$3"; fi
 }
 
-# routine_reconcile <now> <env>   Live runs of that env's routines (the other env's bot has other session records), from their session records (D14): a run the bot never reported on still
-# ends. pr_open or a pr_url is ok with that PR; a session that is gone, unreadable, paused, stopped or failed with
-# no done call fails (a paused one is stopped first: nobody will answer it); a started run past 120 min is stopped
-# and fails; a claimed run with no session after 10 min, or a queued one with no free runner after 60, fails. Each change is one
-# UPDATE guarded on the state it read, so a done call or a second tick at the same time cannot be undone.
+# routine_reconcile <now> <env>   End the live runs of that env's routines that the bot never reported on, from their
+# session records. A PR is ok; a session that is gone or ended with no result fails; so does a started run past 120 min,
+# a claimed one with no session after 10 min, and a queued one after 60 min.
+# Each change is one UPDATE guarded on the state it read, so a done call or a second tick cannot be undone.
 routine_reconcile() {
   local now="$1" env="$2" rows r id st sess since rec sst pr why free="" fix inv
   rows="$(db_json "SELECT r.id AS id, r.state AS state, coalesce(r.session, '') AS session, coalesce(r.started_at, 0) AS since, r.heads->'fix' AS fix,
@@ -1219,7 +1209,7 @@ _routine_session_cost() {
 
 # routine done <run> --state ok|report|nochange|failed|stopped [--session <key>] [--pr <url>] [--reason <text>]
 #   [--report-file <f>]   The bot's result. Idempotent: a run in an end state does not change. A report goes
-#   through lib/pii_guard.py: a finding answers post false, and the report stays only in the row (D10).
+#   through lib/pii_guard.py: a finding answers post false, and the report stays only in the row.
 #   Answers {changed, state, post, next}. A fix run's state comes from heads.fix (_prfix_end), and the answer adds
 #   fix {pr, url, sha, why}; its state can be one ctl wrote first (stopped or skipped).
 routine_done() {
@@ -1253,7 +1243,7 @@ routine_done() {
   local next="" f; f="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")"
   if jq -e '.data' <<< "$r" >/dev/null 2>&1; then jq -r .data <<< "$r" > "$f"; next="$(_ROUTINE_PY due "$f" "$(_routine_now)" 2>/dev/null | jq -r '.next // empty' 2>/dev/null)" || next=""; fi
   local post=true report="" n guard="state IN (${_ROUTINE_LIVE_STATES})" nochan=""
-  # A run of a routine with no channel posts nothing: its results are in History only (D32). The run's own
+  # A run of a routine with no channel posts nothing: its results are in History only. The run's own
   # config decides, as for its start, so a channel edit or a delete during the run does not change it.
   jq -e '(.cfg // "{}") | fromjson | has("channel") | not' <<< "$r" >/dev/null 2>&1 && nochan=1
   # A run with no session: guarded in the UPDATE too, so a session that took it meanwhile keeps it.
@@ -1378,18 +1368,18 @@ _routine_file_findings() {
   else printf '%s: %s finding(s) for tickets (%s listed).%s\n' "$name" "$n" "$listed" "$out"; fi
 }
 
-# routine posted <run>   The bot posted this skip: a later skip with the same reason stays quiet (D23).
+# routine posted <run>   The bot posted this skip: a later skip with the same reason stays quiet.
 routine_posted() {
   _routine_id "${1:-}" || return 1
   local n; n="$(db_value "UPDATE routine_runs SET posted = 1 WHERE id = $1 AND state IN ('skipped','failed'); SELECT changes();")" || n=""
   case "$n" in 1) echo "posted ${1}" ;; 0) echo "ERROR: routine run $1 is not a skip or a failure" >&2; return 1 ;; *) echo "$_ROUTINE_STORE" >&2; return 1 ;; esac
 }
 
-# routine run-now <team> <id> [<PR url>]   Queue a manual run (period manual-<epoch second>, D15) when no run of the routine
+# routine run-now <team> <id> [<PR url>]   Queue a manual run (period manual-<epoch second>) when no run of the routine
 # is live: the next tick hands it to the bot. The team's gates still apply; the routine's pause and the
 # no-new-commits rule do not (an admin asked for it). One guarded INSERT: two admins at once queue one run.
 # A pr-label routine takes a PR instead: its run is 'pr-<n>-<head sha>', so UNIQUE is the guard (one run for each
-# head, D4), and other live rows of the routine do not block it.
+# head), and other live rows of the routine do not block it.
 routine_runnow() {
   local team="$1" id="$2" pr="${3:-}" row cfg why tp now heads n
   row="$(_routine_of "$team" "$id")" || return 1

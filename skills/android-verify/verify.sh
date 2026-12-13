@@ -59,8 +59,7 @@ rec_stop() {
     && row INFO "video: $out" || row WARN "recording: the combine failed (see $R)"
 }
 
-# _pw_passed <exit> <log>   Playwright passed: it exited 0, and its summary has a passed count and no
-# failed one. A grep for "1 passed" alone took "1 failed, 1 passed" as a pass, and "2 passed" as a fail.
+# _pw_passed <exit> <log>   Playwright passed: it exited 0, and its summary has a passed count and no failed or flaky one.
 _pw_passed() { [ "$1" = 0 ] && grep -qE '^ *[0-9]+ passed' "$2" && ! grep -qE '^ *[0-9]+ (failed|flaky)' "$2"; }
 
 run() {
@@ -70,8 +69,8 @@ run() {
   ( cd "$FXA/packages/functional-tests" && env "${vars[@]}" \
       timeout 600 ${x[@]+"${x[@]}"} npx playwright test "$spec" --project=local --reporter=list ) > "/tmp/android-verify-$1.log" 2>&1 || rc=$?
   [ -n "$record" ] && rec_stop "$1"
-  # Per try: the next try's reset clears the device log. The page's pairing lines too, since
-  # "Unexpected state change: complete" was how a dropped state showed.
+  # Per try: the next try's reset clears the device log. The page's pairing lines too: a dropped state shows as
+  # "Unexpected state change: complete".
   adb logcat -d -v time 2>/dev/null | grep -E 'FirefoxAccountStateMachine|mozac-fxawebchannel|fxa_client|Firefox WebChannel|pairing message|state change' \
     | tail -300 > "$MEDIA/android-${spec}-try$1-logcat.txt" && row INFO "logcat: $MEDIA/android-${spec}-try$1-logcat.txt"
   cp "/tmp/android-verify-$1.log" "$MEDIA/android-${spec}-try$1-spec.log"

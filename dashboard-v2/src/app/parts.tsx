@@ -1,4 +1,3 @@
-// Small shell parts: the icons, the section error boundary, and the formatters the shell needs.
 import { Component, type ReactNode } from 'react';
 import type { ViewId } from '../router/types';
 
@@ -26,7 +25,7 @@ export const ICON = {
 };
 
 type BoundaryProps = { children: ReactNode };
-// The v1 safeRender: one section fails alone, and says how to recover.
+// One section fails alone, and says how to recover.
 export class Boundary extends Component<BoundaryProps, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) {

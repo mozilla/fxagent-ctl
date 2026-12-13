@@ -1,4 +1,4 @@
-// The hash router: #view/tab/sel/rid?query. parse keeps the v1 route() rules; format writes the canonical hash.
+// The hash router: #view/tab/sel/rid?query. format writes the canonical hash.
 import { viewOf } from '../app/views';
 import type { QueryKey, Route, ViewId } from './types';
 
@@ -19,7 +19,7 @@ const dec = (s: string | undefined) => {
 
 export const HOME: Route = { view: 'overview', tab: '', sel: '', rid: '', query: {} };
 
-// prev gives the v1 rule that an unknown tab keeps the current tab of the same view.
+// prev: an unknown tab keeps the current tab of the same view.
 export function parse(hash: string, prev: Route = HOME): Route {
   const [path = '', qs = ''] = hash.replace(/^#/, '').split('?');
   const [v = '', sub = '', sel = '', rid = ''] = path.split('/');

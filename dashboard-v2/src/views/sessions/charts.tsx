@@ -1,4 +1,3 @@
-// The Sessions view's pictures: the session timeline, the countdown rings, usage by model, and the Answers columns.
 import { Gantt } from '../../charts';
 import type { GanttMark, GanttRow } from '../../charts';
 import { ChartFrame, Frame, NoData, useChartKeys, useWidth } from '../../charts/frame';
@@ -38,7 +37,6 @@ export function Timeline({ chain, now, maxRun, pauseAt, sel }: { chain: J[]; now
   );
 }
 
-// A countdown ring with the time left as text inside it.
 export function Ring({ left, total, label }: { left: number; total: number; label: string }) {
   const r = 17, c = 2 * Math.PI * r, f = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0;
   const tone: Tone = left < 300 ? 'warn' : 'info';

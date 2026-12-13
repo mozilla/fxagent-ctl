@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the pipeline health facts the Board reads: the 24 h launch budget and when it frees,
 # the pass lock age, the pass timer, and the round cap.
-#   bash lib/pipeline-health.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

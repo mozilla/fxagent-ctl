@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for prove.sh: it proves a check that catches the change, rejects one that
 # does not, handles a new file, and always restores the files and leaves the index alone.
-#   bash skills/fxa-ctl-dev/prove.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

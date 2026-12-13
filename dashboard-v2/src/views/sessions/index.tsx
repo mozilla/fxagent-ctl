@@ -1,4 +1,3 @@
-// The Sessions view's chunk: the frame or Answers, the side list with its Person and Team filters, and the details.
 import { memo } from 'react';
 import type { ViewChunk } from '../../app/views';
 import { teamLabel } from '../../model/teams';

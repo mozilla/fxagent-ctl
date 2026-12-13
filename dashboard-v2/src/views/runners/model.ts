@@ -1,4 +1,3 @@
-// The Sandboxes view logic that src/model does not hold, ported from the retired v1 dashboard (sbCards, renderSbList, sbDetails, renderSbDone).
 import { ago, plural, usd } from '../../format';
 import { AGENTS, LIVE_SESSION, STATE, STATS, TEAM_ADMIN, type J } from '../../model/base';
 import { ovFloor, sbRows } from '../../model/floor';

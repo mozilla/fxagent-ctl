@@ -1,4 +1,3 @@
-// The Teams rules of the retired v1 dashboard with no React: the side list, the cells, the banner, and the record forms.
 import type { SideGroup, SideItem } from '../../app/store';
 import { ago, plural, prUrl, usd } from '../../format';
 import { ERRS, type J, memo, TEAMS, TEAM_RE } from '../../model/base';
@@ -37,7 +36,7 @@ export const repoShip = (r: J): [string, string, string] =>
 export const runPr = (r: J, repo: string): null | { label: string; href: string } =>
   r.pr ? { label: r.prn != null ? `PR #${r.prn}` : 'PR', href: prUrl(r.prn, r.prr || repo) } : null;
 
-// The text that the side search matches (v1 teamMatch).
+// The text that the side search matches.
 export const teamFind = (t: J) => [t.profile, t.label, ...(t.repos ?? []).map((r: J) => r.slug), ...(t.mcp ?? []), ...(t.access?.jira ?? [])].join(' ');
 export const teamSort = (a: J, b: J) => Number(!!teamLevel(b)) - Number(!!teamLevel(a)) || teamName(a).localeCompare(teamName(b));
 

@@ -26,7 +26,7 @@ except ImportError:
 RING_MAX, QUEUE_MAX, MAX_KEYS = 5000, 512, 8
 RETENTION_S, MAX_LIFE_S, PING_S, TAIL_S, FLOW_S, SEEN_S, STATS_DELAY_S, ERRORS_S = 300, 900, 15, 5, 60, 60, 5, 60
 STATS_TABLES = {"runs", "passes", "job_costs", "llm"}
-# The tables that only a team admin reads (routines are admins only, D1); a record admin gets the rows of their teams,
+# The tables that only a team admin reads (routines are admins only); a record admin gets the rows of their teams,
 # but not team_audit: /api/teams/<t>/audit is for team admins only.
 ADMIN_TABLES = {"routines", "routine_runs", "routine_tick", "team_audit"}
 STATS_PARTS = ("prs", "prs_at", "llm", "load", "pipeline", "memory", "tickets", "kinds", "models", "ranges", "team_passes", "top", "weeks")

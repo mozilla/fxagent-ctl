@@ -1,4 +1,3 @@
-// The Done tab (v1 doneHtml): tiles, the line, the merges per week, and the table, which sorts by column.
 import { memo, useMemo, useState } from 'react';
 import { BarList, StripPlot } from '../../charts';
 import { days, jiraHref, prUrl, usd } from '../../format';

@@ -1,4 +1,3 @@
-// The status bar, the alerts strip, and the tab title and favicon.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Alert, Health } from '../model';
 import type { FeedName, Store } from '../store/types';

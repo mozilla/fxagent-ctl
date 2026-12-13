@@ -1,4 +1,3 @@
-// The Sandboxes view logic on the v1 page fixtures, with the numbers of the v1 checks (page-sb.check.sh, page.check.sh).
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { snapshotActions, teamsAction, viewerAction } from '../../live/poll';
@@ -17,7 +16,7 @@ function rel(v: J): J {
   return !m ? v : m[1] === 'epoch' ? NOW + Number(m[2]) : new Date((NOW + Number(m[2])) * 1000).toISOString();
 }
 const fixture = (n: string) => rel(JSON.parse(readFileSync(new URL(`../../../../skills/fxa-ctl-dev/page-fixture-${n}.json`, import.meta.url), 'utf8')));
-// The store as the poller builds it; edit changes the fixture first, as a v1 check edits AGENTS.
+// The store as the poller builds it; edit changes the fixture first.
 function storeOf(n: string, edit: (fx: J) => void = () => {}): State {
   const fx = fixture(n);
   edit(fx);

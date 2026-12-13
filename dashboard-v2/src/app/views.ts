@@ -1,4 +1,3 @@
-// The view registry: the v1 VIEWS list, with the panels that each view shows.
 import type { ComponentType, ReactNode } from 'react';
 import type { ViewId } from '../router/types';
 import type { Store } from '../store/types';
@@ -15,7 +14,7 @@ export type ViewDef = {
   tabs: { id: string; label: string }[];
   side: boolean;
   right: boolean;
-  // Tabs that show neither panel (v1 body.bare).
+  // Tabs that show neither panel.
   bareTabs: string[];
   // The view's chunk, as () => import('../views/<view>'); it loads on the first visit.
   load?: () => Promise<{ default: ViewChunk }>;
@@ -55,5 +54,5 @@ export const VIEWS: ViewDef[] = [
   },
 ];
 
-// An unknown view goes to Overview, as in v1.
+// An unknown view goes to Overview.
 export const viewOf = (id: string): ViewDef => VIEWS.find((v) => v.id === id) ?? VIEWS[0]!;

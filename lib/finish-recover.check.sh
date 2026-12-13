@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that a recovery finish (finish --worktree) records its PR in the run's launch
 # log, so progress and the dashboard stop showing the old error.
-#   bash lib/finish-recover.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

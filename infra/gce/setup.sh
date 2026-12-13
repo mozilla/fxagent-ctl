@@ -1,5 +1,5 @@
 #!/bin/bash
-# infra/gce/setup.sh — one-time network for GCE runners. Idempotent.
+# infra/gce/setup.sh: one-time network for GCE runners. Idempotent.
 # Runners get no external IP and no service account. Egress is Cloud NAT.
 # Inbound is ssh from the IAP range only.
 set -euo pipefail
@@ -23,10 +23,8 @@ g compute firewall-rules describe "$NET-allow-iap-ssh" >/dev/null 2>&1 \
        --direction INGRESS --allow tcp:22 --source-ranges 35.235.240.0/20
 echo "ok: network $NET in $REGION"
 
-# Manager service account. The laptop impersonates it (no key file): runners
-# and their ssh-key metadata, the IAP tunnel, and the state bucket only.
-# The operator mints its tokens, so a cron pass no longer dies with the
-# operator's SSO session. Image builds stay on the operator's own account.
+# Manager service account, which the laptop impersonates (no key file): runners and their ssh-key metadata, the IAP tunnel, and the state bucket only.
+# The operator mints its tokens, so a cron pass does not die with the operator's SSO session. Image builds stay on the operator's own account.
 SA="fxa-ai-fixme-manager@${FXA_GCE_PROJECT}.iam.gserviceaccount.com"
 OP="${FXA_GCE_OPERATOR:-$(gcloud config get-value account 2>/dev/null)}"
 g iam service-accounts describe "$SA" >/dev/null 2>&1 \

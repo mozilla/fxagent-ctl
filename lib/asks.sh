@@ -1,16 +1,13 @@
 #!/bin/bash
-# asks.sh: actions the agent asks the host for. The agent ends a turn with 'host: <action> <args>' lines
-# (_SESSION_FIN_JQ puts them in the turn end's .asks). The host runs each one only when a team admin
-# started that turn and that admin's own words of the turn name the action and its target (words_match).
-# Otherwise a team admin's tap on a card can allow it. The host tells the agent the result in a host note.
-# The runner never holds a token.
+# asks.sh: host actions the agent asks for with 'host: <action> <args>' lines at the end of a turn.
+# The host runs one only when a team admin's own words of that turn name the action and its target,
+# or a team admin taps its card. The runner never holds a token.
 
 _ASKS_MAX=20
 _ASKS_PR_RE='^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)$'
 
-# asks_role <key> <admin 1|0> <name> [queued]   Who asked for the next turn. A turn from the queue takes
-# the lowest role of the messages in it, so one message from a non-admin keeps the whole turn from asking.
-# Call it before the message goes into the queue.
+# asks_role <key> <admin 1|0> <name> [queued]   Who asked for the next turn. Call it before the message goes into the queue.
+# A queued turn takes the lowest role of its messages: one non-admin message keeps the whole turn from asking.
 asks_role() {
   local key="$1" adm="${2:-0}" who="${3:-}" q="${SESSION_DIR}/${1}.queue"
   [ "$adm" = 1 ] || adm=0
@@ -24,8 +21,7 @@ asks_from_queue() {
   session_set "$1" turn_admin "$(session_get "$1" q_admin)" turn_asker "$(session_get "$1" q_asker)" q_admin "" q_asker ""
 }
 
-# asks_take <key> <events json>   A turn end's asks, with the role of the turn that wrote them, go to the
-# asks job. The caller runs this once for each transcript line (the history cursor guards a re-read).
+# asks_take <key> <events json>   Queue a turn end's asks, with the role of that turn, for the asks job.
 asks_take() {
   local key="$1" asks f="${SESSION_DIR}/${1}.asks.jsonl"
   # A 'target' line is lib/targets.sh's (targets_events).
@@ -33,8 +29,7 @@ asks_take() {
   [ "$asks" != '[]' ] || return 0
   jq -nc --argjson a "$asks" --arg adm "$(session_get "$key" turn_admin)" --arg who "$(session_get "$key" turn_asker)" \
     --argjson turn "$(words_turn "$key")" '{at: now, admin: ($adm == "1"), who: $who, turn: $turn, asks: $a}' >> "$f"
-  # A plain command with &, never "a || b &": that runs the list in a subshell, which waits for the job and keeps
-  # the caller's stdio open, so the bot's call waits until the job ends.
+  # A plain command with &, never "a || b &": that subshell keeps the caller's stdio open, so the bot's call waits for the job.
   [ -n "${_ASKS_NO_JOB:-}" ] || _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session asks "$key"
   return 0
 }
@@ -45,16 +40,14 @@ _ask_bg() {
   return 0
 }
 
-# _ask_run <cmd...>   The last 3 lines of an ask, as one line. Through a file, not a pipe: a job that the ask
-# starts in the background can keep a pipe open, and the bot's confirm then waits until its timeout.
+# _ask_run <cmd...>   The last 3 lines of an ask, as one line. Through a file: a background job of the ask can hold a pipe open.
 _ask_run() {
   local t; t="$(mktemp)"
   "$@" > "$t" 2>&1 < /dev/null || true
   tail -3 "$t" | tr '\n' ' ' | sed 's/ *$//'; rm -f "$t"
 }
 
-# session_asks <key>   The asks job: run each waiting ask, log who asked, and queue one host note with the
-# results for the agent's next turn. One job at a time; a second start leaves the work to the first.
+# session_asks <key>   The asks job: run each waiting ask, log who asked, queue one host note with the results. One job at a time.
 session_asks() {
   local key="$1" f="${SESSION_DIR}/${1}.asks.jsonl" lock="${SESSION_DIR}/${1}.asks.lock" row line out note="" adm who n turn
   mkdir "$lock" 2>/dev/null || return 0
@@ -94,8 +87,7 @@ session_asks() {
   printf '(Host: the results of your host lines.\n%s Tell the engineer the result in one line, then go on with the request.)\n\n' "$note" >> "${SESSION_DIR}/${key}.queue"
 }
 
-# asks_gate <admin 1|0> <who> <line>   The checks that need no session: the action list, the role, and
-# the team's record for a repo. Prints the refusal and fails; silent when the ask may run.
+# asks_gate <admin 1|0> <who> <line>   The checks that need no session. Prints the refusal and fails; silent when the ask may run.
 asks_gate() {
   local adm="$1" who="${2:-someone}" action rest
   read -r action rest <<< "$3"
@@ -223,10 +215,8 @@ _ask_gh() {
   esac
 }
 
-# _ask_repo <key> <owner/repo>   Clone one of the team's repos into the running sandbox at its record path. The
-# host clones it, with the App's read token for a private repo, and ships the tree: no token enters the runner.
-# A work repo joins a team stack's trees and ships as they do; any other repo, or a work repo in a one-repo
-# session (which ships only its own repo), is read-only.
+# _ask_repo <key> <owner/repo>   Clone a team repo into the running sandbox. The host clones and ships the tree: no token enters the runner.
+# A work repo joins a team stack's trees; any other repo, or a work repo in a one-repo session, is read-only.
 _ask_repo() {
   local key="$1" slug path role base name dir tok="" sha leaf
   read -r slug path role base <<< "$(_asks_repo_row "$2")"
@@ -275,8 +265,7 @@ _ask_jira_comment() {
   echo "done: posted a comment on ${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}/browse/$2"
 }
 
-# _ask_rerun <slug> <PR URL>   Rerun every failed job on the PR's head: GitHub Actions as the App,
-# CircleCI with the host's CircleCI token.
+# _ask_rerun <slug> <PR URL>   Rerun every failed job on the PR's head, on GitHub Actions and CircleCI.
 _ask_rerun() {
   local slug="$1" url="$2" json name link run path wf ct="" runs="" wfs="" n=0
   json="$(gh pr view "$url" --json statusCheckRollup 2>/dev/null)" || { echo "failed: could not read the checks of ${url}."; return 1; }
@@ -298,10 +287,8 @@ _ask_rerun() {
   echo "done: reran the failed jobs of ${n} CI run(s) on ${url}."
 }
 
-# A release ask: 'release train=<N> [sha=..] [dry_run=true|false]' (the plan picks the tag) or
-# 'smoke tag=<tag> [environment=stage|production]'.
-# It dispatches only the workflows the team record names, on the team's work repo; the workflow does every release
-# check itself.
+# A release ask: 'release train=<N> [sha=..] [dry_run=true|false]' or 'smoke tag=<tag> [environment=stage|production]'.
+# It dispatches only the workflows the team record names, on the team's work repo; the workflow does every release check.
 _ASK_RELEASE_KEYS='train sha dry_run flagged'
 
 # _ask_release_inputs <line>   The workflow inputs, one "key=value" a line; fails with the refusal.
@@ -511,7 +498,6 @@ _ask_point() {
   read -r root train tag head _ <<< "$p"
   branch="point/${tag}"
   github_app_enabled 2>/dev/null || { echo "refused: the GitHub App is not set up on this host."; return 1; }
-  # Pass 1: each cherry-pick as a local commit. Nothing leaves the host.
   out="$(_ask_point_picks "$root" "$train" "$head" $(cut -d' ' -f5- <<< "$p"))" || { echo "$out"; return 1; }
   local -a picks=()
   while read -r c parent; do
@@ -520,7 +506,7 @@ _ask_point() {
   [ "${#picks[@]}" -gt 0 ] || { echo "refused: train-${train} already has every commit:${skip}."; return 1; }
   d="$(mktemp -d)/wt"
   git -C "$root" worktree add -q --no-checkout --detach "$d" "$head" >/dev/null 2>&1 || { echo "failed: the host could not make a worktree."; return 1; }
-  # Pass 2: the same commits, each signed by the App through the API.
+  # The same commits again, each signed by the App through the API.
   parent="$head"
   for c in "${picks[@]}"; do
     git -C "$d" read-tree "$c" && parent="$(github_app_commit "$d" "$branch" "$parent" "$(git -C "$d" log -1 --format=%B "$c")" 2>/dev/null)" && [ -n "$parent" ] || {
@@ -641,7 +627,7 @@ _ask_pii() {
 
 # _asks_card <key> <who> <line>   An ask that no team admin's own words allowed: a card in the thread that a team
 # admin can allow with one tap. The host reads the target (and a comment's body, masked) now and keeps them,
-# so a tap runs exactly what the card shows. At most 3 wait at once.
+# so a tap runs exactly what the card shows.
 _asks_card() {
   local key="$1" who="$2" line="$3" action rest target body="" nonce
   # The card shows 300 characters, and the tap is the consent: no card for a line it cannot show whole.
@@ -725,7 +711,6 @@ _hw_person() {
 # and work repos, and a new PR body only on the App's PRs or the asker's own. The asker's words must name the
 # action and the target, unless an admin tapped the card (confirmed). Prints {ok, url, op}; a failure prints one line
 # that is safe to show. Exit 3 (needs-confirm): the words do not name it, so the bot shows a card.
-# Each call adds a row to <key>.host-actions.jsonl.
 session_host_write() {
   local key="$1" w out="" rc=0 e
   # 4x the longest body: JSON escapes and multibyte text make the bytes larger than the characters.
@@ -809,14 +794,14 @@ _hw_run() {
   jq -nc --arg u "$url" --arg o "$op" '{ok: true, url: $u, op: $o}'
 }
 
-# session_smoke_watch <key> <run id>   Wait for a smoke run on the team's repo (up to 75 min), then queue one host note
-# with its result and its CircleCI workflow links: the turn that sends it adds the failed tests (circleci_digests).
 # _circleci_pipeline <slug> <jq filter on a pipeline>   The number of the newest CircleCI pipeline that matches, or nothing.
 _circleci_pipeline() {
   local t; t="$(circleci_token)"; [ -n "$t" ] || return 0
   _circleci_get "$t" "https://circleci.com/api/v2/project/gh/${1}/pipeline" | jq -r "[.items[]? | select($2)][0].number // empty" 2>/dev/null || true
 }
 
+# session_smoke_watch <key> <run id> [tag]   Wait for a smoke run on the team's repo (up to 75 min), then queue one host note
+# with its result and its CircleCI workflow links: the turn that sends it adds the failed tests (circleci_digests).
 session_smoke_watch() {
   local key="$1" id="$2" tag="${3:-}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}" st="" i="" log="" num="" pid="" wfs="" t="" links="" since
   [[ "$id" =~ ^[0-9]+$ ]] || return 1

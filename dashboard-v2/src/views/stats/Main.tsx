@@ -1,4 +1,3 @@
-// The Stats main pane: the loading and error states, the heading with the range, the filter chips, and the tab.
 import { useEffect, useMemo, useState } from 'react';
 import { modelName, sentence } from '../../format';
 import type { J } from '../../model/base';

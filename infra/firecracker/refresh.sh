@@ -10,11 +10,10 @@ flock -n 9 || { echo "a refresh is already running"; exit 0; }
 # every boot, and the host boots on demand. refresh.ok marks the last good run.
 outcome() { printf 'result=%s\nat=%s\n' "$([ "$1" = 0 ] && echo success || echo failed)" "$(date +%s)" > /fc/run/refresh.status; [ "$1" != 0 ] || touch /fc/run/refresh.ok; }
 trap 'outcome $?' EXIT
-# A stop (systemctl stop, the host shutting down) is a failed run: without these, the EXIT trap saw 0.
+# A stop (systemctl stop, the host shutting down) is a failed run: without these, the EXIT trap sees 0.
 trap 'exit 143' TERM; trap 'exit 130' INT
 fc=/usr/local/sbin/fc
-# The guest's Node and Claude Code come from the image's own toolchain script, which
-# fxa-sandbox-ctl fc install puts beside this one; it holds the Claude Code pin.
+# The image's toolchain script holds the Claude Code and Codex pins; fxa-sandbox-ctl fc install puts it beside this one.
 toolchain=/usr/local/share/fxa/03b-toolchain.sh
 CLAUDE_CODE_VERSION="$(sed -n 's/^CLAUDE_CODE_VERSION=//p' "$toolchain")"
 CODEX_VERSION="$(sed -n 's/^CODEX_VERSION=//p' "$toolchain")"
@@ -29,14 +28,12 @@ new="$(git ls-remote https://github.com/mozilla/fxa.git refs/heads/main | cut -f
 [ "$new" = "$cur" ] && [ "$cur_cc" = "$CLAUDE_CODE_VERSION" ] && [ "$cur_cx" = "$CODEX_VERSION" ] && [ "$cur_ts" = "$ts" ] && [ "${1:-}" != --force ] && { echo "snapshot is at main (${new:0:10})"; exit 0; }
 echo "main moved: ${cur:0:10} -> ${new:0:10}"
 
-# Start from the newest snapshot's disk: it was synced just before the snapshot,
-# so it is known good. A build disk kept between runs was left damaged by a kill.
+# Start from the newest snapshot's disk, synced just before the snapshot: a build disk kept between runs can be damaged by a kill.
 cp --reflink=always "$(readlink -f /fc/snap/latest)/rootfs.ext4" /fc/build/rootfs.ext4
 # On any failure, shut the guest down cleanly; systemd would kill it mid-write.
 trap 'rc=$?; "$fc" ssh 0 "sudo sync; sudo systemctl poweroff" >/dev/null 2>&1 || true; sleep 8; outcome $rc' EXIT
 "$fc" boot
-# agent-init appends to /etc/agent-env.sh at boot: wait until it has finished.
-# A failed unit stays failed and never turns active: give up after 300 s, so the run records a failure.
+# agent-init appends to /etc/agent-env.sh at boot, so wait for it. A failed unit never turns active: give up after 300 s, so the run records a failure.
 w0="$(date +%s)"; until [ "$("$fc" ssh 0 'systemctl is-active agent-init fxa-gce-checkout' 2>/dev/null | grep -cx active)" = 2 ]; do [ $(( $(date +%s) - w0 )) -lt 300 ] || { echo "ERROR: agent-init not done after 300s: $("$fc" ssh 0 'systemctl is-active agent-init fxa-gce-checkout' 2>&1 | tr '\n' ' ')" >&2; exit 1; }; sleep 2; done
 # The image build wrote the lock hash as root; the agent keeps it current from here.
 "$fc" ssh 0 'sudo chown agent:agent /home/agent/.image-lock-hash'
@@ -89,12 +86,10 @@ GUEST
 fxa_start="$(sed -n "/^cat > \/usr\/local\/bin\/fxa-start <<'FXASTART'$/,/^FXASTART$/p" /usr/local/share/fxa/09-fxa-services.sh | sed '1d;$d')"
 [ -n "$fxa_start" ] || { echo "ERROR: no fxa-start in /usr/local/share/fxa/09-fxa-services.sh: run fxa-sandbox-ctl fc install" >&2; exit 1; }
 "$fc" ssh 0 'sudo tee /usr/local/bin/fxa-start > /dev/null && sudo chmod 755 /usr/local/bin/fxa-start' <<< "$fxa_start"
-# The image has no apt lists: without the update, the install finds no package, and each boot
-# then installs dnsmasq itself (about 30 s).
+# The image has no apt lists: without the update the install finds no package, and each boot then installs dnsmasq itself (about 30 s).
 "$fc" ssh 0 'sudo bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq make perl unzip watchman dnsmasq-base fonts-ubuntu fonts-roboto" > /dev/null 2>&1' \
   || echo "WARN: the snapshot's packages did not install; each boot installs dnsmasq itself"
-# Firefox, so a session can change it and hand back a diff (15-firefox.sh, which the GCE image runs too).
-# A failure keeps the snapshot's earlier build and never blocks the FxA refresh.
+# Firefox, so a session can change it and hand back a diff (15-firefox.sh). A failure keeps the snapshot's earlier build and never blocks the FxA refresh.
 "$fc" ssh 0 'sudo -u agent bash -s' < /usr/local/share/fxa/15-firefox.sh || echo "WARN: the Firefox build failed; the snapshot keeps the earlier one"
 # The CMS for `stack.sh strapi` (16-fxa-strapi.sh, which the GCE image runs too). Not started.
 [ -f /usr/local/share/fxa/16-fxa-strapi.sh ] && { "$fc" ssh 0 'sudo -u agent bash -lc "source /etc/agent-env.sh; bash -s"' < /usr/local/share/fxa/16-fxa-strapi.sh \

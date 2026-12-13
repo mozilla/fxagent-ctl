@@ -1,4 +1,3 @@
-// Errors: one row per signature that the host and the bot recorded, with its list and its details (design 6.9).
 import { memo, useEffect, useState, type ReactNode } from 'react';
 import { errOpen } from '../../app/derive';
 import type { SideGroup } from '../../app/store';
@@ -39,7 +38,7 @@ const sessTabs = (s: Store) => {
   return o;
 };
 
-// A key opens the session on its own tab; a key the store does not know opens Stopped, as in v1.
+// A key opens the session on its own tab; a key the store does not know opens Stopped.
 function SessLinks({ keys, tabs }: { keys: string[]; tabs: Record<string, string> }) {
   return keys.map((k, i) => (
     <span key={k}>
@@ -161,7 +160,7 @@ function Main() {
       </>
     );
   }
-  // The frame of the updated pages: the list card, and the chart in a side column that wraps under it when narrow.
+  // The list card, and the chart in a side column that wraps under it when narrow.
   const heat = l && l.some(errOpen) ? <section className="err-card err-chart"><OpenHeat rows={l} /></section> : null;
   return (
     <div className="err-page">

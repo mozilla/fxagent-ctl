@@ -1,10 +1,9 @@
 #!/bin/bash
-# 09-fxa-services.sh — Install FxA service launcher for sandbox VMs
+# 09-fxa-services.sh: install the FxA service launcher (fxa-start) for sandbox VMs
 set -euo pipefail
 
 echo "==> Installing FxA service launcher..."
 
-# Create the fxa-start script that agents can run inside the VM
 cat > /usr/local/bin/fxa-start <<'FXASTART'
 #!/bin/bash
 # fxa-start — Start FxA application services in the sandbox VM
@@ -173,9 +172,7 @@ http {
             proxy_set_header Upgrade \$http_upgrade;
             proxy_set_header Connection \$connection_upgrade;
         }
-        # No rewrite: the settings dev server serves under /settings/static/
-        # and answers /static/... with its index page. The old rewrite made
-        # every React page load an HTML file as bundle.js (2026-09-19).
+        # No rewrite: the settings dev server serves under /settings/static/ and answers /static/... with its index page.
         location /settings/static/ {
             proxy_pass http://127.0.0.1:3000;
             proxy_set_header Host \$http_host;
@@ -274,10 +271,7 @@ GOAWSSTUB
 fi
 
 # ── Step 3c: Ensure Cloud Tasks emulator is running ──
-# The auth server's dev.json sets useLocalEmulator=true, which makes the
-# Cloud Tasks client connect to localhost:8123 via gRPC. Without an emulator,
-# accountDestroy returns 500 after successfully deleting the account because
-# the post-delete Cloud Tasks enqueue call fails.
+# The auth server's dev.json sets useLocalEmulator=true: without an emulator on localhost:8123, accountDestroy returns 500 after it deletes the account.
 #
 # IMPORTANT: The emulator must be running BEFORE the auth server starts,
 # because the gRPC client may not reconnect if the initial connection fails.
@@ -405,9 +399,7 @@ module.exports = { apps };
 PROFILEPM2
 pm2 start /tmp/profile-pm2.config.js 2>&1 | tail -3
 
-# Customs/rate-limiting — DISABLED for sandbox mode
-# The auth server has CUSTOMS_SERVER_URL="none" so it won't call customs.
-# pm2 start packages/fxa-customs-server/pm2.config.js 2>&1 | tail -3
+# No customs server: the auth server has CUSTOMS_SERVER_URL="none" and does not call it.
 
 # Test RP (port 8080 via nginx, 8081 direct) — relying party for testing OAuth
 # 123done's client-side JS hardcodes localhost URLs in a switch(window.location.host)
@@ -421,10 +413,7 @@ module.exports = {
     script: 'server.js',
     env: {
       PORT: 8081,
-      // localhost, not the VM IP: the 123Done client registered in the auth
-      // database allows only http://localhost:8080/api/oauth, so a redirect on
-      // the VM IP is refused at /authorization and every OAuth spec times out
-      // (2026-09-19). The functional tests run inside the VM anyway.
+      // localhost, not the VM IP: the 123Done client registered in the auth database allows only http://localhost:8080/api/oauth, so /authorization refuses a redirect on the VM IP.
       ISSUER_URI: 'http://localhost:3030',
       REDIRECT_URI: 'http://localhost:8080/api/oauth',
       PKCE_REDIRECT_URI: 'http://localhost:8080/?oauth_pkce_redirect=1',
@@ -451,11 +440,8 @@ log "Starting admin server..."
 # ── Step 5: Wait and report ──
 log "Waiting for services to start..."
 sleep 8
-# The settings group runs a tsc watch on fxa-shared that rewrites its dist
-# while auth is still requiring it; on 2026-09-19 auth died at boot with
-# "Cannot find module './errors'" and pm2 left it errored. One restart after
-# the dust settles, then a heartbeat wait, so fxa-start never returns with a
-# dead auth server.
+# The settings group's tsc watch rewrites fxa-shared's dist while auth still requires it, so auth can die at boot with "Cannot find module './errors'".
+# One restart after the build settles, then a heartbeat wait, so fxa-start never returns with a dead auth server.
 for app in auth content profile; do
   if pm2 jlist 2>/dev/null | sed -n '/^\[/,$p' | jq -e --arg a "$app" '.[] | select(.name==$a and .pm2_env.status=="errored")' >/dev/null 2>&1; then
     log "$app errored at boot; restarting it once..."

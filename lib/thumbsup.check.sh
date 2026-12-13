@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that `feedback KEY thumbsup` reacts only to comments a push made outdated.
-#   bash lib/thumbsup.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

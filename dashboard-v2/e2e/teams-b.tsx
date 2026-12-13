@@ -1,4 +1,4 @@
-// The e2e harness of the Routines and Memory tabs on the Vite dev server, until the team page frame mounts them.
+// The e2e harness of the Routines and Memory tabs, on the Vite dev server only.
 // The route comes from the hash as the shell parses it; the reads go to /api, which the spec answers.
 import { createRoot } from 'react-dom/client';
 import { pollSnapshot } from '../src/live/poll';

@@ -46,8 +46,7 @@ _fc_wake() {
   done
   echo "  The runner host did not answer in ${FXA_FC_WAKE_SECONDS:-150}s; using GCE." >&2; return 1
 }
-# A runner created on GCE (it has a zone file) stays GCE, whatever its name: a
-# session started before the spike was turned on must be deleted as an instance.
+# A runner created on GCE (it has a zone file) stays GCE, whatever its name: it must be deleted as an instance.
 _fc_owns() {
   [ -f "${LOG_DIR}/$1.zone" ] && return 1
   # An Android run needs KVM inside the runner, which a Firecracker guest does not have.

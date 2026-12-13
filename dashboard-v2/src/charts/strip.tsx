@@ -1,4 +1,3 @@
-// The strip plot: one dot per point and a median tick, one row per group, on a d3-scale axis.
 import { scaleLinear } from 'd3-scale';
 import { Frame, NoData, useChartKeys, useWidth } from './frame';
 import type { StripPlotProps } from './index';

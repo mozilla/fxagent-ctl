@@ -1,7 +1,6 @@
 #!/bin/bash
-# alerts.sh: threshold checks over the last 24 h. A breach goes to the error log,
-# which DMs the operator for a new or reopened signature; a cleared one is
-# resolved, so the next breach DMs again.
+# alerts.sh: threshold checks over the last 24 h. A breach goes to the error log, which DMs
+# the operator; a cleared one is resolved, so the next breach DMs again.
 #
 # Public API:
 #   alerts_check          run every check now; prints one line per alert raised or cleared
@@ -15,8 +14,7 @@
 _FXA_ALERTS_LOADED=1
 
 # _alert <name> <breached 0|1> <message>   Raise once while it lasts; resolve when it clears.
-# An alert is found by its kind and the text before "; ", numbers masked: the detail after it (the slowest
-# boot step) changes the signature, and a match on the signature raised a second alert and left the first open.
+# Matched by kind and the text before "; ", numbers masked, not by signature: the detail after "; " changes it.
 _alert() {
   local s open
   open="$(cmd_errors --json 2>/dev/null | jq -r --arg k "$1" --arg p "$3" 'def stem: split("; ")[0] | gsub("[0-9]+"; "N");
@@ -49,7 +47,6 @@ alerts_check() {
     "idle runner time in the last 24 h is $(awk -v i="$idle" 'BEGIN { printf "%.1f", i / 3600 }') h, over ${ih} h"
   _alert daily_spend "$(awk -v s="$spend" -v d="$du" 'BEGIN { print (s >= 0.8 * d) }')" \
     "LLM spend in the last 24 h is \$$(awk -v s="$spend" 'BEGIN { printf "%.0f", s }'), at least 80% of FXA_ALERT_DAILY_USD (\$${du})"
-  # The step the slow boots spent most time in, so the alert names the cause (a cold Firecracker host shows as 'starting a runner').
   local slow; slow="$(jq -r --argjson t "$since" --argjson m "$bs" "$def"' [.[] | select((.booted_at | n) >= $t and (.boot_s | n) > $m)
     | (.boot_steps | if type == "string" then (fromjson? // []) else (. // []) end)[]? | {step, s: (.s | n)}]
     | group_by(.step) | map({step: .[0].step, s: (map(.s) | add / length)}) | max_by(.s) // empty
@@ -58,15 +55,14 @@ alerts_check() {
     "the median boot in the last 24 h is $(awk -v b="$boot" 'BEGIN { printf "%.0f", b }') s, over ${bs} s${slow}"
   _alert capacity "$([ "${cap:-0}" -ge "$cn" ] && echo 1 || echo 0)" \
     "${cap} capacity failures (zone stockouts or the session cap) in the last 24 h"
-  # A manager unit in a restart loop or failed: nothing else reads systemd (grafana-iap looped for a week unseen).
+  # Nothing else reads systemd, so a failed or looping manager unit stays unseen without this.
   local u act sub
   while read -r u act sub; do
     [ -n "$u" ] || continue
     _alert unit "$([ "$act" = failed ] || [ "$sub" = auto-restart ] && echo 1 || echo 0)" \
       "the ${u} unit is failed or in a restart loop; journalctl -u ${u} shows why"
   done <<< "$(_alert_units)"
-  # The snapshot refresh fails on the host, where nothing else sees it: sessions keep
-  # booting from the old snapshot, only slower. fc_status reads it when the host is up.
+  # Nothing else sees a failed snapshot refresh on the host: sessions only boot slower.
   if declare -F fc_status >/dev/null && _fc_up; then fc_status >/dev/null 2>&1 || true; fi
   if declare -F fc_refresh_maybe >/dev/null; then fc_refresh_maybe >/dev/null 2>&1 || true; fi
   local fcs="${SESSION_DIR}/.fc-status" result made sd="${FXA_ALERT_SNAPSHOT_DAYS:-3}"

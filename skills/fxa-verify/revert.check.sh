@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that verify.sh --revert puts every fix file back byte for byte,
 # also when a test fails or the run is killed. Needs no stack.
-#   bash skills/fxa-verify/revert.check.sh
 set -u
 [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "skip: verify.sh needs bash 4 or later"; exit 0; }
 fail=0

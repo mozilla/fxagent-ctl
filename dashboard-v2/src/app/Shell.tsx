@@ -1,4 +1,3 @@
-// The shell: rail, header and tabs, side list, main, details panel, status bar, and the keys.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent as RKey, type ReactNode } from 'react';
 import { firstSessTab, format, parse, TEAM_RE, TEAM_TABS, viewHash } from '../router';
 import type { Route, ViewId } from '../router/types';
@@ -27,9 +26,8 @@ export function applyTheme(t: Theme) {
   document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
 }
 
-// The details panel body per view; the views add theirs in wave 2. null shows the empty text.
+// The details panel body per view. null shows the empty text.
 export const RIGHT: Partial<Record<ViewId, (s: Store) => ReactNode | null>> = {};
-// The main content per view; the views add theirs in wave 2.
 export const MAIN: Partial<Record<ViewId, () => ReactNode>> = {};
 const TOOLS: Partial<Record<ViewId, ComponentType>> = {};
 // The whole side panel, for a view whose chunk gives a Side in place of a list.

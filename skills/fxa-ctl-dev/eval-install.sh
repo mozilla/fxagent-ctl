@@ -4,12 +4,8 @@
 #
 #   eval-install.sh <base sha>
 #
-# It starts as a clean checkout of the base with node_modules copied copy-on-write (APFS
-# cp -c: no extra disk) from the nearest install: an earlier base, else FXA_CLONE. Then it
-# installs with the Node version in .nvmrc (only what changed), builds the workspace
-# packages as the runner image does, and hides every
-# ref past the base: only origin/main, at the base, and no remote. The objects of newer
-# commits stay in .git, as on a pinned runner.
+# A clean checkout of the base, node_modules copied copy-on-write (APFS cp -c) from the nearest install, an install
+# with .nvmrc's Node, a build as the runner image does, and every ref past the base hidden (the objects stay).
 # Each run copies this folder again (agent-try.sh --base), so runs never share files.
 set -euo pipefail
 base="${1:?usage: eval-install.sh <base sha>}"

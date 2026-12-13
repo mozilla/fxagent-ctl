@@ -1,4 +1,3 @@
-// The health word and the alerts, ported from renderStatus and renderAlerts in the retired v1 dashboard.
 import { age, ago, short } from '../format';
 import { AGENTS, type J, STATE, memo } from './base';
 import { SNAP, merged, pipe, queueWaits, stopName, strayRun, strays } from './pipeline';

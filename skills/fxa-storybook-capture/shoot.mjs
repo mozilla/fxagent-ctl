@@ -40,19 +40,15 @@ const browser = await firefox.launch();
 const page = await browser.newPage({ viewport: { width, height }, contrast, forcedColors });
 
 for (const [id, slug] of SHOTS) {
-  // Not 'networkidle': the dev server keeps HMR traffic open and the first
-  // preview compile can hold the request past 30 s. Wait for load, then for
-  // the story to put something in the root.
+  // Not 'networkidle': the dev server keeps HMR traffic open. Wait for load, then for the story to put something in the root.
   await page.goto(`http://localhost:${PORT}/iframe.html?id=${id}&viewMode=story`,
                   { waitUntil: 'load', timeout: 180000 });
   const root = page.locator('#storybook-root');
   if ((await root.count()) === 0) throw new Error(`story ${id} has no #storybook-root`);
   await root.locator(':scope > *').first().waitFor({ timeout: 60000 });
 
-  // A failed bundle still returns 200 and paints an error box. Refuse to
-  // screenshot that: it would reach the reviewer looking like evidence.
-  // Storybook 8 always renders the box and hides it, so test visibility,
-  // never presence.
+  // A failed bundle still returns 200 and paints an error box: do not screenshot it as evidence.
+  // Storybook 8 always renders the box and hides it, so test visibility, never presence.
   if (await page.locator('#error-message').isVisible())
     throw new Error(`story ${id} rendered a Storybook error box`);
   if ((await root.innerHTML()).trim() === '') throw new Error(`story ${id} rendered empty`);

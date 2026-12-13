@@ -1,12 +1,10 @@
 #!/bin/bash
-# 01-base.sh — System packages for FxA development
+# 01-base.sh: system packages for FxA development
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
 
-# Disable unattended-upgrades to avoid dpkg lock contention during provisioning.
-# The cirruslabs base image runs unattended-upgrades on boot, which races with
-# our apt installs and intermittently fails with "Could not get lock /var/lib/dpkg/lock-frontend".
+# The base image runs unattended-upgrades on boot, which races with these apt installs for the dpkg lock.
 echo "==> Disabling unattended-upgrades..."
 # The apt-daily timers respawn unattended-upgrade mid-build, so mask them too.
 for unit in unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer \
@@ -15,7 +13,6 @@ for unit in unattended-upgrades.service apt-daily.timer apt-daily-upgrade.timer 
   systemctl disable "$unit" 2>/dev/null || true
   systemctl mask "$unit" 2>/dev/null || true
 done
-# Wait for any in-flight apt/dpkg processes to finish and release the lock.
 for _ in $(seq 1 60); do
   if ! pgrep -f 'apt-get|apt.systemd.daily|unattended-upgrade|dpkg' >/dev/null 2>&1; then
     break
@@ -51,21 +48,18 @@ apt-get install -y -qq \
   libgraphicsmagick1-dev \
   graphicsmagick
 
-# Ensure SSH is enabled and hardened
 echo "==> Configuring SSH..."
 systemctl enable ssh
-# Disable password authentication — SSH key-only access
 sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
 sed -i 's/PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
 sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin no/' /etc/ssh/sshd_config
 
-# Create 2GB swap to prevent OOM kills
 echo "==> Creating 2GB swapfile..."
 fallocate -l 2G /swapfile
 chmod 600 /swapfile
 mkswap /swapfile
 echo '/swapfile none swap sw 0 0' >> /etc/fstab
-# Low swappiness — only swap under pressure
+# Swap only under pressure.
 echo 'vm.swappiness=10' >> /etc/sysctl.d/99-swap.conf
 
 echo "==> Base packages installed."

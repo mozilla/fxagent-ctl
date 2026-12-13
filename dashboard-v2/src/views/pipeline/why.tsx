@@ -1,5 +1,4 @@
-// What happened to a failed run: who is at fault, the next step, the timeline and the evidence, and a relaunch
-// of the same round. A team admin's view: the launch log names hosts and paths.
+// A team admin's view: the launch log names hosts and paths.
 import { useEffect, useState } from 'react';
 import type { J } from '../../model/base';
 import { getJson, postJson } from '../../live/api';

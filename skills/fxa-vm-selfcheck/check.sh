@@ -39,8 +39,7 @@ if [ -n "$pkgs" ]; then
 else echo "No removed export or changed signature."; fi
 
 echo "== Check 4: scope"
-# As check-frozen.ts does: each entry's pattern is a regex searched in the path, and its exclude spares a
-# path. Every quoted word as a prefix took reason words ("a", "lib") as paths and missed the regexes.
+# As check-frozen.ts does: each entry's pattern is a regex searched in the path, and its exclude spares a path.
 frozen="$(git show "$ref:_scripts/check-frozen.ts" 2>/dev/null | python3 -c '
 import re, sys
 m = re.search(r"const frozen[\s\S]*?=\s*\[([\s\S]*?)\n\];", sys.stdin.read())

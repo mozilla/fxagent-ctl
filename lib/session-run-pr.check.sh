@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of session run-pr: an Actions run link gives the one open PR of the run's branch.
-#   bash lib/session-run-pr.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

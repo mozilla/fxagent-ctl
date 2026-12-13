@@ -1,4 +1,3 @@
-// The team page: the heading with its state tag, the sub line, the team tabs, and the tab's body.
 import { lazy, Suspense } from 'react';
 import { type J, TEAMS } from '../../model/base';
 import { rtAdmin, rtSum, teamAccess, teamLevel, teamName } from '../../model/teams';

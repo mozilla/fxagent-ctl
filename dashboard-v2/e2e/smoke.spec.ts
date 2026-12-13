@@ -1,4 +1,3 @@
-// The critical path: each view and its main tabs render on the live fixture, with no failed section and no page error.
 import { expect, test } from '@playwright/test';
 
 const VIEWS: [h1: string, hashes: string[]][] = [

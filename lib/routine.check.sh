@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for routines (epic i168): the tables, the validator, the templates and the CRUD commands.
-#   bash lib/routine.check.sh
+# Offline check for routines: the tables, the validator, the templates and the CRUD commands.
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
@@ -123,7 +122,7 @@ check "a routine that is not a JSON object" "routine: must be a JSON object" \
 check "an unreadable bot .env fails closed" "channel: cannot read the bot access rules" \
   "$(python3 -I "$here/routine.py" validate "$tmp/r.json" secret --profile "$tmp/priv.json" --index "$tmp/index.json" --bot-env "$tmp/missing.env" 2>&1 >/dev/null)"
 check "a valid routine on the team's own channel passes" "ok" "$(v secret priv.json '{}')"
-# No channel (D32): nothing posts in Slack, so the channel rules do not apply, and the saved routine has no channel.
+# No channel: nothing posts in Slack, so the channel rules do not apply, and the saved routine has no channel.
 check "a private-repo team with no channel passes" "ok" "$(v secret priv.json '{"channel":""}')"
 check "a security review with no channel passes" "ok" "$(v second open.json '{"template":"security-review","repos":["mozilla/two"],"channel":null}')"
 jq -cn --argjson b "$base" '$b | del(.channel)' > "$tmp/r.json"
@@ -139,7 +138,7 @@ check "the next three weekday 09:00 times in the routine's zone" "2026-10-19T09:
   "$(python3 -I "$here/routine.py" next "$tmp/r.json" --from 1792260000 | tr '\n' ' ' | sed 's/ $//')"
 check "after the DST change, still 09:00 local" "2026-11-02T09:00:00-05:00" "$(python3 -I "$here/routine.py" next "$tmp/r.json" --from 1793372400 --n 1)"
 check "the period is the local date, not the UTC one (23:30 in New York is the next day in UTC)" "2026-10-19" "$(python3 -I "$here/routine.py" period "$tmp/r.json" 1792467000)"
-# A time in the hour a DST start skips (02:30 on Sunday 2027-03-14 in New York) runs once, at 03:00 local (D15).
+# A time in the hour a DST start skips (02:30 on Sunday 2027-03-14 in New York) runs once, at 03:00 local.
 jq -c '.schedule = "daily 02:30"' "$tmp/r.json" > "$tmp/gap.json"
 check "a time in the DST gap runs once that day, at the first valid minute after the gap (D15)" "2027-03-13T02:30:00-05:00 2027-03-14T03:00:00-04:00 2027-03-15T02:30:00-04:00" \
   "$(python3 -I "$here/routine.py" next "$tmp/gap.json" --from 1804914000 | tr '\n' ' ' | sed 's/ $//')"

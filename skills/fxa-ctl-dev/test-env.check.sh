@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check: test.sh keeps the checks off the repo .env and the real team records, as CI has neither.
-#   bash skills/fxa-ctl-dev/test-env.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

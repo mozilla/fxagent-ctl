@@ -1,4 +1,3 @@
-// The Spend tab: five KPI tiles, runs and spend per day or week, and where the money went.
 import { memo, useState } from 'react';
 import type { ChartColor } from '../../charts';
 import { modelName, usd } from '../../format';

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for dev-smoke.sh: vm.sh and slack-drive.sh are stubs that log and answer from files.
-#   bash skills/fxa-ctl-dev/dev-smoke.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

@@ -104,7 +104,7 @@ if [ -s "$done_file" ]; then
       [ -n "$m" ] && [ ! -f "${m#/workspace/}" ] && [ ! -f "/workspace/${m#/workspace/}" ] && problems+=("media_paths names $m, which does not exist")
     done < <(jq -r '.media_paths[]' "$done_file")
     # In the FxA repo, a change a person sees (a page, a style, a string, an email template) ships with a
-    # screenshot or a video, or with the reason it has none: reviewers ask for one, and 21 of 40 UI PRs had none.
+    # screenshot or a video, or with the reason it has none: reviewers ask for one.
     if [ -d packages/fxa-settings ]; then
       vis="$(printf '%s\n' ${kept[@]+"${kept[@]}"} | grep -E '^(packages|apps|libs)/.*\.(tsx|jsx|css|scss|html|mustache|hbs|ftl|svg)$' \
         | grep -vE '(\.test\.|\.spec\.|\.stories\.|__tests__/|/tests?/|functional-tests/)' | head -1 || true)"

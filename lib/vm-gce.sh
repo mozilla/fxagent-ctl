@@ -57,7 +57,7 @@ _gce_ssh() {
     return "$rc"
   else
     local via=--tunnel-through-iap; [ "${FXA_GCE_SSH_DIRECT:-}" = 1 ] && via=--internal-ip
-    # VM_SSH_OPTS's time limits: one hung IAP attempt held a boot wait for 2 h, not 300 s.
+    # VM_SSH_OPTS's time limits: without them one hung IAP attempt holds a boot wait for hours.
     local o lim=()
     for o in $(grep -oE '(ConnectTimeout|ServerAlive[A-Za-z]+)=[0-9]+' <<< "$VM_SSH_OPTS"); do lim+=("--ssh-flag=-o$o"); done
     _gce_zone ssh "$(vm_name "$name")" "$via" --ssh-key-file "$FXA_GCE_SSH_KEY" ${lim[@]+"${lim[@]}"} "$@"
@@ -73,8 +73,7 @@ _GCE_SSH_CONFIG="${LOG_DIR}/gce-ssh-config${FXA_GCE_SSH_DIRECT:+-direct}"
 _GCE_SSH_HOSTS="${LOG_DIR}/gce-ssh-hosts${FXA_GCE_SSH_DIRECT:+-direct}"
 mkdir -p "${LOG_DIR}" "${_GCE_SSH_HOSTS}"
 # One file per host under gce-ssh-hosts/, pulled in by Include, so concurrent
-# launches never rewrite a shared file (two did once, and a `cat` then copied its
-# own output for 25 minutes). The wildcard is the default-zone fallback.
+# launches never rewrite a shared file. The wildcard is the default-zone fallback.
 _gce_ssh_host_entry() {
   # Direct: the name resolves through the VM's DNS search domains.
   if [ "${FXA_GCE_SSH_DIRECT:-}" = 1 ]; then printf 'Host %s\n' "$1"; return; fi
@@ -82,8 +81,8 @@ _gce_ssh_host_entry() {
     "$1" "$FXA_GCE_PROJECT" "$2"
 }
 if ! grep -q "^Include ${_GCE_SSH_HOSTS}/\*$" "$_GCE_SSH_CONFIG" 2>/dev/null; then
-  # No ControlMaster: a master whose tunnel died queued every later ssh on its
-  # socket for up to 53 min. One tunnel per call costs ~1.5 s.
+  # No ControlMaster: a master whose tunnel dies queues every later ssh on its
+  # socket. One tunnel per call costs ~1.5 s.
   { printf 'Include %s/*\n' "$_GCE_SSH_HOSTS"; _gce_ssh_host_entry "${VM_PREFIX}-*" "$FXA_GCE_ZONE"; } > "$_GCE_SSH_CONFIG"
 fi
 VM_SSH_OPTS="${VM_SSH_OPTS} -F ${_GCE_SSH_CONFIG}"
@@ -128,8 +127,7 @@ vm_image_build() {
   vm_guide_build pipeline > "${SANDBOX_ROOT}/packer/.vm-agent-guide.md" || return 1
   cd "${SANDBOX_ROOT}/packer"
   packer init "$pkr"
-  # Only a stockout moves the build on: to the next zone, then to the runners' Arm
-  # fallback type (c4a ran out in every us-central1 zone on 2026-10-03 and 10-08).
+  # Only a stockout moves the build on: to the next zone, then to the runners' Arm fallback type.
   local zone mt log; log="$(mktemp)"
   for mt in "${types[@]}"; do
     for zone in $(_gce_zone_order); do
@@ -175,10 +173,8 @@ vm_clone() {
   [ "$FXA_GCE_MAX_RUN_SECONDS" = 0 ] && run_limit=()
   [ -n "${FXA_GCE_IMAGE_FAMILY:-}" ] && image_flags=(--image-family "$FXA_GCE_IMAGE_FAMILY" --image-project "${FXA_GCE_IMAGE_PROJECT:-ubuntu-os-cloud}")
   mkdir -p "${LOG_DIR}"
-  # One zone holds about two of these; on a stockout move to the next zone in
-  # the region and remember where the instance landed.
-  # On a stockout everywhere, the next machine type: FXA_GCE_MACHINE_FALLBACK (Arm, so
-  # the image fits), empty for none. c4a ran out in every us-central1 zone on 2026-10-03.
+  # One zone holds about two of these: on a stockout move to the next zone and remember where the instance landed.
+  # On a stockout everywhere, the next machine type: FXA_GCE_MACHINE_FALLBACK (Arm, so the image fits), empty for none.
   local zone mt
   for mt in $FXA_GCE_MACHINE_TYPE ${FXA_GCE_MACHINE_FALLBACK-t2a-standard-4}; do
   for zone in $(_gce_zone_order); do
@@ -291,7 +287,7 @@ vm_exec() {
   _gce_ssh "$name" --command "sudo $(printf '%q ' "$@")"
 }
 
-# Each ssh through IAP costs about 1.5 s, and boot setup made about fourteen.
+# Each ssh through IAP costs about 1.5 s, and boot setup makes about fourteen calls: a batch sends them in one.
 # Only calls whose output and status nobody reads belong in a batch.
 vm_batch_start() { _VM_BATCH="$(mktemp)"; }
 vm_batch_flush() {
@@ -299,8 +295,7 @@ vm_batch_flush() {
   _VM_BATCH=""
   [ -s "$f" ] && { _gce_ssh "$name" --command "bash -s" < "$f" >/dev/null 2>&1 || rc=$?; }
   rm -f "$f"
-  # 255 is ssh failing to connect; anything else is a queued command's status,
-  # which each caller used to ignore with || true.
+  # 255 is ssh failing to connect; anything else is a queued command's status, which no caller reads.
   [ "$rc" -ne 255 ]
 }
 
@@ -313,17 +308,14 @@ vm_exec_as_agent() {
 #   Build the tar gzipped, with COPYFILE_DISABLE=1 or macOS adds ._* AppleDouble files.
 vm_put() {
   local name="$1" tar="$2" dir="$3"
-  # Files must belong to the agent, or tee cannot open the transcript it writes.
-  # Extract as the agent, so nothing needs a chown: a chown -R here walked the
-  # whole clone, node_modules included, and cost most of a launch's shipping time.
+  # Extract as the agent, so the files are the agent's (tee must open the transcript) with no chown -R,
+  # which walks the whole clone, node_modules included.
   _gce_ssh "$name" --command "sudo -u agent mkdir -p '${dir}' && sudo -u agent tar -xzf - -C '${dir}'" < "$tar"
 }
 
 # vm_pull_tree <name> <remote-dir> <local-dir>
 #   Everything not excluded here goes through worktree_filtered_status, like a Tart tree.
-# One pass, retried after 3 s when the tunnel drops. The tree is read for a PR
-# only after the handoff, when the agent has stopped writing; a convergence loop
-# on a live tree cost three full pulls per poll.
+#   One pass, retried after 3 s when the tunnel drops: the tree is read only after the handoff, when the agent has stopped writing.
 vm_pull_tree() {
   local name="$1" remote="$2" local_dir="$3" i rc=1
   local key="${LOG_DIR}/ssh/${name}/id_ed25519"
@@ -344,7 +336,6 @@ vm_pull_tree() {
   return "$rc"
 }
 
-# ssh resolves the instance name through the ProxyCommand.
 # vm_forward <name> <local_port> <remote_port>   A loopback-only port forward
 # through IAP, in the foreground.
 vm_forward() {
@@ -353,6 +344,7 @@ vm_forward() {
     -L "127.0.0.1:${2}:127.0.0.1:${3}" "${USER}@$(vm_name "$1")"
 }
 
+# ssh resolves the instance name through the ProxyCommand.
 vm_ip() { vm_name "$1"; }
 
 # One instance list answers every vm_is_running for 20 s. A snapshot asks this
@@ -364,8 +356,8 @@ _gce_list_running() {
 vm_is_running() {
   local now out; now="$(date +%s)"
   if [ $(( now - _GCE_RUNNING_AT )) -ge 20 ]; then
-    # A failed list is not "none running": that misread marked live sessions
-    # stopped and skipped saving their work. Retry once, then answer "running".
+    # A failed list is not "none running": that answer would mark live sessions
+    # stopped and skip saving their work. Retry once, then answer "running".
     if out="$(_gce_list_running)" || { sleep 3; out="$(_gce_list_running)"; }; then
       _GCE_RUNNING="$(printf '%s' "$out" | tr '\n' ' ')"; _GCE_RUNNING_AT="$now"
     else
@@ -434,6 +426,6 @@ vm_list() {
     done || true
 }
 
-# A spike: Slack session runners as Firecracker slots when FXA_FC_HOST is set.
+# Slack session runners as Firecracker slots when FXA_FC_HOST is set.
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/vm-firecracker.sh"

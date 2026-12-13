@@ -1,4 +1,3 @@
-// A chart's "Show as table" on a phone scrolls inside its card, not the page.
 import { expect, test } from "@playwright/test";
 
 test.use({ viewport: { width: 375, height: 800 } });

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of the squash commit's body: the agent's short body, else only the closing line.
-#   bash lib/finish-commit.check.sh
 set -euo pipefail
 fail=0
 check() { # check <name> <want> <got>

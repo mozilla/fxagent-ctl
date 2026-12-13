@@ -2,9 +2,9 @@
 import type { FeedName, FeedState, Prefs, RoutineSummary, Session, Store, Viewer } from '../store/types';
 import { type Bye, type Delta, type ErrorRow, type FeedFrame, type Frame, type Hello, STATS_PARTS, type StatsFrame, type Tail } from './schema';
 
-// Not part of C2: the state that only the reducers and the data layer read.
+// The state that only the reducers and the data layer read.
 export type Live = {
-  // v1 FRESH: store rows (snapshot, deltas, /api/sessions) that the agents feed does not show yet.
+  // Store rows (snapshot, deltas, /api/sessions) that the agents feed does not show yet.
   fresh: Record<string, Session>;
   epoch: string | null;
   sid: string | null;
@@ -61,7 +61,7 @@ function feed(st: State, f: FeedFrame): State {
   return name === 'agents' && 'data' in f ? withSessions(out, out.live.fresh) : out;
 }
 
-// The v1 overlay; a tie goes to the store row, since a delta comes after the feed read.
+// A tie goes to the store row, since a delta comes after the feed read.
 function withSessions(st: State, fresh: Record<string, Session>): State {
   const fs = (st.feeds.agents?.data as { sessions?: Session[] } | null)?.sessions, hasFeed = Array.isArray(fs);
   const by = new Map((fs ?? []).map((x) => [x.key, x])), added: string[] = [], left: Record<string, Session> = {};
@@ -73,7 +73,7 @@ function withSessions(st: State, fresh: Record<string, Session>): State {
     left[k] = r;
     by.set(k, hasFeed ? { ...x, ...r, agent: x?.agent ?? null, agent_alive: x?.agent_alive ?? false } : { ...x, ...r });
     if (!x) added.unshift(k);
-    // v1 sorts only on a newer row (index.html 4542), so a tie keeps the feed order.
+    // Only a newer row sorts the list, so a tie keeps the feed order.
     if (!x || (x.last_activity ?? 0) < (r.last_activity ?? 0)) changed = true;
   }
   let order = [...added, ...[...by.keys()].filter((k) => !added.includes(k))];
@@ -118,7 +118,7 @@ function stats(st: State, f: StatsFrame): State {
 }
 
 // A whole stats read. The frames that came during it apply from the first one past its ETag.
-// A copy with no rows keeps none, as v1 does: a team then shows no use, not "never used".
+// A copy with no rows keeps none: a team then shows no use, not "never used".
 function statsBase(st: State, stats0: Record<string, unknown>, etag: string | null): State {
   const buf = st.live.stats.buf;
   let out: State = {

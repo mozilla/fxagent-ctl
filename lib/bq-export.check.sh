@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for the BigQuery export: the rows from a fixture store and Stats feed, and no private field.
-#   bash lib/bq-export.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

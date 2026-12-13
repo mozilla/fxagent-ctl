@@ -1,4 +1,3 @@
-// The flow beside the belts: how many tickets are at each phase now.
 import { BarList, ChartFrame } from '../../charts';
 import type { J } from '../../model/base';
 import { Card } from '../../ui';

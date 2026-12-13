@@ -57,7 +57,6 @@ elif [ -z "${FXA_TRY_NO_FETCH:-}" ]; then
   git -C "$repo" fetch -q https://github.com/mozilla/fxa main && git -C "$repo" checkout -q --detach FETCH_HEAD
 else git -C "$repo" checkout -q --detach HEAD; fi
 
-# The runner's setup, as project files of the copy: the subagents and the allowlisted skills.
 mkdir -p "$repo/.claude/agents" "$repo/.claude/skills"
 cp "$ROOT"/agents/*.md "$repo/.claude/agents/"
 for s in $( cd "$ROOT" && source lib/config.sh >/dev/null 2>&1; source lib/agent.sh >/dev/null 2>&1; _vm_skill_allowlist ); do

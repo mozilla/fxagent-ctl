@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of the dashboard's team routes (dashboard/server.py): a write needs the gateway's
 # signed user and a TEAM_ADMINS email, and each route runs the matching profile command as that admin.
-#   bash lib/teams-write.check.sh
 set -u
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 # A fake ctl: logs its args, the actor and the record it was given; exits with $tmp/rc.
@@ -116,7 +115,7 @@ check("a secret of another team, or with no value, is refused before any command
       (call("POST", "/api/teams/rusty/secret", {"secret": "fxa-team-other--jira", "value": "x"}, sig(A, "POST", "/api/teams/rusty/secret"))[0],
        call("POST", "/api/teams/rusty/secret", {"secret": "fxa-team-rusty--jira", "value": ""}, sig(A, "POST", "/api/teams/rusty/secret"))[0]))
 check("a viewer cannot set a secret", 403, call("POST", "/api/teams/rusty/secret", {"secret": "fxa-team-rusty--jira", "value": "x"}, sig("viewer@example.com", "POST", "/api/teams/rusty/secret"))[0])
-# Routines (epic i168): admins only, for reads too; each route runs its routine command as the admin.
+# Routines: admins only, for reads too; each route runs its routine command as the admin.
 ran = lambda: [l for l in open(f"{tmp}/args").read().splitlines() if l.startswith("routine")] if os.path.exists(f"{tmp}/args") else []
 R = {"name": "Code review", "template": "code-review", "prompt": "Review.", "schedule": "weekdays 09:00", "zone": "America/New_York",
      "repos": ["a/b"], "channel": "C0OWN00", "mode": "report"}

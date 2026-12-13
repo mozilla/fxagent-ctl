@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for verify.sh --bg and wait: wait gives the verdict and its exit code, "still running" is 75,
 # and a run that died is 4.
-#   bash skills/fxa-verify/bg.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

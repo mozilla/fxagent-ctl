@@ -77,10 +77,8 @@ vm_start() {
     "--dir=${MOUNT_WORKSPACE}:${workspace_dir}"
   )
 
-  # The parent .git holds the admin dir of EVERY worktree, so it mounts READ-ONLY:
-  # read-write, an agent once rewrote three sibling worktrees' gitdir files. The VM
-  # only reads it to resolve its own .git pointer. A permissions error here means
-  # something tries to write, which is the bug; do not drop the `:ro`.
+  # The parent .git holds the admin dir of EVERY worktree, so it mounts READ-ONLY: read-write, an agent can
+  # rewrite sibling worktrees' gitdir files. A permissions error here is the bug elsewhere; do not drop the `:ro`.
   if [ -n "$gitdir" ]; then
     tart_cmd+=("--dir=gitdir:${gitdir}:ro")
   fi
@@ -143,7 +141,6 @@ vm_stop() {
   local full_name
   full_name="$(vm_name "$1")"
   echo "Stopping VM '${full_name}'..."
-  # A clean shutdown first, then a forced stop.
   tart exec "${full_name}" sudo shutdown -h now 2>/dev/null || true
   sleep 3
   tart stop "${full_name}" 2>/dev/null || true

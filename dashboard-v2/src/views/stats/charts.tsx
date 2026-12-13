@@ -1,4 +1,3 @@
-// The Stats bar and scatter charts: recharts marks inside the shared C3 frame, with its keyboard model and table.
 import type { ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, Scatter as Dots, ScatterChart, XAxis, YAxis, ZAxis } from 'recharts';
 import type { ChartColor } from '../../charts';

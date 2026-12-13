@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for _session_sh_in: thread text on stdin stays data, the output cap, the time limit.
-#   bash lib/session-sh-in.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

@@ -10,7 +10,7 @@ eval "$(sed -n '/^runner_tool_check() {/,/^}/p' "$here/telemetry.sh")"
 errors_record() { printf '%s|%s|%s\n' "$2" "$3" "$5" >> "$tmp/errors"; }
 _telemetry_worktree_for_key() { echo "$tmp/wt"; }
 
-# The lines as the transcript holds them, from STOR-270's run: JSON escapes the quotes.
+# The lines as the transcript holds them: JSON escapes the quotes.
 printf '%s\n' '{"type":"user","content":"29:/opt/rust/cargo/bin/cargo-nextest: 1: Syntax error: \"(\" unexpected"}' > "$tmp/x86.jsonl"
 runner_tool_check STOR-1 "$tmp/x86.jsonl"
 check "an x86-64 tool that a shell read as a script records one error, with the tool's path" \

@@ -1,4 +1,3 @@
-// The Teams view's own state (v1's TED, TFORM, TTEST and the others) and its reads and writes.
 // The state lives outside React, so a feed update or a tab change keeps the record and the form that is open.
 import { create } from 'zustand';
 import { getJson } from '../../live/api';

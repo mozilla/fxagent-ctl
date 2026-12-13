@@ -45,7 +45,7 @@ db_json() {
   printf '%s\n' "${out:-[]}"
 }
 
-# The writers keep their files while the store proves itself, so a failed insert must not fail them.
+# Each writer appends to its file first, so a failed insert must not fail it.
 db_ingest() { [ -s "$FXA_DB" ] || return 0; { _db_ready && _db "INSERT INTO ingest (tbl, j) VALUES ($(db_q "$1"), $(db_q "$2"));"; } >/dev/null 2>&1 || true; }
 
 db_session() {

@@ -35,7 +35,7 @@ export function keepFilter() {
   useTmp.setState({ tmp: null });
 }
 
-// #stats/<tab>?range=<r>&src=<s> from Overview: a bad value does nothing, as in v1.
+// #stats/<tab>?range=<r>&src=<s> from Overview: a bad value does nothing.
 export function filterFromQuery(q: { range?: string; src?: string }): boolean {
   if (q.range == null && q.src == null) return false;
   const range = q.range ?? SF_DEFAULT.range, src = q.src ?? 'all';

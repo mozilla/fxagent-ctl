@@ -34,7 +34,7 @@ export type FeedFrame = {
   fetched_at: number | null;
 };
 
-// The v1 fields that /api/snapshot sends after the SESSION_UNUSED drop. Other v1 fields can come too.
+// The fields that /api/snapshot sends after the SESSION_UNUSED drop. Other fields can come too.
 const SESSION_ANY = [
   'base', 'boot_backend', 'boot_s', 'boot_steps', 'booted_at', 'branch', 'busy_s', 'compute_usd', 'finish_notes',
   'fix_actor', 'fix_head_sha', 'fix_pr', 'fix_trigger', 'handoff', 'idle_s', 'jira', 'jira_drafts', 'last_text',

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check of a runner gap (a tool the runner should have and cannot run): sync-e2e's firefox.py
 # exits 4 when its Firefox does not start, and finish records each ENV line of the verify verdict once.
-#   bash lib/env-gaps.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

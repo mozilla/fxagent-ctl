@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that a refused Jira login stops the pass before it reads Jira: one clear error
 # for the operator (the bot DMs a new one) and a "paused:" line, so no model turn and no jq crash.
-#   bash lib/precheck-jira.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

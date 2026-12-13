@@ -1,13 +1,6 @@
 #!/bin/bash
-# github.sh: PR state and review-comment reads for a pipeline.
-#
-# Nothing here merges or approves. Every write is either a 👍 reaction or a
-# local bookkeeping file.
-#
-# Public API:
-#   gh_pr_state KEY              "KEY <pr#> <state> ok=n fail=n running=n"
-#   gh_drain KEYS                done keys whose PR is no longer open, or is red
-#   gh_feedback KEY [sub] ...    unhandled review comments, and their bookkeeping
+# github.sh: PR state, review feedback, branch updates and the GitHub App identity for a pipeline.
+# Nothing here merges or approves a PR.
 
 [ -n "${_FXA_GITHUB_LOADED:-}" ] && return 0
 _FXA_GITHUB_LOADED=1
@@ -37,11 +30,8 @@ gh_pr_state() {
     | \"\(\$k) \(\$p.number) \(\$p.state) ok=\(\$r.ok) fail=\(\$r.fail) running=\(\$r.run)\""
 }
 
-# gh_pr_approver <KEY>
-#   Print the login of the last human who approved the PR, or nothing. The
-#   approver owns the ticket after the merge, not the reporter. Bots do not count.
-#   The last approval wins: an l10n reviewer often approves first, and the code
-#   owner's later approval is the one that unblocks the merge.
+# gh_pr_approver <KEY>   The login of the last human who approved the PR, or nothing. Bots do not count.
+#   The last approval wins: an l10n reviewer often approves first, and the code owner's later approval unblocks the merge.
 gh_pr_approver() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: approver needs <KEY>" >&2; return 1; }
@@ -53,14 +43,9 @@ gh_pr_approver() {
                | .author.login ] | last // empty'
 }
 
-# gh_red_infra <KEY>
-#   Exit 0 and print why when EVERY failing check on the key's open PR matches a
-#   known repo-infrastructure signature from PIPE_INFRA_CHECKS
-#   ("check-name=log-regex", comma separated). Exit 1 when any failure is
-#   unexplained, so a real red check still reaches a human.
-#
-#   Cached per head sha in <KEY>.redinfra, so the failing job's log is fetched
-#   once, not on every pass.
+# gh_red_infra <KEY>   Exit 0 and print why when EVERY failing check on the key's open PR matches a PIPE_INFRA_CHECKS
+#   signature ("check-name=log-regex", comma separated). Exit 1 when any failure is unexplained, so a real red check
+#   still reaches a human. Cached per head sha in <KEY>.redinfra, so a failing job's log is fetched once.
 gh_red_infra() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || return 1
@@ -109,12 +94,9 @@ gh_red_infra() {
 # Log lines that mean the CI's outside services failed, not the change. Any team, any check.
 _GH_RERUN_RE='internal server error|502 bad gateway|503 service unavailable|504 gateway time-?out|ECONNRESET|ETIMEDOUT|EAI_AGAIN|connection reset by peer|temporary failure in name resolution|TLS handshake timeout|the runner has received a shutdown signal|lost communication with the server|toomanyrequests|API rate limit exceeded'
 
-# gh_red_rerun <KEY>
-#   When every failed GitHub Actions or CircleCI check on the key's open PR logs an outside fault
-#   (_GH_RERUN_RE), rerun the failed jobs once for that head sha, comment once, and print why.
-#   GitHub Actions reruns as the App, CircleCI with the host's CircleCI token.
-#   Exit 1 otherwise: a second red on the same sha, another CI, or a refused rerun is a normal red.
-#   Unlike gh_red_infra, a match never makes the PR green: the rerun decides.
+# gh_red_rerun <KEY>   When every failed GitHub Actions or CircleCI check on the key's open PR logs an outside fault
+#   (_GH_RERUN_RE), rerun the failed jobs once for that head sha, comment once, and print why. Exit 1 otherwise: a second
+#   red on the same sha, another CI, or a refused rerun is a normal red. A match never makes the PR green: the rerun decides.
 gh_red_rerun() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || return 1
@@ -178,12 +160,9 @@ _This comment is from an AI agent._" >/dev/null 2>&1 || true
   echo "$why"
 }
 
-# gh_gate_stuck <KEY> [MIN-AGE-SECONDS]
-#   Exit 0 when the PR's only pending checks are the CircleCI functional-tests
-#   approval gate (and the workflow that waits on it), and the head commit is
-#   older than MIN-AGE-SECONDS (default 600, pass 0 for a fresh push). This is a
-#   launcher that died before it approved the gate. Nothing else approves it, so
-#   the PR would show one pending check forever. Prints the PR url.
+# gh_gate_stuck <KEY> [MIN-AGE-SECONDS]   Exit 0 and print the PR url when the PR's only pending checks are the CircleCI
+#   functional-tests approval gate (and the workflow that waits on it), and the head commit is older than MIN-AGE-SECONDS
+#   (default 600). That is a launcher that died before it approved the gate; nothing else approves it.
 gh_gate_stuck() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || return 1
@@ -202,26 +181,20 @@ gh_gate_stuck() {
       | .url'
 }
 
-# gh_drain <KEYS>
-#   Read-only. For each done key, print a line only when it needs action:
-#   "KEY <pr#> MERGED|CLOSED" to leave `done`, or "KEY <pr#> RED ..." for a PR
-#   that went red after the reconcile.
-#
-#   Keep MERGED and CLOSED apart, or the archive claims rejected work landed.
+# gh_drain <KEYS>   Read-only. For each done key, print a line only when it needs action: "KEY <pr#> MERGED|CLOSED",
+#   or RETARGET, RED, CONFLICT or BEHIND for an open PR. Keep MERGED and CLOSED apart, or the archive claims rejected work landed.
 #   One `gh pr list` covers every ticket, so the cost does not grow with the count.
 gh_drain() {
   pipeline_require || return 1
   local keys="${1:-}"
   [ -n "$keys" ] || return 0
   local map jqx rc=0 own="${PIPE_REPO_SLUG%%/*}"
-  # A fork PR from a branch with a key's name is not ours (i619). isCrossRepository made the 200-PR list time out
-  # (HTTP 504), so the list asks for headRepositoryOwner instead, and the branch read asks for both.
+  # A fork PR from a branch with a key's name is not ours. isCrossRepository makes the 200-PR list time out (HTTP 504),
+  # so the list asks for headRepositoryOwner instead, and the branch read asks for both.
   jqx=".[] | select(((.isCrossRepository // false) | not) and ((.headRepositoryOwner.login // \"${own}\") == \"${own}\")) | (${_GH_ROLLUP_JQ}) as \$r | \"\(.headRefName) \(.number) \(.state) \(\$r.ok) \(\$r.fail) \(\$r.run) \(.mergeable) \(.mergeStateStatus) \(.headRefOid) \(.baseRefName)\""
   # `|| rc=$?` keeps `set -e` from killing the function before the guard below.
-  # GitHub computes `mergeable` lazily and says UNKNOWN until then, but the
-  # request starts the computation, so one re-poll resolves most of them.
-  # A repo with many checks per PR (syncstorage-rs) gets HTTP 504 for 200 rollups: 50 still works,
-  # and the branch read below covers the older PRs.
+  # GitHub computes `mergeable` lazily, but the request starts the computation, so one re-poll resolves most UNKNOWNs.
+  # A repo with many checks per PR gets HTTP 504 for 200 rollups: 50 still works, and the branch read below covers the older PRs.
   local err lim=200; err="$(mktemp)"
   _gh_drain_fetch() {
     gh pr list --repo "$PIPE_REPO_SLUG" --state all --limit "${1:-200}" \
@@ -246,7 +219,7 @@ gh_drain() {
   local key br line num state ok bad run mrg mst sha bref old
   for key in $keys; do
     br="$(worktree_branch_for "$key")"
-    # A here-string, not printf |: awk exits at the first match, and the printf's SIGPIPE error went to stderr.
+    # A here-string, not printf |: awk exits at the first match, and the printf then dies of SIGPIPE.
     line="$(awk -v b="$br" '$1 == b {print $2, $3, $4, $5, $6, $7, $8, $9, $10; exit}' <<< "$map")"
     # Older than the 200 newest PRs: read the branch alone. A failed read reports nothing, not a false `none`.
     if [ -z "$line" ]; then
@@ -296,10 +269,7 @@ gh_drain() {
 #   answer <id> <text>      WRITE(PR): reply <text> on a reviewer's question, once
 #   defer <id> <reason>     WRITE(PR): reply "Not changed yet: <reason>" on a comment the pass left to a person, once
 #
-# Two filters matter. `position: null` means the comment sits on a diff hunk
-# that a later push replaced, so it is stale and acting on it edits code that
-# moved. The seen-file holds comment IDs rather than a timestamp, because a
-# reviewer can edit a comment in place and that must not resurrect it.
+# The seen-file holds comment IDs, not a timestamp: a reviewer can edit a comment in place, and that must not resurrect it.
 gh_feedback() {
   pipeline_require || return 1
   local key="${1:-}" sub="${2:-}"
@@ -509,18 +479,6 @@ gh_feedback_has_acted() {
   [ -s "${PIPE_STATE_DIR}/${1}.feedback-acted" ]
 }
 
-# gh_conflicts KEY
-#   Which files conflict between origin/main and this ticket's branch, and what
-#   kind of resolution they need. Prints "<class> <file>..." or nothing when the
-#   branch merges clean.
-#
-#   `git merge-tree --write-tree` computes the merge in the object database: no
-#   worktree, no checkout, no pool slot. So this is safe to run on every drain
-#   line without touching the branch a live ticket has checked out.
-#
-#   Classes:
-#     lockfile  only yarn.lock -- resolve by taking main's copy and reinstalling
-#     source    any real file  -- needs an agent to read both sides
 # The lockfiles the host relock regenerates: yarn.lock always, Cargo.lock when this host has cargo.
 # Any other conflicted file (package-lock.json too) is a source conflict for an agent round.
 _gh_lockfile_re() {
@@ -541,6 +499,9 @@ gh_pr_base() {
   printf '%s\n' "${b:-${PIPE_BASE_BRANCH:-main}}"
 }
 
+# gh_conflicts KEY [BASE]   Which files conflict between the PR's base and the ticket's branch: "<class> <file>...", or nothing
+#   for a clean merge. Class lockfile: only lockfiles. Class source: any other file, which needs an agent to read both sides.
+#   `git merge-tree --write-tree` computes the merge in the object database, so no worktree or pool slot is touched.
 gh_conflicts() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: conflicts needs <KEY>" >&2; return 1; }
@@ -616,12 +577,6 @@ gh_update_branch() {
   return "$rc"
 }
 
-# gh_relock KEY
-#   Fix a conflict that is only yarn.lock, with no agent and no force-push. In a
-#   throwaway detached worktree: merge origin/main, take main's yarn.lock, let
-#   yarn re-resolve the branch's own dependency changes, commit the merge, and
-#   push it as a fast-forward. History is not rewritten.
-#   PIPE_RELOCK_CMD overrides the resolver (tests stub it).
 # Dependency specs that the branch adds or changes in a package.json and that are not a registry range,
 # an npm: alias or a workspace: link (exec:, git, github shorthand, file:, link:, patch:, http). Yarn runs
 # some of them while it fetches, and the relock runs on the manager. Prints "<file> <name>@<spec>" per spec.
@@ -638,6 +593,9 @@ _relock_bad_specs() {
   done
 }
 
+# gh_relock KEY   Fix a conflict that is only lockfiles, with no agent and no force-push. In a throwaway detached worktree:
+#   merge the PR's base, take its lockfiles, re-resolve the branch's own dependency changes, and push the merge as a fast-forward.
+#   PIPE_RELOCK_CMD overrides the resolver (tests stub it).
 gh_relock() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: relock needs <KEY>" >&2; return 1; }
@@ -695,12 +653,9 @@ gh_relock() {
   echo "${key}: merged origin/${base} and re-resolved its lockfiles; pushed ${br}."
 }
 
-# gh_pr_states_json <KEYS>
-#   PR number, state, title, draft and review status, and the check tally for
-#   many keys, as a JSON array. One call per ticket branch, 8 at a time: the
-#   pipeline's own PRs only. Listing the repo's 200 latest PRs instead took
-#   about 45 s of each dashboard refresh. Prints `null` when a fetch fails, so
-#   the dashboard does not draw "no PR" for every ticket.
+# gh_pr_states_json <KEYS>   PR number, state, title, draft and review status, and the check tally for many keys, as a JSON array.
+#   One call per ticket branch, 8 at a time: a list of the repo's 200 latest PRs costs about 45 s. Prints `null` when a fetch
+#   fails, so the dashboard does not draw "no PR" for every ticket.
 gh_pr_states_json() {
   pipeline_require || return 1
   local keys="${1:-}"
@@ -1043,7 +998,7 @@ github_app_commit() {
     entries="$(jq -c --arg p "$path" --arg m "$mode" --arg s "$sha" '. + [{path: $p, mode: $m, type: "blob", sha: $s}]' <<< "$entries")"
   done < <(git -C "$wt" diff --cached --no-renames --name-status -z "$parent")
   # Rebuilt on a person's push that already holds the whole change: nothing to commit, the branch is the result.
-  # GitHub refuses a tree with no entries (422), which stopped an Open PR after the bot's push and a person's.
+  # GitHub refuses a tree with no entries (422).
   if [ "$entries" = '[]' ] && [ -n "${_GH_APP_REBUILT:-}" ]; then
     git -C "$wt" reset -q --soft "$parent" && git -C "$wt" branch -q --set-upstream-to "origin/${branch}" >/dev/null 2>&1
     echo "  ${branch} already holds this change: nothing new to push." >&2

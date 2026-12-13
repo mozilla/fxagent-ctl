@@ -1,4 +1,3 @@
-// A team's Overview: the banner, four tiles, Activity and the budget burn, Recent work, the Routines strip and Readiness.
 import { memo, useMemo } from 'react';
 import { Frame, NoData, useChartKeys, useWidth } from '../../charts/frame';
 import { usd } from '../../format';

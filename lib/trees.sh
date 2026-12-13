@@ -1,7 +1,7 @@
 #!/bin/bash
 # trees.sh: a session over several repos (a team stack). The record's .trees[] holds one
 # entry for each repo: {name, slug, path, out, branch, base, ...}. A session without
-# .trees is today's one-repo session, and none of this runs for it.
+# .trees is a one-repo session, and none of this runs for it.
 #   out: "pr" when the GitHub App can write to the repo and the profile allows PRs,
 #        else "diff": the agent may edit, and the thread gets the diff.
 # On the runner each tree is cloned at its path (/home/agent/<name>), and /workspace is

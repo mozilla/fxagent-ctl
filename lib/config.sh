@@ -5,10 +5,8 @@
 [ -n "${_FXA_CONFIG_LOADED:-}" ] && return 0
 _FXA_CONFIG_LOADED=1
 
-# A transient GitHub or Jira failure used to abort the pass (a 5xx in the drain
-# on 2026-09-14). Two retries with a short backoff, then the caller's own error
-# path. Only for calls that are safe to repeat (reads, label swaps, reactions,
-# pr create); a comment post calls `command gh`/`command acli` directly.
+# Two retries with a short backoff, then the caller's own error path. Only for calls that are safe to repeat
+# (reads, label swaps, reactions, pr create); a comment post calls `command gh` or `command acli` directly.
 _retry() { local d; for d in 3 9 0; do "$@" && return 0; [ "$d" = 0 ] && return 1; sleep "$d"; done; }
 gh()   { _retry command gh "$@"; }
 acli() { _retry command acli "$@"; }
@@ -76,19 +74,15 @@ export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/de
 readonly FXA_IMAGE_NAME="fxa-dev-base"  # the Packer-built golden image
 
 readonly DEFAULT_VM_CPU=4
-readonly DEFAULT_VM_MEMORY_MB=8192  # 8 GB
-readonly MIN_HOST_FREE_RAM_MB=4096  # Warn if less than 4GB free on host
+readonly DEFAULT_VM_MEMORY_MB=8192
+readonly MIN_HOST_FREE_RAM_MB=4096
 
 readonly VM_PREFIX="agent"  # VMs are named agent-<name>
 readonly VM_SSH_USER="agent"
-# Not readonly: the gce backend appends an IAP ProxyCommand. Through a proxy,
-# ConnectTimeout also bounds the wait for the ssh banner, and an IAP tunnel
-# often needs more than 5 s for that. ServerAlive stops a tunnel that dies
-# mid-session from hanging the rsync and every pass behind it.
-# Direct (the manager VM, on the private network) connects in under a second,
-# so it waits less: 10 s to connect, and a dead connection is dropped after
-# 15 s, which also bounds a call that lands on a dead kept-open connection.
-# The margin is for a runner busy with an install, which answers slowly.
+# Not readonly: the gce backend appends an IAP ProxyCommand. Through a proxy, ConnectTimeout also bounds the wait for the
+# ssh banner, and an IAP tunnel often needs more than 5 s for that. ServerAlive stops a tunnel that dies mid-session from
+# hanging the rsync and every pass behind it. Direct (the manager VM, on the private network) connects in under a second,
+# so it waits less; the margin is for a runner busy with an install, which answers slowly.
 if [ "${FXA_GCE_SSH_DIRECT:-}" = 1 ]; then _ssh_ct=10 _ssh_alive=5; else _ssh_ct=30 _ssh_alive=10; fi
 VM_SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=${FXA_SSH_CONNECT_TIMEOUT:-$_ssh_ct} -o ServerAliveInterval=${_ssh_alive} -o ServerAliveCountMax=3"
 unset _ssh_ct _ssh_alive
@@ -100,10 +94,8 @@ FXA_GCE_ZONE="${FXA_GCE_ZONE:-us-central1-a}"
 # the subnet and NAT serve every one. A runner remembers the zone it landed in.
 FXA_GCE_ZONES="${FXA_GCE_ZONES:-us-central1-a us-central1-b us-central1-c us-central1-f}"
 FXA_GCE_IMAGE="${FXA_GCE_IMAGE:-fxa-dev-base}"
-# c4a, not n4a: n4a was stocked out in every us-central1 zone on 2026-09-13.
-# 16 GB: on 8 GB (c4a-highcpu-4) the stack plus functional tests reached load 40,
-# swapped, and hit the OOM killer (FXA-14624, 2026-09-28), and sshd dropped the
-# manager's connections while it did.
+# c4a, not n4a: n4a can be stocked out in every us-central1 zone. 16 GB: on 8 GB (c4a-highcpu-4) the stack plus
+# functional tests swap and hit the OOM killer, and sshd drops the manager's connections.
 FXA_GCE_MACHINE_TYPE="${FXA_GCE_MACHINE_TYPE:-c4a-standard-4}"
 FXA_GCE_MACHINE_TYPE_FUNCTIONAL="${FXA_GCE_MACHINE_TYPE_FUNCTIONAL:-c4a-standard-4}"
 # --android: the Android emulator needs KVM, which no Arm or Firecracker runner has. An x86

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of pr_card: CI states, reviewers without bots, and only mozilla/fxa links.
-#   bash lib/pr-card.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

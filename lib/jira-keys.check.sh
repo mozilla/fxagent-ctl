@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of _jira_keys_for_jql (lib/jira.sh): an acli error in place of JSON is a failed Jira read, not a crash.
-#   bash lib/jira-keys.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

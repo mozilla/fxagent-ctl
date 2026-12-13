@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # lib/agent.sh: a pipeline runner's CLAUDE.md asks for a screenshot or a video of a visible change, names the
 # handoff gate, holds the guide's section on it, and the FxA repo's runners get the three skills it names.
-#   bash lib/pipeline-media.check.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"; fail=0
 ck() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$2] got [$3]"; fail=1; fi; }

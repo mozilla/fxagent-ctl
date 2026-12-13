@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of templates/fxa-mem (search, show, traps, rate and the use log), against a fixture memory folder.
-#   bash lib/fxa-mem.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

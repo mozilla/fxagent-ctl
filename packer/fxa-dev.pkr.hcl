@@ -98,7 +98,6 @@ source "tart-cli" "ubuntu" {
 build {
   sources = ["source.tart-cli.ubuntu", "source.googlecompute.ubuntu"]
 
-  # Run provisioning scripts in order
   provisioner "shell" {
     script            = "${path.root}/scripts/01-base.sh"
     execute_command   = "sudo bash -c '{{ .Path }}'"
@@ -176,15 +175,12 @@ build {
   provisioner "shell" {
     execute_command = "sudo bash -c '{{ .Vars }} {{ .Path }}'"
     inline = [
-      # UID 501 matches macOS default user — VirtioFS maps ownership by UID,
-      # so the agent can read/write host-mounted files under /workspace.
+      # UID 501 matches the macOS default user: VirtioFS maps ownership by UID, so the agent can write host-mounted files under /workspace.
       "useradd -m -s /bin/bash -u 501 agent",
       "passwd -l agent",
-      # Restricted sudo: only specific service/package management commands
       "cat > /etc/sudoers.d/agent <<'SUDOERS'\nCmnd_Alias FXA_UNITS = /usr/bin/systemctl start mysql, /usr/bin/systemctl stop mysql, /usr/bin/systemctl restart mysql, /usr/bin/systemctl status mysql, /usr/bin/systemctl start redis-server, /usr/bin/systemctl stop redis-server, /usr/bin/systemctl restart redis-server, /usr/bin/systemctl status redis-server, /usr/bin/systemctl start firestore-emulator, /usr/bin/systemctl stop firestore-emulator, /usr/bin/systemctl restart firestore-emulator, /usr/bin/systemctl status firestore-emulator, /usr/bin/systemctl start goaws, /usr/bin/systemctl stop goaws, /usr/bin/systemctl restart goaws, /usr/bin/systemctl status goaws, /usr/bin/systemctl start syncserver, /usr/bin/systemctl stop syncserver, /usr/bin/systemctl restart syncserver, /usr/bin/systemctl status syncserver\nagent ALL=(ALL) NOPASSWD: FXA_UNITS\nagent ALL=(ALL) NOPASSWD: /usr/bin/tee /etc/hosts\nSUDOERS",
       "chmod 440 /etc/sudoers.d/agent",
       "mkdir -p /home/agent/.ssh /home/agent/.config/claude /home/agent/.claude",
-      # screen config: scrollback, status bar, native scroll
       "cat > /home/agent/.screenrc <<'SCREENRC'\ndefscrollback 10000\nstartup_message off\ntermcapinfo xterm* ti@:te@\nhardstatus alwayslastline '%%{= bW} FxA Sandbox VM %%= scroll: Ctrl-a [  detach: Ctrl-a d '\nSCREENRC",
       "chown -R agent:agent /home/agent",
       "chmod 700 /home/agent/.ssh",

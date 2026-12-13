@@ -25,7 +25,7 @@ test('an item form replaces its own keys only, and a key with no input survives'
   // The Jira pipeline groups: each form keeps the other groups' keys of jira and caps.
   expect(save('runs', (d) => { d.run_minutes = '120'; d.stall_minutes = ''; }).caps).toMatchObject({ launches_per_day: 40, run_minutes: 120 });
   expect(save('merge', (d) => { d.done_status = ' Closed '; d.usage = false; }).jira).toEqual({ project: 'EX', queue: true, board: '7', done_status: 'Closed', usage: false });
-  // The access form no longer lists people: Can start in People does; the stored list survives a save.
+  // The access form does not list people: Can start in People does; the stored list survives a save.
   expect(save('access', (d) => { d.uid = 'UEXAMPLE2'; }).access.users).toEqual(['UEXAMPLE1']);
   expect(save('tools', (d) => { d.dflt = true; })).not.toHaveProperty('mcp');
   expect(save('secrets', (d) => { d.jira = 'JIRA'; }).secrets).toEqual({ jira: 'fxa-team-example--JIRA' });

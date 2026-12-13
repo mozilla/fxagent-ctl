@@ -1,4 +1,3 @@
-// The pipeline flow: the Visx Sankey layout, drawn in the chart tokens.
 import { Sankey as Layout } from '@visx/sankey';
 import { Frame, NoData, useChartKeys, useWidth } from './frame';
 import type { SankeyNode as Node, SankeyProps } from './index';

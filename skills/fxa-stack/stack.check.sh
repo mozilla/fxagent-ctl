@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for stack.sh argument parsing and the env that restart builds.
-#   bash skills/fxa-stack/stack.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

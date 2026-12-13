@@ -1,4 +1,4 @@
-// The shell's view of the C2 store: the Zustand StoreApi shape of the W1-DATA store.
+// The shell's view of the store: its Zustand StoreApi shape.
 import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import * as model from '../model';
 import { pipe } from '../model/pipeline';
@@ -25,7 +25,7 @@ export type Sel = Pick<
   | 'alerts' | 'health' | 'ovNeeds' | 'sbBadge' | 'teamBadge' | 'beltGroups' | 'beltCount' | 'isWaitingOnHuman'
   | 'sessHeads' | 'answerRows' | 'queueWaits' | 'pipeSnap'
 > & {
-  // The list of the current view; null while it loads. The views add theirs in wave 2.
+  // The list of the current view; null while it loads.
   side: (s: Store) => SideGroup[] | null;
 };
 

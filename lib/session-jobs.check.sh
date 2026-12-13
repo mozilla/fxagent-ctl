@@ -2,7 +2,6 @@
 # Offline check for the background job registry: a job the host saw run that ends gives a job_done event and a
 # masked, fenced host note whose turn has no admin, at most twice for each human message; on Linux the runner
 # script counts only a live pid of this uid with the recorded start time.
-#   bash lib/session-jobs.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 ws="$tmp/ws"; mkdir -p "$ws/.fxa-jobs"
 SECRET="hunter2-team-secret"

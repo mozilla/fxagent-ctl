@@ -1,10 +1,6 @@
 #!/bin/bash
-# answer.sh: quick, read-only answers to Slack questions, on one long-lived runner.
-# The runner (instance fxa-answer) has the image's FxA clone, the egress firewall,
-# and per-question proxy and gateway tokens; no other credential. It can search
-# and read the code and run read-only git; it cannot edit, run the stack, or push.
-# When a request needs a sandbox, the agent ends with an @@upgrade line, and the
-# bot starts a normal session with the agent's findings (task --findings-file).
+# answer.sh: quick, read-only answers to Slack questions, on one long-lived runner (fxa-answer).
+# The runner holds per-question proxy and gateway tokens and no other credential.
 #
 #   answer_up                       create and harden the runner if it is missing
 #   answer_ask <id> <prompt-file> [connectors] [stream]   one answer, as JSON: {id, answer, upgrade, secs, cost_usd, turns, error};
@@ -19,8 +15,7 @@ _FXA_ANSWER_LOADED=1
 ANSWER_NAME=answer
 # VM_PREFIX is readonly; inside the subshell, only this one name changes.
 _answer_vm() { _answer_zone; ( vm_name() { echo "fxa-$1"; }; "$@" ); }
-# _vm_zone reads <instance minus agent->.zone, and vm_clone writes <name>.zone: give it fxa-answer.zone,
-# from GCE when this host did not create the runner.
+# _vm_zone reads fxa-answer.zone, and vm_clone writes answer.zone: copy it, or ask GCE when another host made the runner.
 _answer_zone() {
   local f="${LOG_DIR}/fxa-answer.zone" z
   [ -s "$f" ] && return 0
@@ -46,8 +41,7 @@ answer_up() {
     _gce_ssh "$ANSWER_NAME" --command "$(_answer_dns_gate)" || { echo "ERROR: fxa-answer has no agent DNS filter (see the egress lines above); answers stay refused" >&2; exit 1; }
     _answer_git_ro || exit 1
     _answer_skills || exit 1
-    # Firefox's FxA and Sync code, so an answer reads it in place of recalling it. A failed clone
-    # leaves answers about FxA code working.
+    # A failed Firefox clone still leaves answers about FxA code working.
     _answer_firefox || echo "WARN: no Firefox source on fxa-answer; answers cannot read it" >&2
     echo "fxa-answer is up" )
 }
@@ -58,9 +52,8 @@ _answer_dns_gate() {
   echo "sudo iptables -t nat -C OUTPUT -m owner --uid-owner agent -j FXA_AGENT_DNS 2>/dev/null && sudo pgrep -F /run/fxa-agent-dns.pid -x dnsmasq >/dev/null && { sudo test ! -S /run/systemd/resolve/io.systemd.Resolve || sudo chmod 0660 /run/systemd/resolve/io.systemd.Resolve; }"
 }
 
-# _answer_firefox_script   A root script for the runner: a sparse, read-only checkout of Firefox main
-# at /srv/firefox (the folders FxA questions reach), and a daily refresh of it. Root clones, so the
-# agent's egress firewall stays as it is; the agent can read the files, not change them.
+# _answer_firefox_script   A root script: a sparse checkout of Firefox main at /srv/firefox, refreshed daily.
+# Root clones, so the agent's egress firewall stays closed and the agent cannot change the files.
 ANSWER_FIREFOX_DIRS="services/fxaccounts services/sync toolkit/modules browser/components/preferences browser/base/content"
 _answer_firefox_script() {
   cat <<EOS
@@ -105,8 +98,7 @@ _answer_skills() {
 _answer_slot() {
   local d="${PIPE_STATE_DIR}/answer-slots" n
   mkdir -p "$d" || return 1
-  # 10: a load test on 2026-10-03 ran 8 at once on c4a-standard-1 at 32% CPU, 1.2 GB free, no
-  # slower; each answer takes about 120 MB, so 10 leaves about 0.9 GB.
+  # 10: each answer takes about 120 MB on c4a-standard-1, so 10 leaves about 0.9 GB free.
   for n in $(seq "${FXA_ANSWER_MAX:-10}"); do
     # A slot older than 10 min belongs to a dead answer.
     _lock_take_stale "$d/$n" 600
@@ -144,7 +136,6 @@ To change a ticket this thread filed, end your reply with one line: @@jira-draft
 The bot files a draft for the person who asked, or shows it on a card. Say in one line that the draft is ready; never say that the ticket exists, or that you cannot file it.
 When the conversation shows a bug, a gap or follow-up work, offer a ticket in one line.'
 
-# _answer_rules   The rules, with the Jira draft rule in place of the link skill when drafts are on.
 _answer_rules() {
   if [ "${FXA_JIRA_DRAFTS:-}" = 1 ] && _session_jira_project >/dev/null 2>&1; then
     printf '%s%s%s' "${_ANSWER_RULES%%Be proactive about tracking:*}" "$_ANSWER_JIRA_DRAFT" "${_ANSWER_RULES#*once they are answered.}"
@@ -181,10 +172,8 @@ rc=\$?; rm -f "\$FXA_MCP_CONFIG"; exit \$rc
 EOF
 }
 
-# _answer_result <id> <secs> <claude-json>   The answer, with its @@upgrade, @@jira-draft and host write (@@jira-comment,
-# @@pr-comment, @@pr-body) lines split off. The bot runs a host write through session host-write.
-# QUESTION: and OPTION: lines become a question, parsed as a sandbox turn's are
-# (fin() in session.sh), so the bot draws the same buttons for both.
+# _answer_result <id> <secs> <claude-json>   The answer as JSON, with its @@ lines split off into fields.
+# fin() from session.sh parses QUESTION: and OPTION: lines, so the bot draws the same buttons as for a session.
 _answer_result() {
   jq -c --arg id "$1" --argjson secs "$2" "${_SESSION_FIN_JQ}"'
     (.result // "") as $r
@@ -238,7 +227,6 @@ answer_ask() {
   local script; script="$(_answer_script "$id" "$full" "$mcp")" || { rm -f "$full"; rmdir "$slot" 2>/dev/null; echo "ERROR: could not make the answer's tokens" >&2; return 1; }
   t0="$(date +%s)"
   # The firewall check and the answer in one ssh: no answer runs on a runner that lost its firewall.
-  # Lines as they come: each tool use is a step (when streaming); the last line is the result.
   resf="$(mktemp)"
   printf '%s\n' "$script" | _answer_vm _gce_ssh "$ANSWER_NAME" --command \
     "sudo iptables -S OUTPUT | grep -qE -- '--uid-owner (agent|[0-9]+) -j REJECT' || { echo 'egress firewall missing' >&2; exit 9; }; $(_answer_dns_gate) || { echo 'agent DNS filter missing' >&2; exit 10; }; sudo -u agent -i bash -s" \
@@ -257,9 +245,7 @@ answer_ask() {
   [ "$rc" = 10 ] && { errors_record answer no_dns_filter "" "answer_ask" "fxa-answer has no agent DNS filter, so a lookup could carry data out; run: fxa-sandbox-ctl answer up" ""; return 1; }
   res="$(_answer_result "$id" "$(( $(date +%s) - t0 ))" "$out")"
   [ "$(jq -r .error <<< "$res")" = true ] && errors_record answer failed "" "answer_ask" "an answer failed (ssh status ${rc}): $(printf '%s' "$out" | tail -c 200 | tr '\n' ' ')" ""
-  # Where the time went: init_s is ssh, setup, the main fetch and Claude's start with its MCP servers;
-  # run_ms is Claude's run, api_ms the part spent waiting on the model.
-  # q: the question's first line, as a session's title is its request's (quick answers are the FxA team's only).
+  # init_s is ssh, setup, the main fetch and Claude's start; run_ms is Claude's run; api_ms is the wait on the model.
   local q; q="$(grep -m1 '[^[:space:]]' "$pf" 2>/dev/null || true)"
   jq -c --argjson init "$init_s" --arg th "${FXA_THREAD:-}" --arg env "${FXA_ENV:-}" --arg q "$q" '{at: (now | todate), id, secs, init_s: $init, run_ms, api_ms, cost_usd, turns, upgrade: (.upgrade != null), error}
     + (if $th != "" then {thread: $th} else {} end) + (if $env != "" then {env: $env} else {} end)
@@ -267,8 +253,8 @@ answer_ask() {
   if [ "$stream" = 1 ]; then jq -c '{type: "answer"} + .' <<< "$res"; else printf '%s\n' "$res"; fi
 }
 
-# answer_refresh_since <old sha>   After a pull: answer up again when the egress, DNS or answer code
-# changed since <old sha> and fxa-answer exists, since only answer up applies them to that runner.
+# answer_refresh_since <old sha>   After a pull: answer up again when the egress, DNS or answer code changed.
+# Only answer up applies them to the runner.
 answer_refresh_since() {
   local old="$1" changed
   changed="$(git -C "$SANDBOX_ROOT" diff --name-only "$old"..HEAD -- lib/answer.sh templates/agent-dns.sh skills/fxa-jira-link 2>/dev/null || true)"
@@ -279,8 +265,7 @@ answer_refresh_since() {
   [ "$(printf '%s\n' "$d" | grep -E '^[-+][^-+]' | grep -ciE 'egress|iptables|firewall|dns|allow|sudo|harden|ssh|proxy|hosts' || true)" = 0 ] || changed="${changed:-lib/agent.sh}"
   [ -n "$changed" ] || return 0
   _answer_vm vm_exists "$ANSWER_NAME" || return 0
-  # answer_up flushes the runner's firewall: not while an answer runs.
-  # A slot older than 10 min is a dead answer's (the 600 s rule of _answer_slot): it does not hold the refresh.
+  # answer_up flushes the runner's firewall: not while an answer runs. A slot older than 10 min is a dead answer's.
   if [ -n "$(find "$PIPE_STATE_DIR/answer-slots" -mindepth 1 -maxdepth 1 -mmin -10 2>/dev/null | head -1)" ]; then echo "answers in flight: run later: vm.sh run './fxa-sandbox-ctl answer up'"; return 0; fi
   if answer_up >/dev/null 2>&1; then echo "answer up: fxa-answer has the new egress and answer code"
   else echo "answer up failed; run: vm.sh run './fxa-sandbox-ctl answer up'"; fi

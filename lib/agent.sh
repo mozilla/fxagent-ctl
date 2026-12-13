@@ -11,16 +11,13 @@
 #   operate          agent_attach agent_list agent_logs _runner_postmortem agent_stop agent_browser
 #                    agent_stop_all agent_ssh_exec agent_alive
 
-# Source dependencies
 AGENT_LIB_DIR="$(dirname "${BASH_SOURCE[0]}")"
 source "${AGENT_LIB_DIR}/config.sh"
 source "${AGENT_LIB_DIR}/vm.sh"
 
 # ── Runtime selection ──────────────────────────────────────────
-# Which agent runs in the VM. Resolved once, late, because --runtime is parsed
-# after this file is sourced. Precedence: FXA_AGENT_RUNTIME (env or --runtime)
-# > PIPE_AGENT_RUNTIME (pipeline conf) > claude. Everything runtime-specific
-# lives in lib/runtime-<name>.sh behind the contract documented there.
+# Resolved late: --runtime is parsed after this file is sourced. FXA_AGENT_RUNTIME (env or --runtime)
+# > PIPE_AGENT_RUNTIME (pipeline conf) > claude. lib/runtime-<name>.sh documents the runtime contract.
 runtime_load() {
   [ -n "${_FXA_RUNTIME_LOADED:-}" ] && return 0
   local rt="${FXA_AGENT_RUNTIME:-${PIPE_AGENT_RUNTIME:-claude}}"
@@ -32,8 +29,7 @@ runtime_load() {
   source "${AGENT_LIB_DIR}/runtime-${rt}.sh"
 }
 
-# The sections of the operator's CLAUDE.md that apply to code and writing. An
-# allowlist, so a section added later (Jira, internal links) stays on the host.
+# An allowlist of the operator's CLAUDE.md sections, so a section added later (Jira, internal links) stays on the host.
 VM_RULE_SECTIONS="Working Approach|Writing Style|Naming Conventions|Testing|Code Comments|Git Commits|Untrusted text"
 _vm_operator_rules() {
   local f="${CLAUDE_HOME_DIR}/CLAUDE.md"
@@ -42,17 +38,7 @@ _vm_operator_rules() {
   awk -v keep="^## (${VM_RULE_SECTIONS})\$" '/^## /{on = ($0 ~ keep)} on' "$f"
 }
 
-# Skills shipped into the VM, for either runtime. An allowlist: the VM has no gh,
-# acli, circleci, sentry-cli, credentials or MCP, so a skill that reaches the
-# network is worse than absent. The agent picks it, then fails on a missing binary.
-# create-pr-description: the agent writes the PR title and body into the handoff.
-# humanizer, code-simplifier and ponytail-review are mandatory goal conditions.
-# package-workflows is absent on purpose: it reads 30 days of session history.
-# Plugins do not load in the runner (`plugins: []`), so each skill must be a plain
-# directory under ~/.claude/skills. ponytail-review is an MIT copy from the
-# ponytail plugin cache; copy it again when the plugin updates.
-# vm_guide_build <session|pipeline>   The runner's guide: the shared file with the
-# mode's sections 2 and 3 in place of its marker line, so each mode reads only its own rules.
+# vm_guide_build <session|pipeline>   The runner's guide: the shared file with the mode's sections in place of its marker line.
 vm_guide_build() {
   awk -v part="${SANDBOX_ROOT}/guide/$1.md" '/^<!-- The host puts guide\// { while ((getline l < part) > 0) print l; next } { print }' \
     "${SANDBOX_ROOT}/VM_AGENT_GUIDE.md"
@@ -64,11 +50,12 @@ vm_guide_build() {
   return 0
 }
 
+# Skills shipped into the VM, an allowlist: the VM has no gh, credentials or MCP, so a skill that reaches the network fails there.
+# Plugins do not load in the runner, so each skill must be a plain directory under ~/.claude/skills.
 _vm_skill_allowlist() {
   printf '%s\n' \
     code-simplifier create-pr-description fxa-vm-handoff humanizer ponytail-review pr-review-typescript \
     quick-review squash-commit fxa-test-plan fxa-jira-link fxa-end
-  # An Android run (--android, or a team with PIPE_ANDROID=1) proves its change on the emulator.
   [ "${FXA_ANDROID:-}" = 1 ] && echo android-verify
   # A team record's skills, by name from skills/team-catalog.txt (team_record.py checks the list).
   [ -z "${PIPE_TEAM_SKILLS:-}" ] || printf '%s\n' $PIPE_TEAM_SKILLS
@@ -77,8 +64,7 @@ _vm_skill_allowlist() {
   return 0
 }
 
-# _vm_repo_dirs   repos/<owner>__<name> for each repo of the profile that has one. Notes and
-# skills follow the repo, as the team memory does, so every team with that repo gets them.
+# _vm_repo_dirs   repos/<owner>__<name> for each repo of the profile that has one.
 _vm_repo_dirs() {
   local s
   for s in $( { declare -F memory_profile_slugs >/dev/null && memory_profile_slugs; } || echo "${PIPE_REPO_SLUG:-mozilla/fxa}"); do
@@ -87,9 +73,8 @@ _vm_repo_dirs() {
   return 0
 }
 
-# Skills from the FxA repo's own .claude/skills that need what the runner lacks
-# (gh, git push, CircleCI, Jira or Confluence writes, other MCP servers). The
-# checkout cannot be edited to hide them, so the runner's settings deny them.
+# Skills in the FxA repo's own .claude/skills that need what the runner lacks (gh, git push, CircleCI, Jira, MCP).
+# The checkout cannot be edited to hide them, so the runner's settings deny them.
 _vm_skill_blocklist() {
   printf '%s\n' \
     fxa-ai-fixme-create-issue fxa-changelog fxa-dep-triage fxa-docs-sync fxa-dot-release \
@@ -106,10 +91,8 @@ _vm_guide_inline() {
     skip && /^$/ {skip=0} !skip'
 }
 
-# _run_model <run kind> <ticket key>   The model for a run, or nothing for FXA_AGENT_MODEL. Feedback and
-# rebase runs make narrow changes to an open PR, so they take FXA_AGENT_LIGHT_MODEL (Sonnet: half
-# Opus's price). FXA_AGENT_LIGHT_FIX_PCT of fix runs, by ticket number, take it too, to compare
-# merge rates. Off (every run on FXA_AGENT_MODEL) until FXA_AGENT_LIGHT_MODEL is set, such as claude-sonnet-5-5.
+# _run_model <run kind> <ticket key>   The model for a run, or nothing for FXA_AGENT_MODEL. Off until FXA_AGENT_LIGHT_MODEL is set.
+# Feedback and rebase runs take the light model. FXA_AGENT_LIGHT_FIX_PCT of fix runs, by ticket number, take it too, to compare merge rates.
 _run_model() {
   local light="${FXA_AGENT_LIGHT_MODEL:-}" n="${2##*-}"
   [ -n "$light" ] || return 0
@@ -120,10 +103,8 @@ _run_model() {
   return 0
 }
 
-# _vm_settings_json <host-settings-file> [<run limit, seconds>]   The runner's Claude settings: an
-# allowlist of the host's keys (its file holds API keys and hooks, which do not
-# belong on a bypassPermissions VM), the concise style no human reads past, and
-# the blocklisted skills denied. A missing host file gives the defaults.
+# _vm_settings_json <host-settings-file> [<run limit, seconds>]   The runner's Claude settings: an allowlist of the host's keys
+# (its file holds API keys and hooks, which do not belong on a bypassPermissions VM), with the blocklisted skills denied.
 _vm_settings_json() {
   local deny; deny="$(_vm_skill_blocklist | jq -R '"Skill(\(.))"' | jq -sc .)"
   local clock="${2:-0}"   # the clock note, only for a runner with a run limit
@@ -209,10 +190,8 @@ _install_ssh_key() {
   "
 }
 
-# _put_run_files <name> <slot>
-#   gce only. No shared filesystem, so the per-run files the slot holds go over
-#   in one tar: ticket context, prompt, runtime auth, ai/ docs, and the same
-#   secret set worktree_copy_secrets wrote. Nothing from the tree itself.
+# _put_run_files <name> <slot>   gce only: no shared filesystem, so the slot's per-run files and secrets go over in one tar.
+# Nothing from the tree itself.
 _put_run_files() {
   local name="$1" slot="$2" f
   local tar="${LOG_DIR}/${name}-run.tar"   # its own line: bash 3.2 does not see $name in the same local under set -u
@@ -227,15 +206,12 @@ _put_run_files() {
   for f in "$slot"/.fxa-resume.*.patch "$slot"/.fxa-resume.*.bundle; do [ -s "$f" ] && items+=("${f##*/}"); done
   # The design the host read from Figma (launch.md): the screenshot and the exported assets.
   [ -d "${slot}/.fxa-auto-design" ] && items+=(.fxa-auto-design)
-  # The slot's own changes too, so a relaunch resumes a cut-off run instead of
-  # starting over. The runner is pinned to the slot's HEAD; this is the diff on
-  # top. Deletions travel as a list, since a tar cannot carry an absence.
+  # The slot's own changes too, so a relaunch resumes a cut-off run. Deletions travel as a list: a tar cannot carry an absence.
   local st path; : > "${slot}/.fxa-auto-deleted"
   while read -r st path; do
     [ -n "$path" ] || continue
     path="${path##* -> }"
-    # Orchestration files ship from the explicit list above or not at all; an
-    # empty transcript shipped from the slot blocked the agent's own writes.
+    # Orchestration files ship from the explicit list above or not at all: an empty transcript from the slot blocks the agent's own writes.
     case "$path" in .fxa-*|ai|ai/*) continue ;; esac
     case "$st" in *D*) printf '%s\n' "$path" >> "${slot}/.fxa-auto-deleted" ;; *) [ -e "${slot}/${path}" ] && items+=("$path") ;; esac
   done < <(git -C "$slot" status --porcelain -uall 2>/dev/null || true)  # a session's run dir is no checkout
@@ -252,8 +228,7 @@ _put_run_files() {
   [ "$rc" -eq 0 ] && [ -s "${slot}/.fxa-auto-deleted" ] && \
     vm_exec "$name" sudo -u agent bash -c 'cd /workspace && xargs rm -f < .fxa-auto-deleted; rm -f .fxa-auto-deleted' >/dev/null 2>&1
   rm -f "${slot}/.fxa-auto-deleted"
-  # A resumed session: restore the earlier Claude conversation and re-apply its
-  # work before the agent starts, so its first turn picks up where it stopped.
+  # A resumed session: restore the earlier Claude conversation before the agent starts.
   if [ "$rc" -eq 0 ] && [ -s "${slot}/.fxa-resume-claude.tgz" ]; then
     vm_exec "$name" sudo -u agent bash -c 'tar -xzf /workspace/.fxa-resume-claude.tgz -C /home/agent && rm -f /workspace/.fxa-resume-claude.tgz' >/dev/null 2>&1 \
       || echo "WARN: could not restore the earlier conversation." >&2
@@ -308,12 +283,9 @@ _put_run_files() {
   return $rc
 }
 
-# _team_runtime_secrets <runner>   A team record's runtime secrets (secrets.runtime, "secret=path"): each
-# read from Secret Manager and written to its path as agent, mode 600. The value goes over ssh's stdin,
-# never on a command line, and a short read (an ssh retry after a failed login) refuses instead of
-# leaving an empty file. The value moves in a private temp file, never a variable, so a trailing
-# newline (an ssh key, a PEM) survives. A path git tracks is refused: exclude does not cover a tracked
-# file, so the value would ship in a PR. Each other path goes in its repo's .git/info/exclude.
+# _team_runtime_secrets <runner>   Write a team record's runtime secrets (secrets.runtime, "secret=path") to their paths as agent, mode 600.
+# The value goes over ssh's stdin from a private temp file: never a command line, and never a variable, which drops a trailing newline.
+# A short read refuses. A path git tracks is refused too: exclude does not cover it, so the value would ship in a PR.
 _team_runtime_secrets() {
   local name="$1" pair s p f n repo rel dir rc=0 got
   for pair in ${PIPE_RUNTIME_SECRETS:-}; do
@@ -398,8 +370,7 @@ _gce_profile_boot() {
   [ -n "$f" ] && [ -f "$f" ] || return 0
   b64="$(base64 < "$f" | tr -d '\n')"
   echo "Setting up the ${PIPE_PROFILE} stack in the background..."
-  # exec setsid -f: the script forks off at once and the shell is gone, so nothing holds the ssh
-  # session open. A trailing "&" on the && chain left a subshell that did: the boot waited ~2 min.
+  # exec setsid -f: nothing holds the ssh session open. A trailing "&" leaves a subshell that does, and the boot waits about 2 min.
   vm_exec "$name" sudo bash -c "echo '${b64}' | base64 -d > /usr/local/sbin/profile-boot && chmod 755 /usr/local/sbin/profile-boot && umask 022 && exec setsid -f /usr/local/sbin/profile-boot > /var/log/profile-boot.log 2>&1 < /dev/null"
 }
 
@@ -443,8 +414,7 @@ _gce_profile_workspace() {
     esac
     case "$r" in dep|data|ref) want="${want} ${p}" ;; esac
   done
-  # The step's status was the last command's, so a failed clone (a private repo whose token did not
-  # arrive) showed only as a WARN: name each repo that is not there, and fail the step.
+  # The step's status is the last command's, so name each repo that did not clone, and fail the step.
   cmd="${cmd}; m=''; for d in ${want}; do [ -d \$d/.git ] || m=\"\$m \$d\"; done; [ -z \"\$m\" ] || { echo \"ERROR: these repos did not clone:\$m\" >&2; exit 1; }"
   echo "Cloning ${slug} into ${ws}..."
   vm_exec "$name" sudo bash -c "$cmd"
@@ -500,8 +470,7 @@ _gce_pin_runner_tree() {
   # check-ref-format allows ; $ ( ) and quotes, so the branch goes to the remote shell quoted.
   qbranch="$(printf '%q' "$branch")"
   echo "Pinning the runner to ${branch} at ${sha:0:10}..."
-  # vm_wait_ready skips the wait for the checkout unit when one ssh flakes, and
-  # parallel launches then pinned before /workspace existed. Poll for it here.
+  # vm_wait_ready can skip the wait for the checkout unit when one ssh flakes, so poll for the tree here.
   local deadline=$(( $(date +%s) + ${GCE_CHECKOUT_TIMEOUT:-600} ))
   # A team stack pins each tree at its own path (FXA_TREE_PATH, checked by _trees_workspace).
   local at="${FXA_TREE_PATH:-/workspace}"
@@ -515,12 +484,8 @@ _gce_pin_runner_tree() {
     [ "$(date +%s)" -lt "$deadline" ] || { echo "ERROR: ${at} never appeared on the runner." >&2; return 1; }
     sleep 5
   done
-  # One ssh: fetch, check out, install only when yarn.lock differs from the
-  # image's, and read back the commit. The install runs here, after the pin,
-  # because the branch tip is not always the pinned commit. The fetch is skipped
-  # when the clone has the commit: on a fresh disk it cost 20-40 s for nothing.
-  # The step is safe to repeat. An IAP tunnel can time out on the ssh banner,
-  # which reads as an empty answer, so retry that instead of failing the launch.
+  # One ssh, safe to repeat: fetch (skipped when the clone has the commit), check out, install only when yarn.lock differs
+  # from the image's. An IAP tunnel can time out on the ssh banner, which reads as an empty answer, so retry that.
   # A fix run's tree is a bot PR head: none of its code (install scripts, Nx plugins, builds) runs
   # before the egress firewall; the agent installs and builds after it.
   local build=""
@@ -647,9 +612,7 @@ SUDOERS
 
 _setup_egress_firewall() {
   local name="$1"
-  # The allowlist is per runtime: Codex talks to OpenAI, not Anthropic. Without
-  # these three hosts a Codex runner boots, stages its auth, and every model
-  # call is rejected, which reads as a silent stall.
+  # The allowlist is per runtime: without the OpenAI hosts every model call of a Codex runner is rejected, which reads as a silent stall.
   local hosts="$FXA_EGRESS_HOSTS" extra
   extra="$(_profile_egress_extra)" || return 1
   hosts="${hosts}${extra}"
@@ -657,8 +620,7 @@ _setup_egress_firewall() {
     codex) hosts="$hosts api.openai.com chatgpt.com auth.openai.com" ;;
   esac
 
-  # GitHub serves github.com from more addresses than the fixed ranges, and DNS
-  # rotates among them; the check below then failed about one boot in six.
+  # GitHub serves github.com from more addresses than the fixed ranges, and DNS rotates among them.
   local cidrs="$FXA_EGRESS_CIDRS $(_github_meta_cidrs)"
 
   # Keep the script's stderr: the launch log is the only record of which
@@ -761,9 +723,7 @@ _setup_egress_firewall() {
              echo "egress: agent user cannot reach github.com; allowlist too tight (github.com is ${ip:-unresolved}; root reaches it: ${host})" >&2; exit 1; }
     fi
   ' 2>&1 >/dev/null)" || rc=$?
-  # Retry once when ssh failed to connect, or when the github.com check failed:
-  # the script flushes first, so it is safe to run again, and a network blip at
-  # boot should not end the launch.
+  # One retry when ssh did not connect or the github.com check failed: the script flushes first, so it is safe to run again.
   [ "$try" = 1 ] || break
   if [ "$rc" -eq 255 ] && grep -qiE "banner exchange|Connection timed out|Connection closed|Connection refused|kex_exchange" <<< "$err"; then
     echo "  egress: ssh did not connect; retrying once" >&2
@@ -794,20 +754,15 @@ _setup_agent_dns() {
   [ "$rc" -eq 0 ] || { printf '%s\n' "${err:-egress: the agent DNS step failed (exit $rc)}" | tail -2 >&2; return "$rc"; }
 }
 
-# Egress the agent user may reach: Anthropic's API range, GitHub's published
-# ranges, and the hosts below resolved inside the VM at hardening time (the VM
-# keeps the same resolver, so it connects to the addresses it allowed). No
-# Cloudflare ranges on purpose: they would admit a large share of the internet,
-# and the npm and yarn registries are covered by name. FXA_EGRESS_ALLOW_ALL=1
-# restores open egress for a run that needs it.
+# Egress the agent user may reach: Anthropic's API range, GitHub's published ranges, and the hosts below, resolved inside the VM
+# at hardening time. No Cloudflare ranges on purpose: they admit a large share of the internet, and npm and yarn are covered by name.
+# FXA_EGRESS_ALLOW_ALL=1 opens egress for a run that needs it.
 # channelserver.services.mozilla.com: the pairing channel (wss) that Firefox pairing tests use.
 FXA_EGRESS_ALLOW_ALL="${FXA_EGRESS_ALLOW_ALL:-0}"
 FXA_EGRESS_CIDRS="${FXA_EGRESS_CIDRS:-160.79.104.0/21 140.82.112.0/20 143.55.64.0/20 185.199.108.0/22 192.30.252.0/22}"
 FXA_EGRESS_HOSTS="${FXA_EGRESS_HOSTS:-api.anthropic.com statsig.anthropic.com registry.yarnpkg.com registry.npmjs.org github.com api.github.com codeload.github.com objects.githubusercontent.com playwright.azureedge.net cdn.playwright.dev pypi.org files.pythonhosted.org channelserver.services.mozilla.com}"
 
-# _github_meta_cidrs   GitHub's published IPv4 ranges for web, API, and git,
-# cached for a day. Empty when the host cannot fetch them; the fixed ranges
-# above still apply then.
+# _github_meta_cidrs   GitHub's published IPv4 ranges for web, API and git, cached for a day. Empty when the host cannot fetch them.
 _github_meta_cidrs() {
   local cache="${LOG_DIR}/github-meta-cidrs"
   if [ ! -s "$cache" ] || [ $(( $(date +%s) - $(_mtime "$cache") )) -gt 86400 ]; then
@@ -921,8 +876,7 @@ _setup_claude_config() {
     " 2>/dev/null || echo "  WARN: Could not copy CLAUDE.md"
   fi
 
-  # hooks, commands and skills go in one tar over scp. A base64 tar inside a
-  # `bash -c` argument failed silently once the skills passed ARG_MAX.
+  # hooks, commands and skills go in one tar over scp: a base64 tar in a `bash -c` argument fails silently past ARG_MAX.
   local config_tar
   config_tar="$(mktemp "${TMPDIR:-/tmp}/fxa-claude-config.XXXXXX")"
   local tar_items=()
@@ -944,9 +898,7 @@ _setup_claude_config() {
     # COPYFILE_DISABLE: macOS tar would add a ._<name> metadata file for each one.
     if COPYFILE_DISABLE=1 tar --dereference -cf "$config_tar" -C "$claude_home" "${skill_excludes[@]}" "${tar_items[@]}" 2>/dev/null \
        && [ -s "$config_tar" ]; then
-      # The subagents runners get (agents/ in this repo, such as fxa-explore), beside the skills.
       [ -d "${SANDBOX_ROOT}/agents" ] && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" agents 2>/dev/null
-      # The team's own skills (profiles/<team>/skills), beside the shared ones.
       [ -n "${PIPE_PROFILE:-}" ] && [ -d "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/skills" ] \
         && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}" skills 2>/dev/null
       # The runner's own hooks (hooks/ in this repo), which its settings.json names.
@@ -1144,31 +1096,26 @@ agent_run() {
   local cpu="${4:-$DEFAULT_VM_CPU}"
   local memory="${5:-$DEFAULT_VM_MEMORY_MB}"
 
-  # Resolve workspace to absolute path
   workspace_dir="$(cd "$workspace_dir" 2>/dev/null && pwd)" || {
     echo "ERROR: Directory does not exist: ${workspace_dir}" >&2
     return 1
   }
 
-  # Generate name if not provided
   if [ -z "$name" ]; then
     name="$(_generate_name)"
     echo "Auto-generated agent name: ${name}"
   fi
 
-  # Validate name (alphanumeric and hyphens only)
   if ! [[ "$name" =~ ^[a-zA-Z0-9_-]+$ ]]; then
     echo "ERROR: Invalid name '${name}'. Use only letters, numbers, hyphens, underscores." >&2
     return 1
   fi
 
-  # Check if agent already exists
   if vm_exists "$name"; then
     echo "ERROR: Agent '${name}' already exists. Stop it first or choose a different name." >&2
     return 1
   fi
 
-  # Check host RAM
   _check_host_ram || true
 
   local full_name
@@ -1181,7 +1128,7 @@ agent_run() {
   [ "$FXA_VM_BACKEND" = tart ] && echo "  Resources: ${cpu} vCPU, $((memory / 1024))GB RAM"
   echo ""
 
-  # Step 1: Clone the golden image. gce reads the branch from metadata at boot.
+  # gce reads the branch from metadata at boot.
   FXA_GCE_BRANCH="$(git -C "$workspace_dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
   export FXA_GCE_BRANCH
   # Hold the snapshot's pull off this slot until the run files are shipped.
@@ -1192,19 +1139,16 @@ agent_run() {
   mkdir -p "${LOG_DIR}"
   _write_meta "$name" "$workspace_dir" "$cpu" "$memory" "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-  # Step 2: Configure VM resources
   vm_configure "$name" "$cpu" "$memory"
 
   local gitdir
   gitdir="$(_worktree_gitdir "$workspace_dir")"
 
-  # Step 3: Start the VM (workspace + optional parent .git for worktrees)
   vm_start "$name" "$workspace_dir" "$gitdir" || {
     vm_delete "$name"
     return 1
   }
 
-  # Step 4: Wait for VM to be ready
   vm_wait_ready "$name" || {
     echo "ERROR: VM failed to boot. Check logs: ${LOG_DIR}/${name}-vm.log" >&2
     vm_stop "$name"
@@ -1212,13 +1156,10 @@ agent_run() {
     return 1
   }
 
-  # Step 5: Wait for agent-init to complete (starts infra services)
   _wait_for_infra "$name"
 
-  # gce: pin the runner to the slot's exact commit. The boot unit's fetch is best
-  # effort, and a run on the image's stale main made the pull read the gap as agent work.
-  # It runs beside the hardening and config steps below, which do not touch the
-  # tree; the egress firewall waits for it, because its reset would cut a fetch.
+  # gce: pin the runner to the slot's exact commit, because the boot unit's fetch is best effort. The pin runs beside the hardening
+  # and config steps, which do not touch the tree; the egress firewall waits for it, because its reset would cut a fetch.
   local pin_pid="" pin_out=""
   # Before the steps below: the trust setting and the keys read where /workspace points.
   # A team stack (.fxa-trees.tsv in the run dir) clones and pins each of its repos.
@@ -1241,10 +1182,8 @@ agent_run() {
   # A failed step below takes the runner down; the pin must not outlive it.
   _stop_pin() { [ -n "$pin_pid" ] && kill "$pin_pid" 2>/dev/null; rm -f "$pin_out" "${pin_out}.base"; return 0; }
 
-  # Step 6: Security hardening.
-  # 6b-6d and step 7 in one ssh: proxy off (older images bake Squid in),
-  # password auth off, sudo restricted, per-agent key installed. Flushed before
-  # the config step, whose bundle copy logs in with that key.
+  # Hardening in one ssh: proxy off (older images bake Squid in), password auth off, sudo restricted, per-agent key installed.
+  # Flushed before the config step, whose bundle copy logs in with that key.
   vm_batch_start
   _disable_proxy_in_vm "$name"
   _harden_ssh "$name"
@@ -1253,10 +1192,9 @@ agent_run() {
   _install_ssh_key "$name"
   vm_batch_flush "$name" || { echo "ERROR: hardening did not reach the runner; refusing to start the agent." >&2; _stop_pin; vm_delete "$name"; return 1; }
 
-  # Step 8: Fix git worktrees
   _link_worktree_gitdir "$name" "$gitdir"
 
-  # Step 9: Runtime config and credentials. The runtime file owns both.
+  # The runtime file owns the config and the credentials.
   runtime_load || { _stop_pin; return 1; }
   [ -n "$pin_pid" ] || echo "Setting up ${FXA_AGENT_RUNTIME} config..."
   # The config writes and the screenrc below go in one ssh.
@@ -1268,7 +1206,6 @@ agent_run() {
   runtime_setup_config "$name" || { vm_batch_flush "$name" || true; _stop_pin; vm_delete "$name"; return 1; }
   runtime_inject_auth "$workspace_dir" "$name" || { vm_batch_flush "$name" || true; _stop_pin; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
 
-  # Step 10: Start the agent inside a screen session in the VM
   _write_screenrc "$name"
   vm_batch_flush "$name" || { echo "ERROR: agent config did not reach the runner." >&2; _stop_pin; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
 
@@ -1291,9 +1228,7 @@ agent_run() {
   if [ "$FXA_VM_BACKEND" = "gce" ]; then _gce_profile_boot "$name" || echo "WARN: the ${PIPE_PROFILE} stack setup did not start; the agent can run boot.sh" >&2; fi
   echo "Starting ${FXA_AGENT_RUNTIME} in VM..."
 
-  # The runtime owns the launch string and how the prompt reaches the agent.
-  # Both run inside a screen session so attach/tail/alive behave the same for
-  # either: Claude's TUI is pasted into after boot; Codex reads stdin at exec.
+  # Both runtimes run in a screen session, so attach, tail and alive behave the same: Claude's TUI takes a paste after boot; Codex reads stdin at exec.
   if [ -n "$prompt" ]; then
     runtime_write_prompt "$prompt" "$workspace_dir"
   else
@@ -1329,7 +1264,6 @@ agent_switch() {
   local name="$1"
   local new_workspace="$2"
 
-  # Validate agent is running and metadata exists
   local meta_file="${LOG_DIR}/${name}.meta"
   if [ ! -f "$meta_file" ]; then
     echo "ERROR: No metadata for agent '${name}'. Is it running?" >&2
@@ -1341,13 +1275,12 @@ agent_switch() {
     return 1
   fi
 
-  # Resolve new workspace to absolute path (validate before stopping VM)
+  # Checked before the VM stops.
   new_workspace="$(cd "$new_workspace" 2>/dev/null && pwd)" || {
     echo "ERROR: Directory does not exist: ${new_workspace}" >&2
     return 1
   }
 
-  # Load current metadata
   local NAME WORKSPACE CPU MEMORY IP STARTED
   source "$meta_file"
 
@@ -1362,43 +1295,35 @@ agent_switch() {
   echo "  New workspace: ${new_workspace}"
   echo ""
 
-  # Step 1: Stop the VM (preserves disk clone)
   echo "Stopping VM (disk clone preserved)..."
   vm_stop "$name"
 
-  # Step 2: Detect git worktree for new directory
   local gitdir
   gitdir="$(_worktree_gitdir "$new_workspace")"
 
-  # Step 3: Restart VM with new workspace mount
   echo "Restarting VM with new workspace..."
   vm_start "$name" "$new_workspace" "$gitdir" || {
     echo "ERROR: VM restart failed. Clone preserved — retry with 'switch' or clean up with 'stop'." >&2
     return 1
   }
 
-  # Step 4: Wait for VM to be ready
   vm_wait_ready "$name" || {
     echo "ERROR: VM failed to boot after restart. Check logs: ${LOG_DIR}/${name}-vm.log" >&2
     return 1
   }
 
-  # Step 5: Wait for infrastructure services
   _wait_for_infra "$name"
 
-  # Step 6: Re-apply in-memory security (lost on restart)
+  # In-memory security is lost on restart.
   echo "Re-applying security hardening..."
   _disable_proxy_in_vm "$name"
   _setup_egress_firewall "$name"
 
-  # Step 7: Fix git worktree symlinks if needed
   _link_worktree_gitdir "$name" "$gitdir"
 
-  # Step 8: Re-stage credentials for the new workspace
   runtime_load || return 1
   runtime_inject_auth "$new_workspace" "$name" || { _slot_creds_rm "$new_workspace"; return 1; }
 
-  # Step 9: Start a new agent screen session
   echo "Starting ${FXA_AGENT_RUNTIME} in VM..."
   _write_screenrc "$name"
 
@@ -1610,7 +1535,6 @@ agent_stop() {
   llm_token_revoke "$name"
   mcp_token_revoke "$name"
 
-  # Stop the agent gracefully through screen.
   vm_exec "$name" sudo -u agent screen -S "${VM_SCREEN_SESSION}" -X quit 2>/dev/null || true
   sleep 2
 
@@ -1642,7 +1566,6 @@ agent_browser() {
   local profile_dir="${LOG_DIR}/profiles/${name}"
   mkdir -p "${profile_dir}"
 
-  # Write user.js with FxA prefs pointing at the VM
   cat > "${profile_dir}/user.js" <<USERJS
 // FxA sandbox prefs — auto-generated by fxa-sandbox-ctl
 user_pref("identity.fxaccounts.auth.uri", "http://${ip}:9000/v1");
@@ -1812,9 +1735,7 @@ agent_stop_all() {
 
 # ── Run-state introspection ────────────────────────────────────
 
-# agent_ssh_exec <name> <remote-command...>
-#   Run a command in the agent's VM over SSH and print its stdout. Returns 1
-#   when there is no running VM or no key for it.
+# agent_ssh_exec <name> <remote-command...>   Run a command in the agent's VM over SSH. Returns 1 with no running VM or no key.
 agent_ssh_exec() {
   local name="${1:-}"; shift || true
   [ -n "$name" ] || return 1
@@ -1850,7 +1771,7 @@ _agent_alive_now() {
   local n
   runtime_load || return 1
   local pat; pat="$(runtime_alive_pattern)"
-  # Return 2 when ssh fails: one dropped IAP tunnel once read as a dead agent.
+  # Return 2 when ssh fails, so one dropped IAP tunnel does not read as a dead agent.
   # pgrep -c prints 0 and exits 1 on no match, so `|| echo 0` would print two lines.
   n="$(agent_ssh_exec "$name" "pgrep -cf '${pat}' 2>/dev/null || true" 2>/dev/null \
        | tr -d '\r' | head -1)" || return 2

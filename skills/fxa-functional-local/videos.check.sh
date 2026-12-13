@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that run.sh posts a video with content and drops a blank one,
 # and posts nothing from a failed run.
-#   bash skills/fxa-functional-local/videos.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

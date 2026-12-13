@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Offline check for a mid-turn steer: the text goes to .fxa-steer/ from stdin and is queued after the turn only if unshown, a non-admin
 # takes the admin role and the CI grant from the running turn, and the fxa-steer hook shows each file once.
-#   bash lib/session-steer.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 ws="$tmp/ws"; mkdir -p "$ws"
 # The runner, here: the script runs on this host, with /workspace pointed at a scratch folder.

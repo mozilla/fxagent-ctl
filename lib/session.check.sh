@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for session records, transcript parsing, events, the PR follower and review rounds.
-#   bash lib/session.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 
 echo '{"key":"agent-7f3a","state":"starting"}' > "$tmp/agent-7f3a.json"
@@ -274,9 +273,8 @@ check "one QUESTION joins the text" "Intro\n\n**Where?**|a" "$(fin $'Intro\nQUES
 check "several QUESTIONs keep their options apart" "Where?:a,b|Which?:c,d|Intro" \
   "$(fin $'Intro\nQUESTION: Where?\nOPTION: a\nOPTION: b\nQUESTION: Which?\nOPTION: c\nOPTION: d' | jq -r '[.questions[] | "\(.q):\(.options | join(","))"] + [.text] | join("|")')"
 
-# A wrap-up with no handoff: the handler records why even with an empty log
-# (a grep that found nothing used to end the job under set -e), and the
-# agent's reason reaches the thread before the error.
+# A wrap-up with no handoff: the handler records why even with an empty log (a grep with no match
+# must not end the job under set -e), and the agent's reason reaches the thread before the error.
 : > "$SESSION_DIR/agent-t2.finish.log"
 out="$(set -euo pipefail; _session_finish_fail agent-t2 "I wrote no handoff" || true; echo reached)"
 check "fail handler survives an empty log" "reached" "$out"

@@ -10,8 +10,7 @@ check() { # check <name> <want> <got>
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 here="$(cd "$(dirname "$0")" && pwd -P)"
 
-# A program shaped like the controller: set -e, the trap in main, and the bug
-# that ended an Open PR job on 2026-09-27 (a grep with no match in a handler).
+# A program shaped like the controller: set -e, the trap in main, and a grep with no match in a handler.
 cat > "$tmp/prog.sh" <<EOF
 #!/bin/bash
 set -euo pipefail

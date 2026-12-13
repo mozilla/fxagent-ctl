@@ -1,4 +1,3 @@
-// The routines list: the head, the scheduler warning, the tiles, the filter, the cards, and the next runs.
 import { useState } from 'react';
 import { Gantt } from '../../../charts';
 import { ago, stamp, usd } from '../../../format';

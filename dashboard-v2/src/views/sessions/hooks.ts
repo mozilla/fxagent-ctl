@@ -1,4 +1,3 @@
-// The view's store reads and its clock.
 import { useEffect, useState } from 'react';
 import { MODEL, useParts } from '../../app/store';
 import type { State } from '../../live/reducers';

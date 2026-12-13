@@ -1,4 +1,4 @@
-// The Stats filters, in the side panel. Each control stays mounted, so the focus stays on the one that changed.
+// Each filter control stays mounted, so the focus stays on the one that changed.
 import { useEffect, useMemo, useState } from 'react';
 import { modelName } from '../../format';
 import type { J } from '../../model/base';

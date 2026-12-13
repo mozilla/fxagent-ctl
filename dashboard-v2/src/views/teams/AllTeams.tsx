@@ -1,4 +1,3 @@
-// All teams: the tiles, the drafts that wait for a step, and the table with sortable columns.
 import { memo, useEffect, useState } from 'react';
 import { Spark } from '../../charts';
 import { ago, usd } from '../../format';

@@ -1,4 +1,4 @@
-// The Queue tab (v1 renderTickets): tiles and the queue groups. The review PRs are on Belts, and their wait chart is here for Belts.
+// The review PRs are on Belts; their wait chart is here for Belts.
 import type { ReactNode } from 'react';
 import { BarList, ChartFrame, StripPlot } from '../../charts';
 import { jiraHref, plural } from '../../format';

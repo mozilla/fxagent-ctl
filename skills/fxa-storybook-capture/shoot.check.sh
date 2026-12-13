@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for shoot.mjs argument parsing.
-#   bash skills/fxa-storybook-capture/shoot.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

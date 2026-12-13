@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for the runner transcript parser.
-#   bash lib/snapshot.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>
@@ -64,7 +63,7 @@ out="$(PIPE_STATE_DIR="$pd"; eval "$(sed -n '/^_stats_add_rounds() {/,/^}/p' "$(
 check "rounds: admin rounds, and the seconds left in a review window; a past or missing window is null" "4|0|yes|null|null" \
   "$(jq -r '.tickets | "\(.["FXA-1"].admin_rounds)|\(.["FXA-4"].admin_rounds)|\(if (.["FXA-1"].review_waiting | . > 290 and . <= 300) then "yes" else .["FXA-1"].review_waiting end)|\(.["FXA-2"].review_waiting)|\(.["FXA-4"].review_waiting)"' <<< "$out")"
 rm -f "$pd/FXA-1.feedback-admin-rounds" "$pd"/*.feedback-waiting
-# The jq calls do not grow with the tickets: a jq for each file took the stats feed past its 30 s limit.
+# The jq calls do not grow with the tickets: a jq for each file takes the stats feed past its 30 s limit.
 for i in $(seq 10 40); do echo "$now" > "$pd/FXA-$i.queued-at"; echo 1 > "$pd/FXA-$i.attempts"; echo '{}' > "$pd/FXA-$i.jira.json"; done
 echo '[]' > "$pd/prs.json"
 n="$(PIPE_STATE_DIR="$pd" PIPE_RUNS_FILE="$pd/runs.jsonl" HOME="$pd/h"; jq() { echo >> "$pd/jq-calls"; command jq "$@"; }; _mtime() { date +%s; }

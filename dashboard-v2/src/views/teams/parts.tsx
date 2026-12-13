@@ -1,4 +1,3 @@
-// The small Teams parts that more than one page shows: the budget, test and problem cells, and the test tag.
 import { usd } from '../../format';
 import type { J } from '../../model/base';
 import type { ReactNode } from 'react';

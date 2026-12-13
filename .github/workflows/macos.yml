@@ -9,11 +9,9 @@ permissions:
   contents: read
 jobs:
   macos:
-    # The laptop's OS: bash 3.2 and BSD tools. A 3.2-only break used to pass CI and reach main.
+    # The laptop's OS: bash 3.2 and BSD tools. A break only on bash 3.2 fails CI here.
     runs-on: macos-latest
     timeout-minutes: 25
-    # A gate: a check that breaks on macOS bash 3.2 fails CI. Its runner is slow and starts the step with SIGPIPE
-    # ignored; the steps below handle both (i591, i644).
     strategy:
       fail-fast: false
       matrix:

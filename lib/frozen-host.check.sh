@@ -2,7 +2,6 @@
 # Offline check of _finish_check_frozen (lib/finish.sh): the frozen-path check runs with the team clone's
 # ts-node, or the FxA host clone's when the team's clone has no install (a private fork), and says so when
 # neither can run it, in place of "rejects this change".
-#   bash lib/frozen-host.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }

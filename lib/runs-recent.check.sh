@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check of /api/runs/recent: order, outcomes, PR links, a secured ticket, a private team's runs.
-#   bash lib/runs-recent.check.sh
 set -u
 T=$(mktemp -d "${TMPDIR:-/tmp}/runs-recent.XXXXXX"); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/state" "$T/sess"; : > "$T/state/FXA-3.secured-noted"; printf 'Why does sync fail?\nmore\n' > "$T/sess/agent-aaaa11.prompt.md"

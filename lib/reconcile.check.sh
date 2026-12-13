@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check that reconcile labels a PR done only after its full check set settles.
-#   bash lib/reconcile.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

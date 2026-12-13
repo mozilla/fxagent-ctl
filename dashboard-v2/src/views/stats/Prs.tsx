@@ -1,4 +1,3 @@
-// The PRs tab: opened, merged and closed PRs in the range, what each cost, and how long a merge took.
 import { memo, useMemo } from 'react';
 import { Sankey } from '../../charts';
 import { plural, usd } from '../../format';

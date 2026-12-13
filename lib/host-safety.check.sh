@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Offline check for the host's defences against a slot the agent wrote.
-#   bash lib/host-safety.check.sh
 set -u
 fail=0
 check() { # check <name> <want> <got>

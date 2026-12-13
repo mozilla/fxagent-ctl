@@ -184,7 +184,7 @@ class GatewayTest(unittest.TestCase):
                    MCP_GATEWAY_LISTEN="127.0.0.1:%d" % cls.port)
         env.pop("UNSET_SLACK_TOKEN", None)
         cls.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "gateway.py")], env=env, stderr=subprocess.DEVNULL)
-        # Up to 30 s: a busy CI runner took more than the old 5 s, and the first tests then met a closed port.
+        # Up to 30 s: a busy CI runner can take more than 5 s, and the first tests then meet a closed port.
         for _ in range(300):
             try:
                 socket.create_connection(("127.0.0.1", cls.port), 0.1).close()
