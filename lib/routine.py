@@ -640,7 +640,7 @@ def inv_ref(r, site, slug):
     if BUGNUM.fullmatch(r):
         return f"[{r}](https://bugzilla.mozilla.org/show_bug.cgi?id={r[4:]})"
     if SENTRY_ID.fullmatch(r):
-        return f"[Sentry {r[7:]}](https://mozilla.sentry.io/issues/{r[7:]}/)"
+        return f"[Sentry {r[7:]}]({os.environ.get('FXA_SENTRY_URL', 'https://mozilla.sentry.io').rstrip('/')}/issues/{r[7:]}/)"
     return None
 
 

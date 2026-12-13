@@ -631,7 +631,7 @@ _inv_last2() {
 _inv_queue() {
   db_value "INSERT OR IGNORE INTO routine_runs (routine_id, period, trigger, actor, state, config, heads, started_at)
       VALUES (${1}, $(db_q "jira-${3}-${5}"), 'jira-label', $(db_q "$4"), 'queued', json($(db_q "$2")),
-      json($(db_q "$(jq -nc --arg k "$3" --arg b "$4" --arg u "${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}/browse/${3}" --arg f "${6:-}" \
+      json($(db_q "$(jq -nc --arg k "$3" --arg b "$4" --arg u "${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse/${3}" --arg f "${6:-}" \
         '{investigate: ({key: $k, by: $b, url: $u} + if $f != "" then {from: $f} else {} end)}')")), ${5});
       SELECT changes() || '|' || last_insert_rowid();"
 }
@@ -745,7 +745,7 @@ _inv_done() {
   while IFS= read -r p; do
     [ -z "$p" ] || ! _inv_path_ok "$slug" "$p" || printf '%s\n' "$p" >> "$f.paths"
   done < <(jq -r '[.fix.steps[].file, .fix.tests[].file] | map(select(. != null)) | unique | .[]' <<< "$out")
-  out="$(_ROUTINE_PY investigate-render "$rf" "$key" "$run" "$slug" "${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}" "$f.paths" 2>&1)" || rc=1
+  out="$(_ROUTINE_PY investigate-render "$rf" "$key" "$run" "$slug" "${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}" "$f.paths" 2>&1)" || rc=1
   # The guard knows token formats only; a runtime secret value has none, so mask it by its value first.
   [ "$rc" = 1 ] || out="$(_session_mask_json <<< "$out" 2>/dev/null)" && [ -n "$out" ] \
     || { rc=1; out="ERROR: the host could not read a runtime secret to mask the comment, so it is not posted"; }
@@ -1303,7 +1303,7 @@ ROUTINE_FILE_BUDGET_S="${ROUTINE_FILE_BUDGET_S:-45}"
 _routine_file_findings() {
   local run="$1" rf="$2" cfg="$3" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS
   # Each key line ends in its link: no finding text is shown elsewhere, so the ticket is the way in.
-  local browse="${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}/browse"
+  local browse="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse"
   [ -n "$p" ] || { echo "ERROR: the team has no Jira project" >&2; return 1; }
   _jira_sa || { echo "ERROR: tickets need the team's Jira service account" >&2; return 1; }
   name="$(jq -r .name <<< "$cfg")"

@@ -1697,7 +1697,7 @@ session_pr_ready() {
 # key; a PR that names a ticket already prints that one and creates nothing.
 # --routine: a routine run's PR, for tracking: the agent-routine label, and a Closes line, so the merge closes it.
 session_create_jira() {
-  local url pr title body key desc site="${FXA_JIRA_SITE_URL:-${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}}" project
+  local url pr title body key desc site="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}" project
   local rname="" label=agent-session from="an agent session" link
   [ "${2:-}" != --routine ] || { rname="${3:-}"; label=agent-routine from="the routine \"${3:-}\""; }
   project="$(_session_jira_project)" || return 1

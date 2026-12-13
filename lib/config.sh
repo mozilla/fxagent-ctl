@@ -18,7 +18,7 @@ _jira_sa() { [ "${FXA_FAKE_JIRA:-}" != 1 ] && [[ "${PIPE_JIRA_BASIC:-}" == *@ser
 # Callers run it in $(...), so the ID is kept in a file (it is public: the site serves it to anyone).
 # The file is in this user's own cache dir: in a shared /tmp another user could plant another tenant's ID.
 _jira_api() {
-  local site="${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}" d f id=""
+  local site="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}" d f id=""
   # Fake Jira: a REST call that bypasses acli fails, as with Jira down, and reaches no real site.
   [ "${FXA_FAKE_JIRA:-}" = 1 ] && { echo "http://127.0.0.1:9"; return 0; }
   _jira_sa || { printf '%s\n' "$site"; return 0; }

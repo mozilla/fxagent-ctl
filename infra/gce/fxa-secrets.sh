@@ -65,8 +65,9 @@ if [ -z "$j" ] || [ -z "$e" ]; then
   echo "fxa-secrets: no fxa-jira-token or fxa-jira-email, so acli keeps its old Jira login" >&2
 elif command -v acli >/dev/null; then
   # The pipe must start inside fxa's shell. runuser, not sudo: sudo logs the kept variables, the token too, to the journal.
-  T="$j" E="$e" HOME="$H" runuser -u fxa -- bash -c \
-    'printf "%s\n" "$T" | acli jira auth login --site mozilla-hub.atlassian.net --email "$E" --token' >/dev/null 2>&1 \
+  S="$(printf '%s\n' "${cb:-}" | sed -n 's|^FXA_JIRA_SITE_URL=https://||p' | tail -1)"
+  T="$j" E="$e" S="${S:-mozilla-hub.atlassian.net}" HOME="$H" runuser -u fxa -- bash -c \
+    'printf "%s\n" "$T" | acli jira auth login --site "$S" --email "$E" --token' >/dev/null 2>&1 \
     || echo "fxa-secrets: the acli Jira login failed" >&2
 fi
 # The same account puts merged tickets in the sprint: acli cannot write the Sprint field,

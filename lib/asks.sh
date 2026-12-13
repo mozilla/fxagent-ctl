@@ -261,7 +261,7 @@ _ask_jira_comment() {
   local body="${_ASKS_BODY:-}"; [ -n "$body" ] || body="$(_ask_comment_body "$1")"
   [ -n "$(tr -d '[:space:]' <<< "$body")" ] || { echo "refused: write the comment to /workspace/.fxa-host-comment.md first."; return 1; }
   jira_comment "$2" "$body" >/dev/null 2>&1 || { echo "failed: Jira refused the comment on $2."; return 1; }
-  echo "done: posted a comment on ${FXA_JIRA_SITE_URL:-${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}}/browse/$2"
+  echo "done: posted a comment on ${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse/$2"
 }
 
 # _ask_rerun <slug> <PR URL>   Rerun every failed job on the PR's head, on GitHub Actions and CircleCI.
@@ -780,7 +780,7 @@ _hw_run() {
   fi
   if [ "$op" = jira-comment ]; then
     jira_comment "$tgt" "$body" >/dev/null 2>&1 || { [ -z "$claim" ] || rmdir "$claim"; echo "failed: Jira refused the comment on ${tgt}." >&2; return 1; }
-    url="${FXA_JIRA_SITE_URL:-${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}}/browse/${tgt}"
+    url="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse/${tgt}"
   elif [ "$op" = pr-comment ]; then
     url="$(gh_pr_comment "$slug" "$num" "$body")" || { [ -z "$claim" ] || rmdir "$claim"; echo "failed: GitHub refused the comment on ${tgt}." >&2; return 1; }
   else

@@ -76,7 +76,7 @@ _pipeline_team_jira() {
   sum="$(printf '%s' "$basic" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
   # A service account has no acli login.
   if ! [[ "$basic" == *@serviceaccount.atlassian.com:* ]] && [ "$(cat "$d/acli.sum" 2>/dev/null)" != "$sum" ]; then
-    printf '%s' "${basic#*:}" | HOME="$d/acli-home" command acli jira auth login --site "$(s="${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}"; echo "${s#https://}")" --email "${basic%%:*}" --token >/dev/null 2>&1 \
+    printf '%s' "${basic#*:}" | HOME="$d/acli-home" command acli jira auth login --site "$(s="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}"; echo "${s#https://}")" --email "${basic%%:*}" --token >/dev/null 2>&1 \
       || { echo "ERROR: team $1: acli refused its Jira credential (${PIPE_JIRA_SECRET})" >&2; return 1; }
     printf '%s' "$sum" > "$d/acli.sum"
   fi
@@ -208,7 +208,7 @@ pipeline_load() {
   # A conf profile has no review fields: the record's defaults.
   PIPE_REVIEW_ROUNDS="${PIPE_REVIEW_ROUNDS:-2}" PIPE_ADMIN_REVIEW_ROUNDS="${PIPE_ADMIN_REVIEW_ROUNDS:-10}" PIPE_REVIEW_QUIET_S="${PIPE_REVIEW_QUIET_S:-900}"
   # One Jira site for the teams: the REST calls need it.
-  PIPE_JIRA_SITE="${PIPE_JIRA_SITE:-https://mozilla-hub.atlassian.net}"
+  PIPE_JIRA_SITE="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}"
   # One label for every team: the Jira scope keeps each queue to its own project.
   PIPE_LABEL_PREFIX="${PIPE_LABEL_PREFIX:-ai-fixme}"
   # The label an engineer adds: the prefix, except for a secret team, whose states have their own prefix.
