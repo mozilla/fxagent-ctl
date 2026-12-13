@@ -298,8 +298,9 @@ allows it on a card (`lib/asks.sh`, header).
 ### What the host refuses to ship
 
 `lib/finish.sh` holds the guards that run before a push: CI and host tooling files
-(`_finish_tooling_guard`), frozen paths (`_finish_check_frozen`), migrations
-(`_finish_check_migrations`) and personal data (`_finish_pii_guard`, `lib/pii_guard.py`).
+(`_finish_tooling_guard`) and personal data (`_finish_pii_guard`, `lib/pii_guard.py`). The checks of
+one repo are in `repos/<owner>__<name>/finish.sh`: for FxA, frozen paths (`_finish_check_frozen`) and
+migrations (`_finish_check_migrations`).
 `VM_AGENT_GUIDE.md`, section 4, tells the agent the same list.
 
 ## Where things are

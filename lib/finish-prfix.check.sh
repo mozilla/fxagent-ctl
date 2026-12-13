@@ -58,9 +58,9 @@ _gh_app_api() {
 github_app_enabled() { true; }
 github_app_token() { echo t-app; }
 worktree_git_ok() { :; }
-_finish_check_frozen() { :; }
+_finish_repo_hooks() { :; }
 # The steps that write to GitHub or CircleCI outside the push, recorded.
-for f in finish_approve_functional_gate finish_add_reviewers finish_request_copilot_review _finish_feedback_comment _finish_feedback_pr _finish_media_to_bucket; do
+for f in finish_ci_gate finish_add_reviewers finish_request_copilot_review _finish_feedback_comment _finish_feedback_pr _finish_media_to_bucket; do
   eval "$f() { echo $f >> \"\$tmp/steps\"; }"
 done
 _finish_release_runner() { :; }

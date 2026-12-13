@@ -62,7 +62,7 @@ if command -v ffmpeg >/dev/null 2>&1; then
 else echo "skip the video check: no ffmpeg"; fi
 # The host's backstop: an FxA PR that changes what a person sees, with nothing attached and no reason, says so in
 # its body. A test-only change, an attached file, a reason, or a repo that is not FxA adds no line.
-eval "$(sed -n '/^_finish_media_note() {/,/^}/p' "$(dirname "$0")/finish.sh")"
+eval "$(sed -n '/^_finish_media_note() {/,/^}/p' "$(dirname "$0")/../repos/mozilla__fxa/finish.sh")"
 fx="$tmp/fx"; mkdir -p "$fx/packages/fxa-settings/src" && cd "$fx" && git init -q && echo a > packages/fxa-settings/src/Page.tsx && echo a > packages/fxa-settings/src/Page.test.tsx \
   && git -c user.email=t@example.com -c user.name=t add . && git -c user.email=t@example.com -c user.name=t commit -qm base && b="$(git rev-parse HEAD)"
 c() { git -c user.email=t@example.com -c user.name=t commit -qam "$1"; }

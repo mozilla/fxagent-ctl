@@ -51,7 +51,7 @@ mkdir -p "$d/newdb/patches"; echo '{"level":1}' > "$d/newdb/target-patch.json"
 check "a new database needs a person" "1" "$(run | grep -c 'newdb is not on base')"
 
 # The host's guard runs this check on the slot, with the slot's admin dir.
-eval "$(sed -n '/^_finish_check_migrations() {/,/^}/p' "$here/../../lib/finish.sh")"
+eval "$(sed -n '/^_finish_check_migrations() {/,/^}/p' "$here/../../repos/mozilla__fxa/finish.sh")"
 SANDBOX_ROOT="$here/../.."; worktree_git_ok() { echo "$1/.git"; }
 reset; git -C "$r" update-ref refs/remotes/origin/main base
 good_fxa; check "the host guard passes a good pair" "0" "$(_finish_check_migrations "$r" 2>/dev/null; echo $?)"

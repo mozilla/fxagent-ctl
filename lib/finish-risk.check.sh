@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# lib/finish.sh _finish_risk_section: an FxA PR gets a ## Risk section after "This pull request": merge risk from the
+# repos/mozilla__fxa/finish.sh _finish_risk_section: an FxA PR gets a ## Risk section after "This pull request": merge risk from the
 # paths and size, rollback from what a revert cannot undo, verification from the runner's records, and the agent's notes.
 #   bash lib/finish-risk.check.sh
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-eval "$(sed -n '/^_finish_risk_section() {/,/^}/p' "$(dirname "$0")/finish.sh")"
+eval "$(sed -n '/^_finish_risk_section() {/,/^}/p' "$(dirname "$0")/../repos/mozilla__fxa/finish.sh")"
 g() { git -c user.email=t@example.com -c user.name=t "$@"; }
 body='## Because
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Offline check of _finish_check_frozen (lib/finish.sh): the frozen-path check runs with the team clone's
+# Offline check of _finish_check_frozen (repos/mozilla__fxa/finish.sh): the frozen-path check runs with the team clone's
 # ts-node, or the FxA host clone's when the team's clone has no install (a private fork), and says so when
 # neither can run it, in place of "rejects this change".
 set -u
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
 T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
-eval "$(sed -n '/^_finish_check_frozen() {/,/^}/p' "$(dirname "$0")/finish.sh")"
+eval "$(sed -n '/^_finish_check_frozen() {/,/^}/p' "$(dirname "$0")/../repos/mozilla__fxa/finish.sh")"
 mkdir -p "$T/fork" "$T/fxa/node_modules/.bin" "$T/wt"
 printf '#!/bin/sh\n' > "$T/fxa/node_modules/.bin/ts-node"; chmod +x "$T/fxa/node_modules/.bin/ts-node"
 worktree_repo_root() { echo "$T/fork"; }; worktree_git_ok() { echo "$T/wt/.git"; }

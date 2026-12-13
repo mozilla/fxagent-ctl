@@ -1410,7 +1410,7 @@ cmd_reconcile() {
               cmd_label "$key" done >/dev/null && { rm -f "$gf"; echo "$key done #$pr green$([ "$settled" = 2 ] && echo ", ${ok#ok=} checks and no change for 3 h")"; }
             elif url="$(gh_gate_stuck "$key" 0)"; then
               # Every push resets the gate and the launcher approves only its first push.
-              finish_approve_functional_gate "$url" 2>/dev/null
+              finish_ci_gate "$url" 2>/dev/null
               echo "$key pr #$pr gate approved"
             elif [ "${fail#fail=}" -gt 0 ]; then
               if why="$(gh_red_infra "$key")"; then
