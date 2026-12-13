@@ -9,6 +9,7 @@ root="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 eval "$(sed -n '/^_session_wants_stack() {/,/^}/p; /^session_pr_status() {/,/^}/p' "$root/lib/session.sh")"
 eval "$(sed -n '/^pr_card() {/,/^}/p' "$root/lib/github.sh")"
+_MEMORY_SLUG='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; eval "$(sed -n '/^memory_profile_slugs() {/,/^}/p' "$root/lib/memory.sh")"
 
 SESSION_DIR="$tmp"; echo "take a screenshot of the page" > "$tmp/k.prompt.md"
 check "a request about a page starts the FxA stack for FxA, and not for a team with no FxA stack" "0|1" \
