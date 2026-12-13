@@ -248,7 +248,7 @@ on_vm() {
   # which is much faster than a new gcloud ssh. A promote makes many calls.
   local m="$HOME/.ssh/fxa-mux-$VM"
   ssh -S "$m" -O check x 2>/dev/null || gcloud compute ssh "$VM" --tunnel-through-iap --zone "$Z" --project "$P" --quiet \
-    --ssh-flag=-oControlMaster=auto --ssh-flag="-oControlPath=$m" --ssh-flag=-oControlPersist=1800 --command true 2>"$err" >/dev/null </dev/null || rc=$?
+    --ssh-flag=-oControlMaster=auto --ssh-flag="-oControlPath=$m" --ssh-flag=-oControlPersist=1800 --ssh-flag=-oServerAliveInterval=15 --ssh-flag=-oServerAliveCountMax=3 --command true 2>"$err" >/dev/null </dev/null || rc=$?
   # The remote command's stderr goes to the caller: its error is the answer (a refusal, a usage line).
   [ "$rc" != 0 ] || ssh -S "$m" -o ControlMaster=no x 'bash -s' || rc=$?
   if [ "$rc" != 0 ]; then
