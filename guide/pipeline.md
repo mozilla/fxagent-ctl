@@ -26,12 +26,22 @@ When the work is done, run `/fxa-end` (the notes and learnings for the team's me
 
 ```json
 {
+<!-- fxa-stack:start -->
   "issue": "FXA-12345",
   "branch": "fxa-12345",
   "pr_title": "fix(settings): handle cached signin state",
   "pr_body": "<the PR description>",
   "media_paths": [".fxa-auto-media/after.png"],
   "files": { "packages/fxa-settings/src/x.tsx": "reads the cached signin state" }
+<!-- fxa-stack:end -->
+<!-- no-stack:start -->
+  "issue": "PROJ-123",
+  "branch": "proj-123",
+  "pr_title": "fix(parser): handle an empty input",
+  "pr_body": "<the PR description>",
+  "media_paths": [".fxa-auto-media/after.png"],
+  "files": { "src/parser.py": "returns an empty list for an empty input" }
+<!-- no-stack:end -->
 }
 ```
 

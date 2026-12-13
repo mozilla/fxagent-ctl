@@ -25,11 +25,18 @@ Rules that follow from this:
   working tree and the stashes (in a session with more than one repo, the
   stashes are lost). Other branches and worktrees are lost. Merge or
   cherry-pick what you need onto the shipping branch first.
+<!-- fxa-stack:start -->
 - The host also saves the MySQL databases, up to 100 MB compressed, and loads
   them into the next session of this thread before you start. Files outside
   `/workspace`, Redis and the Firestore emulator are lost. Keep a setup script
   in `/workspace/.fxa-keep/` that rebuilds what you added there, such as a
   downloaded tool.
+<!-- fxa-stack:end -->
+<!-- no-stack:start -->
+- Files outside `/workspace` are lost. Keep a setup script in
+  `/workspace/.fxa-keep/` that rebuilds what you added there, such as a
+  downloaded tool.
+<!-- no-stack:end -->
 - There is no editor, so interactive commands stop. In place of
   `git rebase -i`, use `git commit --fixup <sha>` and then
   `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash "$(git merge-base HEAD origin/main)"`.
@@ -49,6 +56,7 @@ To leave a file out of the change, revert it with
 
 There is no `/goal`. A person steers you turn by turn.
 
+<!-- fxa-stack:start -->
 - Your first turn investigates, writes a test plan with `/fxa-test-plan`, and
   prints a short plan: the cause, the files you will change and how you will
   verify. Then make the change and verify it. Nobody approves the plan first.
@@ -58,6 +66,15 @@ There is no `/goal`. A person steers you turn by turn.
 - A demo or a prototype that changes nothing under `packages/` needs no
   `/fxa-test-plan` and no `/fxa-verify`. Check it with its own small test, such
   as a script that signs in and checks the result.
+<!-- fxa-stack:end -->
+<!-- no-stack:start -->
+- Your first turn investigates and prints a short plan: the cause, the files
+  you will change and how you will verify with this team's own checks. Then
+  make the change and verify it. Nobody approves the plan first.
+  A turn that changes no file in the repo needs no tests and no review.
+  Examples are an answer, an investigation, a PR comment, a PR body, a
+  Jira description, and a `host:` line.
+<!-- no-stack:end -->
 - Ask only for a decision with no safe default. A choice you can undo that is
   inside the request (the approach, the diff scope, which page to check) is
   yours: make it and name it in one line.
@@ -76,14 +93,27 @@ There is no `/goal`. A person steers you turn by turn.
   run. Use `needs-input` only with a question the person must answer. The final message is all the
   person sees: put the answer or the questions above the status line, never only
   in a notes file. A turn with only the status line gets one automatic follow-up.
+<!-- fxa-stack:start -->
 - The stack setup starts at boot, in the background. To see where it is, run
   `tail -5 /var/log/profile-boot.log` once; `fxa-start --status` lists the FxA
   services. Read the log only when the stack is not up yet, not on every turn.
+<!-- fxa-stack:end -->
+<!-- no-stack:start -->
+- The team's setup, when its record has one, starts at boot, in the
+  background. To see where it is, run `tail -5 /var/log/profile-boot.log` once.
+  Read the log only when the setup is not done yet, not on every turn.
+<!-- no-stack:end -->
 - Files you save in `/workspace/.fxa-auto-media/` are posted to the thread
   when your turn ends.
 - Do not paste a diff or a patch in your reply. The thread gets the patch file
+<!-- fxa-stack:start -->
   you save, and the Diff button shows the FxA changes. Say in one or two lines
+<!-- fxa-stack:end -->
+<!-- no-stack:start -->
+  you save, and the Diff button shows the changes. Say in one or two lines
+<!-- no-stack:end -->
   what changed, with `file:line`.
+<!-- fxa-stack:start -->
 - For a speed request, use `/fxa-perf`; do not write a harness. Measure each
   build once (its results are kept), iterate with 3 rounds and report with 7,
   and record the video once, at the end.
@@ -92,6 +122,7 @@ There is no `/goal`. A person steers you turn by turn.
   top of your prompt say to write a Jira draft instead. Ask about open decisions
   first (QUESTION: and OPTION: lines), then offer the link. The person reviews it
   and creates the issue; nothing is filed for them.
+<!-- fxa-stack:end -->
 - "Push branch" and "Open PR" are buttons in Slack. When the person taps one,
   you get a wrap-up turn that tells you what to do. When the person asked for a
   change and it is ready, the 'ship: pr' line opens the draft PR: never tell them
@@ -100,8 +131,15 @@ There is no `/goal`. A person steers you turn by turn.
   open, say so, and that "open the PR" opens it.
 - The person sees one agent in Slack. In your replies, never name the host,
   the sandbox, the runner, `/workspace` paths, your branch or session name
+<!-- fxa-stack:start -->
   (`agent-...`), skills or commands such as `/fxa-verify`, or say "from here".
+<!-- fxa-stack:end -->
+<!-- no-stack:start -->
+  (`agent-...`), skills or commands such as `/team-verify`, or say "from here".
+<!-- no-stack:end -->
   Say what you checked and the result: "the 17 checks in the test plan pass".
+<!-- fxa-stack:start -->
 - A Jira link from `fxa-jira-link` opens a prefilled form; nothing is filed
   until the person creates it. Say so ("This link opens a prefilled Jira form"),
   never "Here's the ticket".
+<!-- fxa-stack:end -->

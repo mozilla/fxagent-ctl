@@ -36,9 +36,10 @@ _vm_operator_rules() {
 }
 
 # vm_guide_build <session|pipeline>   The runner's guide: the shared file with the mode's sections in place of its marker line.
+# A team with no FxA stack (PIPE_NO_STACK=1) gets the core guide only: lib/guide-layers.awk drops the fxa-stack regions.
 vm_guide_build() {
   awk -v part="${SANDBOX_ROOT}/guide/$1.md" '/^<!-- The host puts guide\// { while ((getline l < part) > 0) print l; next } { print }' \
-    "${SANDBOX_ROOT}/VM_AGENT_GUIDE.md"
+    "${SANDBOX_ROOT}/VM_AGENT_GUIDE.md" | awk -v nostack="${PIPE_NO_STACK:-}" -f "${SANDBOX_ROOT}/lib/guide-layers.awk"
   _profile_guide_trees
   # A profile's own guide, after FxA's.
   local own; own="$(profile_file "${PIPE_PROFILE:-}" guide.md)"
@@ -52,7 +53,10 @@ vm_guide_build() {
 _vm_skill_allowlist() {
   printf '%s\n' \
     code-simplifier create-pr-description fxa-vm-handoff humanizer ponytail-review pr-review-typescript \
-    quick-review squash-commit fxa-test-plan fxa-jira-link fxa-end
+    quick-review squash-commit
+  # FxA's test plan, and its Jira link, which holds FxA's Jira project id.
+  [ "${PIPE_NO_STACK:-}" = 1 ] || printf '%s\n' fxa-test-plan fxa-jira-link
+  echo fxa-end
   [ "${FXA_ANDROID:-}" = 1 ] && echo android-verify
   # A team record's skills, by name.
   [ -z "${PIPE_TEAM_SKILLS:-}" ] || printf '%s\n' $PIPE_TEAM_SKILLS
@@ -877,6 +881,41 @@ _vm_team_context() {
   return 0
 }
 
+# _vm_agent_files   The subagents a runner gets, as paths under the repo. The reviewer, the writer and the
+# log triage call FxA's skills, so a team with no FxA stack gets only the explorer.
+_vm_agent_files() {
+  if [ "${PIPE_NO_STACK:-}" = 1 ]; then echo agents/fxa-explore.md; else echo agents; fi
+}
+
+# _vm_section_core   The sandbox section of CLAUDE.md for a team with no FxA stack: no FxA skill, no FxA stack.
+_vm_section_core() {
+  cat <<'VMSECTION'
+
+# Sandbox VM
+
+You are inside a sandbox VM (Ubuntu 24.04).
+
+First, read `/etc/vm-agent-guide.md`, the operations manual. It covers the
+network allowlist, what the host refuses to ship, and how to verify.
+
+What trips agents most often:
+- You cannot commit or push, and there is no `gh`. The host commits, signs and
+  pushes your working tree. Revert a file with `git checkout -- <path>`.
+- The host refuses changes to CI and package-manager config (`.github/`,
+  `.circleci/`, `.yarnrc*`, `.yarn/`, `.npmrc`). Other scripts and hooks ship.
+  Do not warn about them.
+- The network is an allowlist (the model API, npm and yarn, PyPI, GitHub, Playwright,
+  and the hosts that the team's record adds). Any other host is refused.
+- Verify with the team's own checks: `/team-verify` when you have that skill,
+  or else the checks that the team rules below name. When you run tests by
+  hand, run only the tests for what you changed.
+- For a change a person can see (a page, a style, a string, an email, a loading or
+  error state), save a screenshot or a short video of it in `/workspace/.fxa-auto-media/`
+  before the handoff. If you cannot, write the reason to
+  `/workspace/.fxa-auto-media-skipped.txt`.
+VMSECTION
+}
+
 _setup_claude_config() {
   local name="$1"
   # Only named files, never all of ~/.claude: it holds history, paths and session data.
@@ -935,7 +974,8 @@ _setup_claude_config() {
     # COPYFILE_DISABLE: macOS tar would add a ._<name> metadata file for each one.
     if COPYFILE_DISABLE=1 tar --dereference -cf "$config_tar" -C "$claude_home" "${skill_excludes[@]}" "${tar_items[@]}" 2>/dev/null \
        && [ -s "$config_tar" ]; then
-      [ -d "${SANDBOX_ROOT}/agents" ] && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" agents 2>/dev/null
+      # shellcheck disable=SC2046  # one path per word
+      [ -d "${SANDBOX_ROOT}/agents" ] && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" $(_vm_agent_files) 2>/dev/null
       [ -n "${PIPE_PROFILE:-}" ] && [ -d "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/skills" ] \
         && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}" skills 2>/dev/null
       # A team with a setup recipe gets the skill that runs the recipe's verify commands.
@@ -994,6 +1034,7 @@ What trips agents most often:
   `/workspace/.fxa-auto-media-skipped.txt` says why.
 VMSECTION
 )"
+  [ "${PIPE_NO_STACK:-}" != 1 ] || vm_section="$(_vm_section_core)"
   [ "${FXA_SESSION_MODE:-}" = 1 ] || vm_section="$(printf '%s\n' "$vm_section" | _vm_guide_inline)"
   vm_section="$(printf '%s\n' "$vm_section" | _vm_session_git_rule)$(_vm_team_rules)$(_vm_team_context "$name")"
   local vm_section_b64

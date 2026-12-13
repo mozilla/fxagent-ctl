@@ -57,6 +57,15 @@ runtime_alive_pattern() { printf '%s' '^claude -p'; }
 
 runtime_prompt_header() {
   local key="$1" summary="$2"
+  # A team with no FxA stack has no FxA harness in its repo.
+  if [ "${PIPE_NO_STACK:-}" = 1 ]; then
+    cat <<HDR
+/goal Resolve Jira issue ${key} ("${summary}"). Full ticket context is in
+/workspace/.fxa-jira-context.md — read it first. The team's rules and the
+operations guide are in your CLAUDE.md.
+HDR
+    return 0
+  fi
   cat <<HDR
 /goal Resolve Jira issue ${key} ("${summary}"). Full ticket context is in
 /workspace/.fxa-jira-context.md — read it first. Project conventions are in

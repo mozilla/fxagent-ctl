@@ -163,7 +163,7 @@ engineer's to make. A turn that changes no file in the repo needs no test plan,
 no tests and no review: just do it. Examples are an answer, an investigation, a
 PR comment, a PR body, a Jira description, and a 'host:' line.
 
-$(cat "${SANDBOX_ROOT}/guide/voice.md")
+$(awk -v nostack="${PIPE_NO_STACK:-}" -f "${SANDBOX_ROOT}/lib/guide-layers.awk" "${SANDBOX_ROOT}/guide/voice.md")
 
 Every turn, including later ones:
 - Write like a teammate in a Slack thread, not like a report. Lead with the
@@ -575,6 +575,15 @@ EOF
    and give it each test result you ran outside /fxa-verify (coverage, repeat runs), so the body keeps them.
    Use those files for pr_title and pr_body. If its reply does not list all three skills
    under 'Skills run', ask it again to run the missing ones."
+  fi
+  # A team with no FxA stack has no FxA skill and no review or write-up subagent: its own checks, then the generic review skills.
+  if [ "${PIPE_NO_STACK:-}" = 1 ]; then
+    local checks="the checks that your CLAUDE.md names for this team's repo"
+    ! _setup_has || checks="$(runtime_skill_ref team-verify)"
+    review="Verify with ${checks}, and fix what fails. Then run $(runtime_skill_ref quick-review) on
+   'git diff \$(git merge-base HEAD origin/main)' plus untracked files, and fix every blocker. Then run
+   $(runtime_skill_ref ponytail-review) and $(runtime_skill_ref code-simplifier): apply each cut, or decline it in one line."
+    write="Use $(runtime_skill_ref create-pr-description) on the whole diff, then $(runtime_skill_ref humanizer) on its output."
   fi
   cat <<EOF
 The engineer asked to open a PR. Wrap up now. First, if

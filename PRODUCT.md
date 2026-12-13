@@ -252,8 +252,10 @@ runs only while its file matches the pinned hash.
 | A private repo | The App installed on it; a full clone with a read-only token; code stays out of public channels, the watch page and shared memory | (live test pending) |
 | Secret tickets against a private repo | `jira.secret: true`, private work repos only | fxa-private |
 
-**Not possible yet** (phase 3): a generic pass skill for a team that is not FxA. Do not
-fake it with prompt text; say that the team needs phase 3. A team image exists
+A team that is not FxA and has a `setup` verifies with `/team-verify`, which runs the
+recipe's `verify` commands. Its agent gets the core guide, with no FxA stack text and no
+FxA-only skill. **Not possible yet:** a pass skill for a team with no `setup`: its agent
+runs the checks that the team's rules name. Do not fake a pass with prompt text. A team image exists
 (`profiles/<team>/image.sh`, as Merino has), but only the operator writes and builds it:
 a team with a `setup` and no image installs its tools at each boot, which is slower.
 A tool that `tools/` does not have needs a reviewed change to this repo.

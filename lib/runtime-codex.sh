@@ -59,6 +59,11 @@ What trips agents most often:
 - Skills are in ~/.codex/skills (also reachable as ~/.claude/skills, the path the
   guides use). The skills of the repo are in /workspace/.claude/skills/<name>/SKILL.md:
   read the file to use one. If /workspace/CLAUDE.md exists, read it first.' | _vm_session_git_rule)"
+  # A team with no FxA stack: the core section, without its first blank line, and Codex's skill paths.
+  [ "${PIPE_NO_STACK:-}" != 1 ] || guide="$({ _vm_section_core | sed 1d; printf '%s\n' \
+    '- Skills are in ~/.codex/skills (also reachable as ~/.claude/skills, the path the' \
+    '  guides use). The skills of the repo are in /workspace/.claude/skills/<name>/SKILL.md:' \
+    '  read the file to use one. If /workspace/CLAUDE.md exists, read it first.'; } | _vm_session_git_rule)"
   guide="${guide}$(_vm_team_rules)$(_vm_team_context "$name")"
   agents_b64="$(printf '%s\n\n%s\n' "$host_agents" "$guide" | base64 | tr -d '\n')"
   _vm_git_identity "$name"
@@ -171,6 +176,15 @@ runtime_alive_pattern() { printf '%s' '^(node )?[^ ]*codex exec'; }
 
 runtime_prompt_header() {
   local key="$1" summary="$2"
+  # A team with no FxA stack has no FxA harness in its repo.
+  if [ "${PIPE_NO_STACK:-}" = 1 ]; then
+    cat <<HDR
+Resolve Jira issue ${key} ("${summary}"). Full ticket context is in
+/workspace/.fxa-jira-context.md — read it first. The team's rules are in your
+AGENTS.md, and the operations guide is /etc/vm-agent-guide.md.
+HDR
+    return 0
+  fi
   cat <<HDR
 Resolve Jira issue ${key} ("${summary}"). Full ticket context is in
 /workspace/.fxa-jira-context.md — read it first. Project conventions are in
