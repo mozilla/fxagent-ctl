@@ -67,6 +67,8 @@ _ios_runner_wire() {
     echo '$tool' | base64 -d > /usr/local/bin/ios; chmod 755 /usr/local/bin/ios
     ln -sf /usr/local/bin/ios /usr/local/bin/xcrun; ln -sf /usr/local/bin/ios /usr/local/bin/xcodebuild
     install -d /usr/libexec; ln -sf /usr/local/bin/ios /usr/libexec/PlistBuddy
+    # The agent's DNS answers only for the allowlist, so the Mac's ssh host gets a fixed address.
+    sed -i '/ ${host#*@}\$/d' /etc/hosts; echo '${ips%% *} ${host#*@}' >> /etc/hosts
     # The Mac's ssh host on port 22, for the agent user only: ahead of the allowlist's REJECT.
     for ip in $ips; do iptables -C OUTPUT -m owner --uid-owner agent -d \$ip -p tcp --dport 22 -j ACCEPT 2>/dev/null \
       || iptables -I OUTPUT 1 -m owner --uid-owner agent -d \$ip -p tcp --dport 22 -j ACCEPT; done

@@ -968,8 +968,11 @@ _setup_claude_config() {
 
   local vm_skills=( $(_vm_skill_allowlist) )
   local s
+  local repo_skills=()
   for s in "${vm_skills[@]}"; do
-    [ -d "${claude_home}/skills/${s}" ] && tar_items+=("skills/${s}")
+    if [ -d "${claude_home}/skills/${s}" ]; then tar_items+=("skills/${s}")
+    # A skill that only this tree has yet: a dev deploy does not change the host's own skills.
+    elif [ -d "${SANDBOX_ROOT}/skills/${s}" ]; then repo_skills+=("skills/${s}"); fi
   done
 
   if [ "${#tar_items[@]}" -gt 0 ]; then
@@ -982,6 +985,7 @@ _setup_claude_config() {
       [ -d "${SANDBOX_ROOT}/agents" ] && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" $(_vm_agent_files) 2>/dev/null
       [ -n "${PIPE_PROFILE:-}" ] && [ -d "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/skills" ] \
         && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}" skills 2>/dev/null
+      [ "${#repo_skills[@]}" -eq 0 ] || COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" "${repo_skills[@]}" 2>/dev/null
       # A team with a setup recipe gets the skill that runs the recipe's verify commands.
       _setup_has && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" skills/team-verify 2>/dev/null
       # The runner's own hooks, which its settings.json names.
