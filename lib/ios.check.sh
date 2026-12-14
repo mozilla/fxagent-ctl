@@ -112,6 +112,24 @@ eval "$(sed -n '/^_wait() {/p' "$here/../skills/ios-verify/verify.sh")"
 : > "$tmp/tries"; _late() { echo x >> "$tmp/tries"; [ "$(wc -l < "$tmp/tries")" -ge 3 ]; }
 check "ios-verify waits for a stack that still starts, and gives up in the end" "0 3 1" \
   "$(sleep() { :; }; _wait _late; echo "$? $(wc -l < "$tmp/tries" | tr -d ' ')") $(sleep() { :; }; IOS_VERIFY_TRIES=2 _wait false; echo $?)"
+# The known hand-off failure passes; the same log with any other difference does not.
+eval "$(sed -n '/^KNOWN_HANDOFF_UTM=/p; /^_known_handoff_utm() {/,/^}/p' "$here/../skills/ios-verify/verify.sh")"
+L='fennec://open-url?url=http%3A%2F%2Flocalhost%3A3030%2Fpair'
+cat > "$tmp/known" <<EOF
+  ✓  1 [local] › v2 › authority mints v2 QR and the iOS supplicant completes pairing from a deep link (49.8s)
+  ✘  2 [local] › v2 › authority mints v2 QR and the page's own hand-off link completes pairing (12.5s)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "$L%3Futm_content%3DDTM_SYNC_PAIR_V2%23channel_id%3Dk"
+    Received: "$L%23channel_id%3Dk"
+  1 failed
+  1 passed (1.4m)
+EOF
+k() { sed "$1" "$tmp/known" > "$tmp/k"; _known_handoff_utm "${2:-1}" "$tmp/k" && echo known || echo fail; }
+check "the missing utm_content alone is a known issue" known "$(k '')"
+check "another link difference, scheme or error, a failed deep link, or a timeout is a FAIL" "fail fail fail fail fail" \
+  "$(k '/Received/s/Dk"/Dz"/') $(k '/Received/s/fennec:/firefox:/') $(k '/Error:/a\
+    Error: Pairing modal did not close') $(k '1s/✓/✘/') $(k '' 124)"
+check "the switch turns the known issue back into a FAIL" fail "$(KNOWN_HANDOFF_UTM=0; k '')"
 check "no sudo in the helper or the verify script" 0 "$(cat "$here/../templates/ios/ios" "$here/../skills/ios-verify/verify.sh" | grep -cw sudo)"
 
 # The stack's pairing settings reach the runner before the wiring may start, and only for an iOS run.

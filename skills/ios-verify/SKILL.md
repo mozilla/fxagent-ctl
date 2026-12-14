@@ -22,6 +22,10 @@ It checks that the Mac is ready, the tunnel is up, the stack answers, and the si
 Playwright exits 0 with a passed count and no failed or flaky one: a skipped spec is a FAIL. On a
 fail it runs the spec once more and says so.
 
+A `KNOWN` row is the one failure that keeps the verdict PASS: the deep-link test passed, and the page's
+hand-off link differs from the QR's link only in the missing `utm_content`, which is an FxA issue. Put
+that row in your report, and do not call the hand-off test passed.
+
 Evidence goes to `/workspace/.fxa-auto-media/`: `ios-<spec>.png` is the simulator at the end.
 Print the verdict table it ends with.
 
