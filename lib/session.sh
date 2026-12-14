@@ -1553,9 +1553,9 @@ session_run_dir() { printf '%s/%s.run' "$SESSION_DIR" "$1"; }
 # (commits and edits), plus untracked files, without the session's own files.
 _SESSION_COUNT='{ git diff --name-only "${FXA_COUNT_BASE:-$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)}" 2>/dev/null; git ls-files -o --exclude-standard; } | grep -vE "^(\.fxa-|ai/|artifacts/)" | sort -u | wc -l'
 # _session_count_base <key>   "FXA_COUNT_BASE=<sha>; " for a checked-out PR, which boots at the PR head: the
-# PR's own commits are not the session's change. Nothing for any other session.
+# PR's own commits are not the session's change. So does a later turn of a goal. Nothing for any other session.
 _session_count_base() {
-  local b; [ -n "$(session_get "$1" checkout)" ] || return 0
+  local b; [ -n "$(session_get "$1" checkout)" ] || { [ -n "$(session_get "$1" goal)" ] && [ "$(session_get "$1" fresh)" = 1 ]; } || return 0
   b="$(session_get "$1" base_sha)"; [[ "$b" =~ ^[0-9a-f]{40}$ ]] && printf 'FXA_COUNT_BASE=%s; ' "$b"
   return 0
 }

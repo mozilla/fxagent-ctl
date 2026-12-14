@@ -86,7 +86,7 @@ _goal_queue() {
   for s in $(db_value "SELECT coalesce(session, ''), coalesce(json_extract(heads, '\$.goal.next.from'), '') FROM routine_runs WHERE id = $1;" | tr '|' ' '); do
     session_exists "$s" && { from="$s"; break; }
   done
-  n="$(db_value "UPDATE routine_runs SET state = 'queued', started_at = ${now}, ended_at = NULL, reason = NULL, session = NULL,
+  n="$(db_value "UPDATE routine_runs SET state = 'queued', started_at = ${now}, ended_at = NULL, reason = NULL, report = NULL, session = NULL,
       heads = json_set(json_remove(heads, '\$.goal.stage', '\$.goal.why', '\$.goal.wait'), '\$.goal.cost', coalesce(cost_usd, 0),
         '\$.goal.next', json_object('kind', $(db_q "$2"), 'text', $(db_q "$3"), 'data', $(db_q "$4"), 'by', $(db_q "$([ -n "$3" ] && _teams_actor)"),
           'from', nullif($(db_q "$from"), ''), 'pr', pr_url, 'clean', json(iif(pr_url IS NOT NULL AND state IN ('ok', 'nochange'), 'true', 'false')))

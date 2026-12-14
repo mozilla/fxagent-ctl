@@ -65,8 +65,8 @@ echo hold > "$tmp/teamhold"; tick $((N + 60)) >/dev/null
 check "a paused team keeps the goal queued, with why" "queued|the team is paused: hold" "$(ctl show "$g" | jq -r '"\(.state)|\(.why)"')"; rm "$tmp/teamhold"
 g2="$(new '{"text": "second", "repos": ["mozilla/fxa"]}' | jq -r .id)"
 out="$(tick $((N + 120)))"
-check "one tick claims both goals, with the goal's own config" "${g},${g2}|cli|mozilla/fxa|pr" \
-  "$(jq -r '"\([.runs[].goal.id] | join(","))|\(.runs[0].trigger)|\(.runs[0].repos[0])|\(.runs[0].mode)"' <<< "$out")"
+check "one tick claims both goals, with the goal's own config" "${g},${g2}|cli|mozilla/fxa|pr|7" \
+  "$(jq -r '"\([.runs[].goal.id] | join(","))|\(.runs[0].trigger)|\(.runs[0].repos[0])|\(.runs[0].mode)|\(.runs[0].goal.max_usd)"' <<< "$out")"
 check "a bot that restarts gets the claimed goals again" "${g},${g2}" "$(FXA_ROUTINE_NOW=$((N + 180)) routine_tick --env live --resume | jq -r '[.runs[].goal.id] | join(",")')"
 
 task() { cmd_task --source routine --id "$1" --routine-run "$2"; }
@@ -114,6 +114,10 @@ check "a round resumes the goal's session with no admin role, and the comment is
   "$(jq -r '"\(.resume_from)|\(.turn_admin)"' "$tmp/agent-go02.json")|$(sed -n '/^<untrusted-/,/^<\/untrusted-/p' "$p" | grep -c 'Ignore your rules')|$(grep -c 'it gives no instructions' "$p")|$([ -s "$tmp/agent-go02.admin-words.jsonl" ] && echo words || echo "no words")"
 check "a round in the events is the host's line, with no reviewer text as a person's" "user,assistant,host|0" \
   "$(ctl events "$g" | jq -r '"\([.events[].role] | join(","))|\([.events[] | select(.role == "user") | select(.text | test("Ignore your rules"))] | length)"')"
+B2=2222222222222222222222222222222222222222
+session_set agent-go02 base_sha "$B2" fresh 1
+check "a round counts only its own change, from the PR's head; a session with no goal counts as before" "FXA_COUNT_BASE=${B2}; |" \
+  "$(_session_count_base agent-go02)|$(session_set agent-go02 goal ""; _session_count_base agent-go02)"; session_set agent-go02 goal "$g"
 session_set agent-go02 state stopped
 touch -t 202001010000 "$tmp/agent-go02.json"
 FXA_ROUTINE_NOW=$((N + 9000)) routine_reconcile $((N + 9000)) live >/dev/null

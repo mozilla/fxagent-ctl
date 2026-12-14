@@ -897,7 +897,7 @@ _PRFIX_RUN_JQ='def fixrun($q; $x): {actor: $q.actor, fix: {pr: $x.pr, url: $x.ur
   label: ($q.data | fromjson | .pr.label // "agent-help")}};
   def invrun($q): ($q.inv // "" | fromjson? // null) as $v | if $v then {trigger: "jira-label", investigate: ({key: $v.key, url: $v.url}
     + if ($v.from // "" | test("^agent-[a-z0-9]+$")) then {from: $v.from} else {} end)} else {} end;
-  def goalrun($q): ($q.goal // "" | fromjson? // null) as $g | if $g then {trigger: "cli", goal: {id: "g-\($q.id)", round: ($g.next.kind // null)}} else {} end;'
+  def goalrun($q): ($q.goal // "" | fromjson? // null) as $g | if $g then {trigger: "cli", goal: {id: "g-\($q.id)", round: ($g.next.kind // null), max_usd: ($q.data | fromjson | .max_usd)}} else {} end;'
 
 # _routine_q_fields <run row json>   A queued or orphan run's fields in one jq, joined by \x1f for one read.
 _routine_q_fields() {
