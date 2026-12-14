@@ -403,6 +403,11 @@ EOF2
           [[ "${FXA_FC_HOST:-}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && echo "echo FXA_FC_HOST=${FXA_FC_HOST} >> fxa-agent-bot/.env.devhost"
           # FXA_CORE_IMAGE_TEAMS=<team>,<team> vm.sh dev: the dev bot boots those teams from their core-based image.
           [[ "${FXA_CORE_IMAGE_TEAMS:-}" =~ ^[a-z0-9,-]+$ ]] && echo "echo FXA_CORE_IMAGE_TEAMS=${FXA_CORE_IMAGE_TEAMS} >> fxa-agent-bot/.env.devhost"
+          # FXA_NS_WORKSPACE=<tenant> vm.sh dev: the dev bot's iOS runs get a Mac in that Namespace workspace.
+          [[ "${FXA_NS_WORKSPACE:-}" =~ ^tenant_[a-z0-9]+$ ]] && echo "echo FXA_NS_WORKSPACE=${FXA_NS_WORKSPACE} >> fxa-agent-bot/.env.devhost"
+          [[ "${FXA_NS_MINUTES:-}" =~ ^[0-9]+$ ]] && echo "echo FXA_NS_MINUTES=${FXA_NS_MINUTES} >> fxa-agent-bot/.env.devhost"
+          # FXA_DEV_TEAMS=1 vm.sh dev: the dev bot reads ~fxa/dev/teams and no bucket, so live never sees a team that only dev has.
+          [ "${FXA_DEV_TEAMS:-}" = 1 ] && echo 'printf "FXA_TEAMS_DIR=%s\nFXA_TEAMS_URI=\n" "$D/teams" >> fxa-agent-bot/.env.devhost'
           # The dev controller's Jira calls go to the fake Jira, because the
           # dev bot shares live's .env and Jira login. FXA_DEV_REAL_JIRA=1 vm.sh dev writes to the real Jira.
           [ "${FXA_DEV_REAL_JIRA:-}" = 1 ] || echo 'printf "FXA_FAKE_JIRA=1\nFAKE_JIRA_DIR=%s\n" "$D/fake-jira" >> fxa-agent-bot/.env.devhost'

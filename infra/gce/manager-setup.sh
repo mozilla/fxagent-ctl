@@ -52,6 +52,15 @@ if ! command -v acli >/dev/null; then
     && chmod 755 /usr/local/bin/acli || echo "WARN: acli did not install; the pass needs it for Jira"
 fi
 command -v gcloud >/dev/null || echo "WARN: gcloud is missing; the image should carry it"
+# Namespace's CLI starts the Mac of an iOS run (lib/namespace.sh). Pinned by version and checksum.
+nsc_v=0.0.610 nsc_sha=762d3c81c7a0c9e5a5083c6b4927bcffc53662d1047a8ae9c031f8a3677afc71
+if [[ "$(nsc version 2>/dev/null)" != *"v${nsc_v} "* ]]; then
+  tmp="$(mktemp -d)"
+  curl -fsSL "https://github.com/namespacelabs/foundation/releases/download/v${nsc_v}/nsc_${nsc_v}_linux_amd64.tar.gz" -o "$tmp/nsc.tgz" \
+    && echo "$nsc_sha  $tmp/nsc.tgz" | sha256sum -c --quiet - && tar -xzf "$tmp/nsc.tgz" -C "$tmp" nsc \
+    && install -m 755 "$tmp/nsc" /usr/local/bin/nsc || echo "WARN: nsc did not install; an iOS run needs it"
+  rm -rf "$tmp"
+fi
 
 # The guest agent reloads "sshd.service" for OS Login, and Ubuntu 24.04 calls it ssh.
 systemctl reload ssh 2>/dev/null || true
