@@ -137,8 +137,8 @@ x.ev("snapshot", snapshot(sessions=[sess("agent-ex0001", last_activity=NOW + 50,
 x.ev("delta", {"tbl": "sessions", "rows": [sess("agent-ex0002", last_activity=NOW + 51)], "deleted": []})
 x.write("reset")
 
-# private-repo: a viewer who is not a team admin. The team "example" has a private repo, so it comes as counts only, the secret team
-# "example-secret" does not come, its sessions lose PRIVATE_FIELDS (also in agent), a fix session loses FIX_PRIVATE.
+# viewer: a viewer who is not a team admin. A narrowed session (a security review) loses PRIVATE_FIELDS (also in agent),
+# the secret team "example-secret" does not come, a fix session loses FIX_PRIVATE, and team "example" comes in full.
 PRIV = ("request", "media", "last_text", "last_tool")
 FIXP = ("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "review_pr", "branch", "pushed_branch", "trees")
 def private(s):
@@ -148,16 +148,19 @@ def private(s):
     return s
 def unfix(s):
     return dict({k: v for k, v in private(s).items() if k not in FIXP}, fix_run=True)
-ps = [SESSIONS[0], private(sess("agent-ex0002", profile="example")), unfix(sess("agent-ex0003", fix_pr="mozilla/fxa#123", pr_url="https://github.com/mozilla/fxa/pull/123", fix_trigger="pr-label", fix_actor="user@example.com"))]
+ps = [SESSIONS[0], private(sess("agent-ex0002", profile="example", watch_narrow="1")), unfix(sess("agent-ex0003", fix_pr="mozilla/fxa#123", pr_url="https://github.com/mozilla/fxa/pull/123", fix_trigger="pr-label", fix_actor="user@example.com"))]
 pag = dict(AG, sessions=ps)
-counts = {"ready": 2, "skipped": 1, "inflight": 1, "review": 0, "blocked": 0, "open_prs": 1, "merged_prs": 3}
+def team(ready):
+    item = lambda n, i: {"key": f"EX-{n}{i}", "summary": "a sample ticket"}
+    return {"team": {"profile": "example", "name": "Example"}, "queue": {"ready": [item("ready", i) for i in range(ready)], "skipped": []},
+            "inflight": [item("inflight", 0)], "review": [], "blocked": [], "open_prs": [], "merged_prs": []}
 p = S("e5a17c0d", 300)
-p.hello("s1private", USER)
-p.ev("snapshot", snapshot(sessions=ps, ag=pag, extra={"snapshot:example": feed("snapshot:example", {"team": {"profile": "example", "name": "Example"}, "redacted": True, "counts": counts}, 50, 300)}))
-p.ev("delta", {"tbl": "sessions", "rows": [private(sess("agent-ex0002", profile="example", last_activity=NOW + 4, turns=8))], "deleted": []})
-p.ev("feed", feed("snapshot:example", {"team": {"profile": "example", "name": "Example"}, "redacted": True, "counts": dict(counts, ready=3)}, 0, 300))
+p.hello("s1viewer", USER)
+p.ev("snapshot", snapshot(sessions=ps, ag=pag, extra={"snapshot:example": feed("snapshot:example", team(2), 50, 300)}))
+p.ev("delta", {"tbl": "sessions", "rows": [private(sess("agent-ex0002", profile="example", watch_narrow="1", last_activity=NOW + 4, turns=8))], "deleted": []})
+p.ev("feed", feed("snapshot:example", team(3), 0, 300))
 p.ev("tail", {"key": "agent-ex0001", "start": 0, "lines": ["Reading the sample page."]})
-p.write("private-repo")
+p.write("viewer")
 
 # big-burst: many session deltas and tail batches, as after a restart of many runners.
 g = S("e5a17c0d", 1000)

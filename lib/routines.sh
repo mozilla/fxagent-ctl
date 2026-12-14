@@ -40,7 +40,7 @@ routine_channels() {
   prof="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")" f="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")"
   _routine_profile "$team" > "$prof" && [ -s "$prof" ] || { rm -f "$prof" "$f"; echo "ERROR: team ${team} does not load" >&2; return 1; }
   printf '%s' "$rows" > "$f"
-  out="$(_ROUTINE_PY channels "$f" "$team" --profile "$prof" --index "${FXA_TEAMS_DIR:-/nonexistent}/index.json" \
+  out="$(_ROUTINE_PY channels "$f" "$team" --index "${FXA_TEAMS_DIR:-/nonexistent}/index.json" \
     --bot-env "${FXA_BOT_ENV:-${SANDBOX_ROOT}/../fxa-agent-bot/.env}")" || rc=$?
   rm -f "$prof" "$f"; [ "$rc" = 0 ] || return 1
   # runtimes: what the form offers; Codex only where this host runs Codex sessions.
@@ -643,7 +643,7 @@ inv_ask() {
   local key="$1" from="$2" who="${3:-someone}" env="${ROUTINES_ENV:-}" team="${PIPE_PROFILE:-}" r rid cfg now n last
   [[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "refused: ${key:-nothing} is not a Jira key."; return 1; }
   [[ "$env" =~ ^(live|dev)$ ]] || { echo "refused: routines are off on this host."; return 1; }
-  [ "${PIPE_SECRET_TICKETS:-}" != 1 ] || { echo "refused: team ${team} takes secret tickets, and investigations are only for teams whose repos are all public."; return 1; }
+  [ "${PIPE_SECRET_TICKETS:-}" != 1 ] || { echo "refused: team ${team} takes secret tickets, and so it runs no investigations."; return 1; }
   r="$(db_json "SELECT id, data FROM routines WHERE env = $(db_q "$env") AND team = $(db_q "$team") AND paused = 0
     AND json_extract(data, '$.on') = 'jira-label' ORDER BY id LIMIT 1;" 2>/dev/null | jq -c '.[0] // empty' 2>/dev/null || true)"
   [ -n "$r" ] && [ "$(_routine_team_state "$team")" = active ] || { echo "refused: team ${team} has no active investigate routine. A team admin adds one on the dashboard."; return 1; }
@@ -844,20 +844,17 @@ _routine_heads() {
   printf '%s\n' "$out"
 }
 
-# _routine_run_info <routine id> <team> <config json>   A run's facts as JSON. private is true when the team has a
-# private repo, and when the team does not load, so a private-channel check fails closed. since is the start of
+# _routine_run_info <routine id> <team> <config json>   A run's facts as JSON. since is the start of
 # the last run with a result, or null.
 _routine_run_info() {
-  local priv since
-  priv="$(_routine_profile "$2" 2>/dev/null | jq -r 'if .private == false then "false" else "true" end' 2>/dev/null)" || priv=true
-  [ "$priv" = false ] || priv=true
+  local since
   since="$(db_value "SELECT started_at FROM routine_runs WHERE routine_id = $1 AND state IN ('ok','report','nochange') ORDER BY id DESC LIMIT 1;")" || since=""
-  jq -c --argjson p "$priv" --arg s "$since" '{name, mode, template: (.template // "blank"), repos, branch: (.branch // null), private: $p, report_as: (.report_as // "thread"),
+  jq -c --arg s "$since" '{name, mode, template: (.template // "blank"), repos, branch: (.branch // null), report_as: (.report_as // "thread"),
     since: (if $s == "" then null else ($s | tonumber) end)}' <<< "$3"
 }
 
-# _routine_recheck <team> <cfg file>   The saved routine against the team as it is now (a team that turns
-# private, or a channel unbound since the save): the first refusal, or nothing. A team that does not load refuses.
+# _routine_recheck <team> <cfg file>   The saved routine against the team as it is now (a channel unbound
+# since the save): the first refusal, or nothing. A team that does not load refuses.
 _routine_recheck() {
   local prof err rc=0
   prof="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")" || { echo "the team does not load"; return 0; }
@@ -908,7 +905,7 @@ routine_tick() {
     IFS=$'\x1f' read -r qid qrid qt qpaused qtrig qd qfix qch < <(_routine_q_fields "$q")
     skips="$(jq -c --argjson q "$q" --argjson i "$(_routine_run_info "$qrid" "$qt" "$qd")" \
       '($q.data | fromjson) as $d | . + [{run: $q.id, routine: $q.routine_id, team: $q.team, name: $d.name, channel: $d.channel,
-        template: $i.template, private: $i.private, reason: "it waited 24 h", next: null, post: ($d.channel != null)}
+        template: $i.template, reason: "it waited 24 h", next: null, post: ($d.channel != null)}
         + (if $q.fix == null then {} else ($q.fix | fromjson) as $x | {fix: {pr: $x.pr, url: $x.url, why: "expired", label: ($d.pr.label // "agent-help")}} end)]' <<< "$skips")"
   done
   queued="$(db_json "SELECT r.id, r.routine_id, t.team, t.data, t.paused, coalesce(r.trigger, 'manual') AS trigger, coalesce(r.actor, '') AS actor, r.heads->'fix' AS fix,
@@ -927,7 +924,7 @@ routine_tick() {
           [ "$(db_value "UPDATE routine_runs SET state = 'skipped', reason = $(db_q "the PR is no longer the run's target: ${qwhy}"), ended_at = $now,
             heads = json_set(heads, '$.fix.why', $(db_q "$qwhy")) WHERE id = $qid AND state = 'queued'; SELECT changes();")" = 1 ] || continue
           skips="$(jq -c --argjson q "$q" --argjson x "$qfix" --arg why "$qwhy" --argjson i "$(_routine_run_info "$qrid" "$qt" "$qd")" \
-            '($q.data | fromjson) as $d | . + [{run: $q.id, routine: $q.routine_id, team: $q.team, name: $d.name, channel: $d.channel, template: $i.template, private: $i.private,
+            '($q.data | fromjson) as $d | . + [{run: $q.id, routine: $q.routine_id, team: $q.team, name: $d.name, channel: $d.channel, template: $i.template,
               reason: "the PR is no longer the run'"'"'s target: \($why)", next: null, post: ($d.channel != null), fix: {pr: $x.pr, url: $x.url, why: $why, label: ($d.pr.label // "agent-help")}}]' <<< "$skips")"
           continue
         fi
@@ -951,7 +948,7 @@ routine_tick() {
       qpost=false; _routine_quiet "$qwhy" || qpost="$(_routine_post "$qrid" "$qwhy")" || qpost=false
       [ -n "$qch" ] || qpost=false   # no channel: History only
       skips="$(jq -c --argjson q "$q" --arg why "$qwhy" --argjson post "$qpost" --argjson i "$(_routine_run_info "$qrid" "$qt" "$qd")" \
-        '. + [{run: $q.id, routine: $q.routine_id, team: $q.team, name: ($q.data | fromjson | .name), channel: ($q.data | fromjson | .channel), template: $i.template, private: $i.private, reason: $why, next: null, post: $post}]' <<< "$skips")"
+        '. + [{run: $q.id, routine: $q.routine_id, team: $q.team, name: ($q.data | fromjson | .name), channel: ($q.data | fromjson | .channel), template: $i.template, reason: $why, next: null, post: $post}]' <<< "$skips")"
       continue
     fi
     [ "$(db_value "UPDATE routine_runs SET state = 'claimed', started_at = $now WHERE id = $qid AND state = 'queued'
@@ -1043,7 +1040,7 @@ routine_tick() {
       jq -e '.channel // empty' <<< "$cfg" >/dev/null || post=false   # no channel: History only
       skips="$(jq -c --argjson id "${n#*|}" --argjson rid "$id" --arg t "$team" --argjson c "$cfg" --arg why "$why" --arg next "$next" --argjson post "$post" \
         --argjson i "$(_routine_run_info "$id" "$team" "$cfg")" \
-        '. + [{run: $id, routine: $rid, team: $t, name: $c.name, channel: $c.channel, template: $i.template, private: $i.private, reason: $why, next: (if $next == "" then null else ($next | tonumber) end), post: $post}]' <<< "$skips")"
+        '. + [{run: $id, routine: $rid, team: $t, name: $c.name, channel: $c.channel, template: $i.template, reason: $why, next: (if $next == "" then null else ($next | tonumber) end), post: $post}]' <<< "$skips")"
     fi
   done <<< "$dues"
   rm -f "$f"

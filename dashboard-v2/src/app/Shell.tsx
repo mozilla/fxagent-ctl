@@ -502,18 +502,15 @@ function PipeTeam({ s, onPick }: { s: Store; onPick: (t: string) => void }) {
   if (ts.length < 2) return null;
   const pick = s.prefs.pipeTeam, cur = ts.find((t) => t.key === pick);
   const name = (t: (typeof ts)[number]) => String((t.snap?.team as Record<string, unknown> | undefined)?.name || t.key);
-  const red = (t: (typeof ts)[number]) => !!t.snap?.redacted;
-  const counts = (cur?.snap?.counts ?? {}) as Record<string, number>;
   const why = !pick || !cur
-    ? `${ts.filter((t) => t.snap && !red(t)).length} teams joined`
-    : red(cur) ? `This team has a private repo: details for team admins. ${counts.review} in review, ${counts.inflight} in flight, ${counts.ready} ready.`
-      : !cur.snap ? `Unknown: ${cur.error || "the team's snapshot has not loaded"}` : '';
+    ? `${ts.filter((t) => t.snap).length} teams joined`
+    : !cur.snap ? `Unknown: ${cur.error || "the team's snapshot has not loaded"}` : '';
   return (
     <div className="pteam" title={why}>
       <label className="hint">Team{' '}
         <select data-pteam aria-label="Pipeline team" value={cur ? pick : ''} onChange={(e) => onPick(e.target.value)}>
           <option value="">All teams</option>
-          {ts.map((t) => <option key={t.key} value={t.key}>{name(t)}{red(t) ? ' (private)' : ''}</option>)}
+          {ts.map((t) => <option key={t.key} value={t.key}>{name(t)}</option>)}
         </select>
       </label>
       {cur && why && <span className="hint">{why}</span>}

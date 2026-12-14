@@ -10,7 +10,9 @@ if [ -z "${_TICK_PART:-}" ]; then
   exit "$fail"
 fi
 export FXA_DB="$tmp/fxa.db" FXA_DB_BACKUP_URI="" FXA_TEAMS_DIR="$tmp/teams" FXA_LLM_PROXY_DIR="$tmp/proxy" FXA_BOT_ENV="$tmp/bot.env"
-mkdir -p "$FXA_TEAMS_DIR" "$FXA_LLM_PROXY_DIR/teams"; echo "PROFILE_CHANNELS=C0OWN00:fxa" > "$FXA_BOT_ENV"; echo '{"teams": {}}' > "$FXA_TEAMS_DIR/index.json"
+mkdir -p "$FXA_TEAMS_DIR" "$FXA_LLM_PROXY_DIR/teams"; echo "PROFILE_CHANNELS=C0OWN00:fxa" > "$FXA_BOT_ENV"
+# taken.env: C0OTHER bound to another team after a routine was saved with it.
+echo "PROFILE_CHANNELS=C0OWN00:fxa,C0OTHER:crew" > "$tmp/taken.env"; echo '{"teams": {}}' > "$FXA_TEAMS_DIR/index.json"
 source "$(dirname "$0")/db.sh"; source "$(dirname "$0")/routines.sh"
 db_init >/dev/null
 _SESSIONS_PAUSE_URI=""
@@ -22,8 +24,7 @@ H1="1111111111111111111111111111111111111111"
 _routine_head() { cat "$tmp/head" 2>/dev/null || echo "$H1"; }
 _routine_team_paused() { return 1; }
 # The team's profile as the validator reads it, for the tick's D8 check of the saved routine.
-OPEN='{"private": false, "read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}]}'
-PRIV='{"private": true, "read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}]}'
+OPEN='{"read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}]}'
 _routine_profile() { echo "$OPEN"; }
 _routine_free_slots() { cat "$tmp/free" 2>/dev/null || echo 5; }
 T=1792414800   # Monday 2026-10-19 09:00 in New York
@@ -114,7 +115,7 @@ check "a head that cannot be read is skipped" "cannot read the branch head|0" \
 _routine_head() { cat "$tmp/head" 2>/dev/null || echo "$H1"; }
 
 # watch: only the watch repo's new commits start the run, and its range is in the heads.
-_routine_profile() { echo '{"private": false, "read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}, {"slug": "mozilla/eco", "role": "work"}]}'; }
+_routine_profile() { echo '{"read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}, {"slug": "mozilla/eco", "role": "work"}]}'; }
 _routine_head() { case "$1" in mozilla/fxa) echo "$H1" ;; *) echo "$PA" ;; esac; }
 w1="$(mk fxa "daily 12:30" '{"repos": ["mozilla/eco"], "watch": "mozilla/fxa", "mode": "pr"}')"
 w2="$(mk fxa "daily 12:30" '{"repos": ["mozilla/eco"], "watch": "mozilla/fxa", "mode": "pr"}')"
@@ -321,16 +322,16 @@ fi
 if [ "$_TICK_PART" = 3 ]; then
 # As part 2 leaves them: NOWR and rr.
 NOWR="$(date +%s)"; rr="$(mk fxa "weekly sun 03:00")"
-# What the bot posts and checks comes with each run: name, mode, template, repos, branch, the team's private
-# flag (true when the team does not load: fail closed), and the start of the last run with a result.
+# What the bot posts and checks comes with each run: name, mode, template, repos, branch, and the start of the
+# last run with a result.
 ri="$(mk fxa "daily 20:00" '{"branch": "main"}')"
 db_exec "INSERT INTO routine_runs (routine_id, period, state, heads, started_at) VALUES ($ri, '2026-10-18', 'ok', json('{\"mozilla/fxa\": {\"start\": null, \"head\": \"2222222222222222222222222222222222222222\"}}'), $((T - 3600)));"
-check "a run carries name, mode, template, repos, branch, private, since and report_as (thread when unset)" \
-  '{"name":"Code review","mode":"report","template":"code-review","repos":["mozilla/fxa"],"branch":"main","private":false,"since":'"$((T - 3600))"',"report_as":"thread"}' \
-  "$(_routine_profile() { echo "$OPEN"; }; tick $((T + 11 * 3600 + 30)) | jq -c --argjson r "$ri" '.runs[] | select(.routine == $r) | {name, mode, template, repos, branch, private, since, report_as}')"
+check "a run carries name, mode, template, repos, branch, since and report_as (thread when unset)" \
+  '{"name":"Code review","mode":"report","template":"code-review","repos":["mozilla/fxa"],"branch":"main","since":'"$((T - 3600))"',"report_as":"thread"}' \
+  "$(_routine_profile() { echo "$OPEN"; }; tick $((T + 11 * 3600 + 30)) | jq -c --argjson r "$ri" '.runs[] | select(.routine == $r) | {name, mode, template, repos, branch, since, report_as}')"
 rj="$(mk fxa "daily 20:30")"
-check "a team that stops loading after the D8 check marks the run private, and a first run has no since" "true|null" \
-  "$(_routine_profile() { [ -e "$tmp/p1" ] && return 1; : > "$tmp/p1"; echo "$OPEN"; }; tick $((T + 11 * 3600 + 1830)) | jq -r --argjson r "$rj" '.runs[] | select(.routine == $r) | "\(.private)|\(.since)"')"
+check "a first run has no since" "null" \
+  "$(_routine_profile() { echo "$OPEN"; }; tick $((T + 11 * 3600 + 1830)) | jq -r --argjson r "$rj" '.runs[] | select(.routine == $r) | .since')"
 # A run the bot refused before any session (its channel check): done with no --session fails it; a run with a
 # session still needs that session.
 nc="$(db_value "SELECT id FROM routine_runs WHERE routine_id = $rj AND state = 'claimed';")"
@@ -347,49 +348,49 @@ ns2="$(db_value "INSERT INTO routine_runs (routine_id, period, state, started_at
 check "done with no --session refuses a run that is not claimed or queued" "ERROR: routine run ${ns2} is started: done with no --session takes only a claimed or queued run|started" \
   "$(routine_done "$ns2" --state failed --reason x 2>&1)|$(db_value "SELECT state FROM routine_runs WHERE id = $ns2;")"
 db_exec "UPDATE routine_runs SET state = 'ok' WHERE id IN ($nc2, $ns2);"
-# A manual run carries the same fields as a scheduled one; a skip names its routine, template and private flag.
+# A manual run carries the same fields as a scheduled one; a skip names its routine and template.
 rm_="$(mk fxa "daily 23:00" '{"name": "Perf look", "template": "perf-review"}')"
 db_exec "UPDATE routine_runs SET state = 'ok' WHERE state IN ('queued','claimed','started');"
 FXA_ROUTINE_NOW=$((T + 12 * 3600)) routine_runnow fxa "$rm_" >/dev/null
-check "a manual run carries name, mode, template, private and since" '{"trigger":"manual","name":"Perf look","mode":"report","template":"perf-review","private":true,"since":null}' \
-  "$(_routine_profile() { echo "$PRIV"; }; tick $((T + 12 * 3600 + 30)) | jq -c --argjson r "$rm_" '.runs[] | select(.routine == $r) | {trigger, name, mode, template, private, since}')"
+check "a manual run carries name, mode, template and since" '{"trigger":"manual","name":"Perf look","mode":"report","template":"perf-review","since":null}' \
+  "$(_routine_profile() { echo "$OPEN"; }; tick $((T + 12 * 3600 + 30)) | jq -c --argjson r "$rm_" '.runs[] | select(.routine == $r) | {trigger, name, mode, template, since}')"
 echo '{"name":"drafty2","status":"draft"}' > "$FXA_TEAMS_DIR/drafty2.json"
 rk="$(mk drafty2 "daily 23:30" '{"name": "Sec look", "template": "security-review"}')"
-check "a skip carries the routine's name, template and private flag" '{"name":"Sec look","template":"security-review","private":false}' \
-  "$(_routine_profile() { echo "$OPEN"; }; tick $((T + 14 * 3600 + 1830)) | jq -c --argjson r "$rk" '.skips[] | select(.routine == $r) | {name, template, private}')"
+check "a skip carries the routine's name and template" '{"name":"Sec look","template":"security-review"}' \
+  "$(_routine_profile() { echo "$OPEN"; }; tick $((T + 14 * 3600 + 1830)) | jq -c --argjson r "$rk" '.skips[] | select(.routine == $r) | {name, template}')"
 
-# D8 again at run time: a team that turned private after the save, or that does not load, does not run, and the skip
+# D8 again at run time: a routine whose channel another team took after the save, or a team that does not load, does not run, and the skip
 # does not post in a channel its results may no longer go to.
 rb="$(mk fxa "daily 23:40" '{"name": "Bound look", "channel": "C0OTHER"}')"
-check "a team that turned private skips a routine whose channel it does not bind, with no claim and no post" \
-  "skipped|the routine no longer passes its checks: channel: A team with a private repo posts only to one of this team's channels|false|0" \
-  "$(_routine_profile() { echo "$PRIV"; }; tick $((T + 14 * 3600 + 2430)) | jq -r --argjson r "$rb" '.skips[] | select(.routine == $r) | "\(.reason)|\(.post)"' | sed 's/^/skipped|/')|$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $rb AND state = 'claimed';")"
+check "a routine whose channel another team took is skipped, with no claim and no post" \
+  "skipped|the routine no longer passes its checks: channel: Channel C0OTHER belongs to team crew|false|0" \
+  "$(_routine_profile() { echo "$OPEN"; }; FXA_BOT_ENV="$tmp/taken.env" tick $((T + 14 * 3600 + 2430)) | jq -r --argjson r "$rb" '.skips[] | select(.routine == $r) | "\(.reason)|\(.post)"' | sed 's/^/skipped|/')|$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $rb AND state = 'claimed';")"
 rd="$(mk fxa "daily 23:50")"
 check "a team that does not load skips the routine, with no claim" "the team does not load|0" \
   "$(_routine_profile() { return 1; }; tick $((T + 14 * 3600 + 3030)) | jq -r --argjson r "$rd" '.skips[] | select(.routine == $r) | .reason')|$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $rd AND state = 'claimed';")"
-check "run-now refuses a routine whose channel a team with a private repo does not bind" \
-  "ERROR: routine ${rb} cannot run now: the routine no longer passes its checks: channel: A team with a private repo posts only to one of this team's channels|0" \
-  "$(_routine_profile() { echo "$PRIV"; }; FXA_ROUTINE_NOW=$((T + 15 * 3600)) routine_runnow fxa "$rb" 2>&1)|$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $rb AND state = 'queued';")"
+check "run-now refuses a routine whose channel another team took" \
+  "ERROR: routine ${rb} cannot run now: the routine no longer passes its checks: channel: Channel C0OTHER belongs to team crew|0" \
+  "$(_routine_profile() { echo "$OPEN"; }; FXA_BOT_ENV="$tmp/taken.env" FXA_ROUTINE_NOW=$((T + 15 * 3600)) routine_runnow fxa "$rb" 2>&1)|$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $rb AND state = 'queued';")"
 
 # A queued Run now meets the same D8 check when the tick hands it on; only a channel refusal stays out of Slack.
 rq="$(mk fxa "daily 03:00" '{"name": "Queued look", "channel": "C0OTHER"}')"
 FXA_ROUTINE_NOW=$((T + 16 * 3600)) routine_runnow fxa "$rq" >/dev/null
-check "a queued run of a team that turned private is skipped, not claimed, and its channel refusal does not post" \
-  "the routine no longer passes its checks: channel: A team with a private repo posts only to one of this team's channels|false|skipped" \
-  "$(_routine_profile() { echo "$PRIV"; }; tick $((T + 16 * 3600 + 30)) | jq -r --argjson r "$rq" '.skips[] | select(.routine == $r) | "\(.reason)|\(.post)"')|$(db_value "SELECT state FROM routine_runs WHERE routine_id = $rq AND trigger = 'manual';")"
+check "a queued run whose channel another team took is skipped, not claimed, and its channel refusal does not post" \
+  "the routine no longer passes its checks: channel: Channel C0OTHER belongs to team crew|false|skipped" \
+  "$(_routine_profile() { echo "$OPEN"; }; FXA_BOT_ENV="$tmp/taken.env" tick $((T + 16 * 3600 + 30)) | jq -r --argjson r "$rq" '.skips[] | select(.routine == $r) | "\(.reason)|\(.post)"')|$(db_value "SELECT state FROM routine_runs WHERE routine_id = $rq AND trigger = 'manual';")"
 rr="$(mk fxa "daily 21:10" '{"name": "Repo look"}')"
 check "a recheck refusal that is not the channel posts once (D23)" "repos|true" \
-  "$(_routine_profile() { echo '{"private": false, "read_only": false, "repos": [{"slug": "mozilla/other", "role": "work"}]}'; }; tick $((T + 12 * 3600 + 10 * 60 + 30)) | jq -r --argjson r "$rr" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"')"
+  "$(_routine_profile() { echo '{"read_only": false, "repos": [{"slug": "mozilla/other", "role": "work"}]}'; }; tick $((T + 12 * 3600 + 10 * 60 + 30)) | jq -r --argjson r "$rr" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"')"
 
 # A refusal on the repos and on the channel names the channel and stays out of Slack, scheduled or queued.
-BOTH='{"private": true, "read_only": false, "repos": [{"slug": "mozilla/other", "role": "work"}]}'
+BOTH='{"read_only": false, "repos": [{"slug": "mozilla/other", "role": "work"}]}'
 rx="$(mk fxa "daily 21:20" '{"name": "Two look", "channel": "C0OTHER"}')"
 check "a refusal on repos and channel gives the channel line and does not post" "channel|false" \
-  "$(_routine_profile() { echo "$BOTH"; }; tick $((T + 12 * 3600 + 20 * 60 + 30)) | jq -r --argjson r "$rx" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"')"
+  "$(_routine_profile() { echo "$BOTH"; }; FXA_BOT_ENV="$tmp/taken.env" tick $((T + 12 * 3600 + 20 * 60 + 30)) | jq -r --argjson r "$rx" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"')"
 ry="$(mk fxa "daily 04:00" '{"name": "Two queued", "channel": "C0OTHER"}')"
 FXA_ROUTINE_NOW=$((T + 17 * 3600)) routine_runnow fxa "$ry" >/dev/null
 check "a queued run refused on repos and channel gives the channel line and does not post" "channel|false" \
-  "$(_routine_profile() { echo "$BOTH"; }; tick $((T + 17 * 3600 + 30)) | jq -r --argjson r "$ry" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"')"
+  "$(_routine_profile() { echo "$BOTH"; }; FXA_BOT_ENV="$tmp/taken.env" tick $((T + 17 * 3600 + 30)) | jq -r --argjson r "$ry" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"')"
 
 # Each env's tick reconciles only its own runs: the dev bot has its own session records (D5).
 rv="$(mk fxa "weekly sun 04:00")"; db_exec "UPDATE routines SET env = 'dev' WHERE id = $rv;"
@@ -428,13 +429,13 @@ check "--resume lists a queued run that this tick claims once, not again as an o
   "$(FXA_ROUTINE_NOW=$((NC + 510)) routine_tick --env live --resume | jq --argjson g "$gq" '[.runs[] | select(.run == $g)] | length')|$(db_value "SELECT state FROM routine_runs WHERE id = $gq;")"
 check "a bad flag after --env is refused" "1" "$(FXA_ROUTINE_NOW=$NC routine_tick --env live --bogus >/dev/null 2>&1; echo $?)"
 
-# A paused team that turned private: its skip does not post to a channel it does not bind.
+# A paused team: its skip does not post to a channel another team took.
 rh="$(mk fxa "daily 05:00" '{"name": "Held look", "channel": "C0OTHER"}')"
 # A routine with no channel (D32): its skip is recorded but never posts, and a public channel would post it.
 rnc="$(mk fxa "daily 05:00" '{"name": "Quiet look"}')"; db_exec "UPDATE routines SET data = json_remove(data, '$.channel') WHERE id = $rnc;"
 rpub="$(mk fxa "daily 05:00" '{"name": "Loud look"}')"
-out="$(_routine_profile() { echo "$PRIV"; }; _routine_team_paused() { echo held; return 0; }; tick $((T + 20 * 3600 + 30)))"
-check "a team-paused skip of a team that turned private does not post to an unbound channel" "the team is paused: held|false" \
+out="$(_routine_profile() { echo "$OPEN"; }; FXA_BOT_ENV="$tmp/taken.env"; _routine_team_paused() { echo held; return 0; }; tick $((T + 20 * 3600 + 30)))"
+check "a team-paused skip does not post to a channel another team took" "the team is paused: held|false" \
   "$(jq -r --argjson r "$rh" '.skips[] | select(.routine == $r) | "\(.reason)|\(.post)"' <<< "$out")"
 check "a skip of a routine with no channel is recorded and does not post" "the team is paused: held|false|skipped" \
   "$(jq -r --argjson r "$rnc" '.skips[] | select(.routine == $r) | "\(.reason)|\(.post)"' <<< "$out")|$(db_value "SELECT state FROM routine_runs WHERE routine_id = $rnc;")"

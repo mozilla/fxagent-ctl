@@ -412,7 +412,7 @@ cmd_jira() {
   # A security ticket (a level or a secret label) must not reach a public PR: only a secret team takes it.
   if ! pipeline_key_in_scope "$key"; then
     echo "ERROR: ${key} is outside this profile's Jira scope ($(pipeline_jira_scope 2>/dev/null)), or the Jira read failed." >&2
-    echo "       A ticket with a security level or a secret label (security, hackerone, PIPE_SECRET_LABELS) runs only in a team that takes secret tickets (README: Private pipeline teams)." >&2
+    echo "       A ticket with a security level or a secret label (security, hackerone, PIPE_SECRET_LABELS) runs only in a team that takes secret tickets (README: Secret ticket teams)." >&2
     return 1
   fi
 
@@ -1335,7 +1335,7 @@ _reap_key() {
 _jira_private_gone() {
   local p="${1%%-*}" t; t="$(pipeline_secret_team "$p" 2>/dev/null || true)"
   if [ -n "$t" ]; then echo "ERROR: --private is gone. Run: fxa-sandbox-ctl --pipeline ${t} jira $1" >&2
-  else echo "ERROR: --private is gone. No team in this host's teams index takes ${p}'s secret tickets. Run fxa-sandbox-ctl profile sync, then try again. If no team exists, create one (README: Private pipeline teams)." >&2; fi
+  else echo "ERROR: --private is gone. No team in this host's teams index takes ${p}'s secret tickets. Run fxa-sandbox-ctl profile sync, then try again. If no team exists, create one (README: Secret ticket teams)." >&2; fi
   return 1
 }
 # _jira_name_clash <name>   Fails while a VM of that name runs in another team's pool: a secret team shares
@@ -1687,7 +1687,7 @@ $(gh_drain "$inpr" 2>/dev/null | awk '$3 == "CONFLICT"' || true)"
       smsg="${sk} got a security level or a secret label during a public run. Run: fxa-sandbox-ctl --pipeline ${PIPE_PROFILE} label ${sk} public (it stops the run and leaves only ai-fixme), so team ${steam} takes it"
     else
       _info "security level or label: ${sk} has a pipeline label, and no active team takes ${sproj}'s secret tickets; a person moves it (the pass does not touch it)"
-      smsg="${sk} has a security level or a secret label and a pipeline label, but no active team takes ${sproj}'s secret tickets. Create or activate one (README: Private pipeline teams), or move it by hand"
+      smsg="${sk} has a security level or a secret label and a pipeline label, but no active team takes ${sproj}'s secret tickets. Create or activate one (README: Secret ticket teams), or move it by hand"
     fi
     [ -f "${PIPE_STATE_DIR}/${sk}.secured-noted" ] && continue
     errors_record pipeline secured "$sk" "precheck" "$smsg" ""

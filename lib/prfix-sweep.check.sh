@@ -14,7 +14,7 @@ _teams_actor() { printf '%s' "${FXA_TEAM_ACTOR:-}"; }
 _teams_audit_note() { :; }
 _routine_head() { echo 1111111111111111111111111111111111111111; }
 _routine_team_paused() { return 1; }
-_routine_profile() { echo '{"private": false, "read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}]}'; }
+_routine_profile() { echo '{"read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}]}'; }
 _routine_free_slots() { echo 5; }
 github_app_enabled() { true; }
 # The App's writes, stubbed: each call, with the fix rows the store holds at that moment.

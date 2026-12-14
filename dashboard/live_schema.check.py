@@ -34,7 +34,7 @@ def sessions(frames):
 class Fixtures(unittest.TestCase):
     def test_the_named_fixtures_exist(self):
         names = {os.path.basename(f)[:-7] for f in FIXTURES}
-        self.assertLessEqual({"basic", "resume", "reset", "private-repo", "big-burst", "stats-parts"}, names)
+        self.assertLessEqual({"basic", "resume", "reset", "viewer", "big-burst", "stats-parts"}, names)
 
     def test_each_fixture_parses_as_a_stream(self):
         for f in FIXTURES:
@@ -51,27 +51,24 @@ class Fixtures(unittest.TestCase):
             self.assertEqual({n for n in names if n != "fxa" and not n.startswith("example")}, set(), f)
 
     def test_a_viewer_who_is_not_a_team_admin_gets_redacted_rows(self):
+        narrow = lambda s: str(s.get("watch_narrow") or "") == "1"
         for f in FIXTURES:
-            frames, private, admin = live_schema.read(f)[0], set(), True
+            frames, admin = live_schema.read(f)[0], True
             for x in frames:
                 if x["event"] == "hello":
                     admin = x["data"]["viewer"]["admin"]
-                if x["event"] in ("snapshot", "feed"):
-                    for fd in x["data"]["feeds"].values() if x["event"] == "snapshot" else [x["data"]]:
-                        if isinstance(fd.get("data"), dict) and fd["data"].get("redacted"):
-                            private.add(fd["name"].split(":", 1)[1])
             for s in sessions(frames):
                 self.assertFalse(set(s) & server.SESSION_UNUSED, (f, s["key"]))
                 if admin:
                     continue
-                if s.get("profile") in private:
+                if narrow(s):
                     self.assertFalse(set(s) & set(server.PRIVATE_FIELDS), (f, s["key"]))
                     self.assertFalse(set(s.get("agent") or {}) & set(server.PRIVATE_FIELDS), (f, s["key"]))
                 if s.get("fix_run"):
                     self.assertFalse(set(s) & server.FIX_PRIVATE, (f, s["key"]))
             if not admin:
-                self.assertTrue(private, f"{f}: a non-admin stream with no private repo proves nothing")
-                keys = {s["key"] for s in sessions(frames) if s.get("profile") in private}
+                keys = {s["key"] for s in sessions(frames) if narrow(s)}
+                self.assertTrue(keys, f"{f}: a non-admin stream with no narrowed session proves nothing")
                 self.assertFalse({x["data"]["key"] for x in frames if x["event"] == "tail"} & keys, f)
 
 
@@ -104,7 +101,7 @@ class Recorder(unittest.TestCase):
         snap = {"snapshot": {"health": "ok", "team": {"name": real[0], "profile": "fxa"}}, "age_seconds": 3, "interval": 120,
                 "agents": {"sessions": [{"key": "agent-ab12", "profile": real[4], "owner": real[2], "owner_name": real[0]}]},
                 "agents_age_seconds": 2, "agents_interval": 30,
-                "teams": {real[4]: {"snapshot": {"redacted": True, "team": {"profile": real[4]}}, "age_seconds": 5, "interval": 300, "error": None}}}
+                "teams": {real[4]: {"snapshot": {"team": {"profile": real[4]}}, "age_seconds": 5, "interval": 300, "error": None}}}
         rows = {"rows": [{"key": "agent-ab12", "profile": real[4], "state": "active", "jira": real[5], "request": f"{real[1]} {real[3]}",
                           "owner": real[2], "owner_image": "https://img", "created": 1, "agent": None, "agent_alive": False}]}
         errors = [{"sig": "abcdef1234", "source": "bot", "kind": "crash", "status": "open", "message": f"{real[0]} {real[1]}",

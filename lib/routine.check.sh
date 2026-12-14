@@ -19,10 +19,10 @@ db_exec "DELETE FROM routine_runs;"
 
 # The validator: one line that names the field for each refusal, and a valid routine passes.
 cat > "$tmp/ro.json" <<'J'
-{"profile":"pyfxa","read_only":true,"private":false,"repos":[{"slug":"mozilla/PyFxA","role":"work"}]}
+{"profile":"pyfxa","read_only":true,"repos":[{"slug":"mozilla/PyFxA","role":"work"}]}
 J
 cat > "$tmp/priv.json" <<'J'
-{"profile":"secret","read_only":false,"private":true,"repos":[{"slug":"mozilla/secret","role":"work"},{"slug":"mozilla/fxa","role":"dep"}]}
+{"profile":"secret","read_only":false,"repos":[{"slug":"mozilla/secret","role":"work"},{"slug":"mozilla/fxa","role":"dep"}]}
 J
 cat > "$tmp/index.json" <<'J'
 {"schema":1,"teams":{"secret":{"status":"active","access":{"channels":["C0OWN00"]}},"second":{"status":"active","access":{"channels":["C0SECOND"]}}}}
@@ -36,8 +36,6 @@ base='{"name":"Code review","template":"code-review","prompt":"Review the commit
 check "a pr mode on a diff-only team" "mode: Draft PR is not possible: this team gets diffs only, so a routine can only report" \
   "$(v pyfxa ro.json '{"repos":["mozilla/PyFxA"],"channel":"C0ANY00","mode":"pr"}')"
 check "a channel another team binds" "channel: Channel C0SECOND belongs to team second" "$(v secret priv.json '{"channel":"C0SECOND"}')"
-check "a private-repo team on a channel it does not bind" "channel: A team with a private repo posts only to one of this team's channels" \
-  "$(v secret priv.json '{"channel":"C0OTHER"}')"
 check "a schedule outside the fixed format" "schedule: Use daily HH:MM, weekdays HH:MM or weekly <mon..sun> HH:MM" "$(v secret priv.json '{"schedule":"every 5 minutes"}')"
 big="$(head -c 5000 /dev/zero | tr '\0' a)"
 check "a 5 KB prompt" "prompt: The prompt is over 4 KB" "$(v secret priv.json "$(jq -cn --arg p "$big" '{prompt: $p}')")"
@@ -59,7 +57,7 @@ check "an unknown runtime" "runtime: must be one of claude, codex" "$(v secret p
 check "Codex takes its own models and efforts, not Claude's" "model: must be one of gpt-6-astra|effort: must be one of low, medium, high, xhigh|ok" \
   "$(FXA_SESSION_CODEX=1 v secret priv.json '{"runtime":"codex","model":"claude-opus-5-5"}')|$(FXA_SESSION_CODEX=1 v secret priv.json '{"runtime":"codex","effort":"max"}')|$(FXA_SESSION_CODEX=1 v secret priv.json '{"runtime":"codex","model":"gpt-6-astra","effort":"high"}')"
 check "a repo the team does not have" "repos: Repo mozilla/x is not one of this team's repos" "$(v secret priv.json '{"repos":["mozilla/x"]}')"
-echo '{"profile":"second","read_only":false,"private":false,"repos":[{"slug":"mozilla/two","role":"work"}]}' > "$tmp/open.json"
+echo '{"profile":"second","read_only":false,"repos":[{"slug":"mozilla/two","role":"work"}]}' > "$tmp/open.json"
 check "a security review on a record team, on a channel it does not bind, passes" "ok" \
   "$(v second open.json '{"template":"security-review","repos":["mozilla/two"],"channel":"C0PUBLIC"}')"
 check "a private-repo team's security review on a channel it does not bind passes" "ok" \
@@ -90,7 +88,7 @@ done
 check "a bad mode" "mode: must be report, tickets, pr or pr+notes" "$(v secret priv.json '{"mode":"merge"}')"
 check "a malformed channel" "channel: Use a Slack channel ID (C0123ABCD) or a link to the channel" "$(v secret priv.json '{"channel":"#general"}')"
 check "a pr mode on the team's dep repo, not its work repo (D27)" "mode: A draft PR mode needs exactly one work repo" "$(v secret priv.json '{"repos":["mozilla/fxa"],"mode":"pr"}')"
-echo '{"profile":"envy","read_only":false,"private":false,"repos":[{"slug":"mozilla/envy","role":"work"}]}' > "$tmp/envy.json"
+echo '{"profile":"envy","read_only":false,"repos":[{"slug":"mozilla/envy","role":"work"}]}' > "$tmp/envy.json"
 check "an env-access team: a security review on a channel it does not own passes" "ok" \
   "$(v envy envy.json '{"template":"security-review","repos":["mozilla/envy"],"channel":"C0PUBLIC"}')"
 check "an env-access team: its PROFILE_CHANNELS channel counts as its own" "ok" "$(v envy envy.json '{"template":"security-review","repos":["mozilla/envy"],"channel":"C0ENVY0"}')"

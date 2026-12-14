@@ -11,7 +11,7 @@ export const pipe = memo((s) => [s.prefs.pipeTeam, ...snapFeeds(s)], (s) => {
   const f = s.feeds.full, snaps: Record<string, J> = { fxa: { snapshot: f?.data ?? null, error: f?.error ?? null, age_seconds: f?.ageSeconds ?? null } };
   for (const [n, t] of Object.entries(s.feeds)) if (n.startsWith('team:') && t) snaps[n.slice(5)] = { snapshot: t.data ?? null, error: t.error, age_seconds: t.ageSeconds };
   const keyTeam: Record<string, string> = {}, PIPE_TEAM = s.prefs.pipeTeam;
-  const full = Object.entries(snaps).filter(([, t]) => t?.snapshot && !t.snapshot.redacted);
+  const full = Object.entries(snaps).filter(([, t]) => t?.snapshot);
   const tag = (team: string, xs: J) => (Array.isArray(xs) ? xs.map((i: J) => { if (i?.key && !(i.key in keyTeam)) keyTeam[i.key] = team; return { ...i, team }; }) : []);
   full.forEach(([team, t]) => { PIPE_LISTS.forEach((l) => tag(team, t.snapshot[l])); Object.values(t.snapshot.queue ?? {}).forEach((v) => tag(team, v)); });
   // Two teams on one repo list the same PRs and tickets: All teams shows each once, under the first team.

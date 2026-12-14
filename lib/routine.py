@@ -4,7 +4,7 @@
   routine.py validate <routine.json> <team> --profile <profile show json> [--index <teams index>]
                       [--bot-env <bot .env>] [--count <other routines of the team>]
       Prints the normalized routine on success; else one "<field>: <reason>" line for each problem, exit 1.
-  routine.py channels <channels.json> <team> --profile <json> --index <index> --bot-env <env>
+  routine.py channels <channels.json> <team> --index <index> --bot-env <env>
       The channels a bot is in (slack_channels rows), each with why a routine or a security review may not post there.
   routine.py next <routine.json> [--from <epoch>] [--n <count>]   the next run times, as local ISO times
   routine.py period <routine.json> <epoch>                         the period key: the local date of that time
@@ -104,21 +104,19 @@ def channels(team, index, env):
 
 
 
-def channel_why(ch, team, tpl, profile, index, env):
+def channel_why(ch, team, tpl, index, env):
     """Why this team's routine of template tpl may not post in channel ch, or None. A security review posts to any
     channel the bot is in, public too: its findings go to Jira."""
     if tpl == "security-review":
         return None
-    own, other = channels(team, index, env)
+    other = channels(team, index, env)[1]
     if ch in other:
         return f"Channel {ch} belongs to team {other[ch]}"
-    if profile.get("private") and ch not in own:
-        return "A team with a private repo posts only to one of this team's channels"
     return None
 
 
 
-def channel_list(rows, team, profile, index, env):
+def channel_list(rows, team, index, env):
     """The channels a bot is in, each with why a routine (why) or a security review (why_security) may not post there,
     and own: whether the team binds it."""
     out, own = [], channels(team, index, env)[0]
@@ -126,7 +124,7 @@ def channel_list(rows, team, profile, index, env):
         c = {k: c[k] for k in ("id", "name", "private", "shared")}
         c["private"], c["shared"], c["own"] = bool(c["private"]), bool(c["shared"]), c["id"] in own
         for key, tpl in (("why", "blank"), ("why_security", "security-review")):
-            c[key] = channel_why(c["id"], team, tpl, profile, index, env)
+            c[key] = channel_why(c["id"], team, tpl, index, env)
         out.append(c)
     return out
 
@@ -200,9 +198,9 @@ def check_jira(r, profile):
         bad.append("channel: A Jira label routine needs a channel for its results")
     if "watch" in r:
         bad.append("watch: A Jira label routine has no watch repo")
-    # The comment goes to the ticket: code of a private repo and secret tickets stay out of it.
-    if profile.get("secret") or profile.get("private") is not False:
-        bad.append("on: Investigations are only for teams whose repos are all public in v1")
+    # The comment goes to the ticket: secret tickets stay out of it.
+    if profile.get("secret"):
+        bad.append("on: A team that takes secret tickets runs no investigations")
     repos = r.get("repos")
     known = {x.get("slug", "").lower(): x for x in profile.get("repos") or []}
     if not isinstance(repos, list) or len(repos) != 1 or known.get(str(repos[0]).lower(), {}).get("role") != "work":
@@ -306,7 +304,7 @@ def check(r, team, profile, index, env, count):
     elif not isinstance(ch, str) or not CHANNEL.fullmatch(ch):
         bad.append("channel: Use a Slack channel ID (C0123ABCD) or a link to the channel")
     else:
-        why = channel_why(ch, team, tpl, profile, index, env)
+        why = channel_why(ch, team, tpl, index, env)
         if why:
             bad.append(f"channel: {why}")
 
@@ -1013,7 +1011,7 @@ def main(argv):
         sys.exit(__doc__)
     cmd, r = argv[1], load(argv[2])
     if cmd in ("validate", "channels"):
-        if len(argv) < 4 or not opt(argv, "--profile"):
+        if len(argv) < 4 or (cmd == "validate" and not opt(argv, "--profile")):
             sys.exit(__doc__)
         # The channel rules need the teams index: none, or one that cannot be read, refuses (fail closed).
         try:
@@ -1029,7 +1027,7 @@ def main(argv):
             print("channel: cannot read the bot access rules", file=sys.stderr)
             return 1
     if cmd == "channels":
-        print(json.dumps(channel_list(r, argv[3], load(opt(argv, "--profile")), index, env)))
+        print(json.dumps(channel_list(r, argv[3], index, env)))
     elif cmd == "validate":
         try:
             count = int(opt(argv, "--count", "0"))

@@ -64,8 +64,7 @@ def records(**teams):
 def reset_server():
     server.CTL, server.PIPELINE = f"{TMP}/no-ctl", "test"
     server.FULL, server.AGENTS, server.STATS = feed("snapshot", {}), feed("agents", {"sessions": []}), feed("stats", None)
-    server.TEAMS = feed("teams", [{"profile": "fxa", "private": False}, {"profile": "example", "private": True},
-                                  {"profile": "example-secret", "private": True}, {"profile": "crew", "private": False}])
+    server.TEAMS = feed("teams", [{"profile": "fxa"}, {"profile": "example"}, {"profile": "example-secret"}, {"profile": "crew"}])
     server.TEAM_FEEDS.clear()
     server._REC_ADMINS.clear()
     server.STATE_ROOT = f"{TMP}/state"  # each team's state folder: a ticket's tail is open only when its team's folder holds it
@@ -94,10 +93,10 @@ PRIV = {"request": "a sample request", "media": [], "last_text": "sample text", 
 FIX = {"fix_pr": "123", "fix_trigger": "label", "fix_actor": "user@example.com", "pr_url": "https://github.com/example/repo/pull/123"}
 
 
-def raw_session(s, private_repo_teams):
+def raw_session(s):
     if s.get("fix_run"):
         return dict({k: v for k, v in s.items() if k != "fix_run"}, **PRIV, **FIX)
-    if s.get("profile") in private_repo_teams:
+    if str(s.get("watch_narrow") or "") == "1":
         out = dict(s, **PRIV)
         if isinstance(s.get("agent"), dict):
             out["agent"] = dict(s["agent"], last_text="sample text")
@@ -105,28 +104,18 @@ def raw_session(s, private_repo_teams):
     return s
 
 
-def raw_team(counts):
-    """A team snapshot whose counts are these: a non-admin of a team with a private repo gets counts only."""
-    item = lambda n, i: {"key": f"EX-{n}{i}", "summary": "a sample ticket"}
-    return {"team": {"profile": "example", "name": "Example"}, "queue": {k: [item(k, i) for i in range(counts[k])] for k in ("ready", "skipped")},
-            **{k: [item(k, i) for i in range(counts[k])] for k in server.SNAP_LISTS}}
-
-
 def raw(event, d, viewer):
     """The hub's input for one fixture frame: for a non-admin, the data before the redaction."""
     if viewer["admin"]:
         return d
-    priv = {"example"}
     if event == "snapshot":
         feeds = {n: raw("feed", f, viewer) for n, f in d["feeds"].items()}
         feeds["snapshot:example-secret"] = dict(feeds.get("snapshot:example") or {}, name="snapshot:example-secret")
-        return dict(d, feeds=feeds, sessions=[raw_session(s, priv) for s in d["sessions"]])
+        return dict(d, feeds=feeds, sessions=[raw_session(s) for s in d["sessions"]])
     if event == "feed" and d["name"] == "agents" and isinstance(d.get("data"), dict):
-        return dict(d, data=dict(d["data"], sessions=[raw_session(s, priv) for s in d["data"].get("sessions") or []]))
-    if event == "feed" and d["name"].startswith("snapshot:") and (d.get("data") or {}).get("redacted"):
-        return dict(d, data=raw_team(d["data"]["counts"]))
+        return dict(d, data=dict(d["data"], sessions=[raw_session(s) for s in d["data"].get("sessions") or []]))
     if event == "delta" and d["tbl"] == "sessions":
-        return dict(d, rows=[raw_session(s, priv) for s in d["rows"]])
+        return dict(d, rows=[raw_session(s) for s in d["rows"]])
     return d
 
 
@@ -208,7 +197,7 @@ class Replay(unittest.TestCase):
         keep = server.session_for
         server.session_for = lambda s, admin: s
         try:
-            want, got = replay(next(f for f in FIXTURES if f.endswith("private-repo.ndjson")))
+            want, got = replay(next(f for f in FIXTURES if f.endswith("viewer.ndjson")))
             self.assertNotEqual(normal(got), normal(want))
         finally:
             server.session_for = keep
@@ -283,7 +272,7 @@ class Stream(unittest.TestCase):
     def test_redaction_per_viewer(self):
         h = self.hub
         records(example={}, crew={}, **{"example-secret": {"secret": True}})
-        row = dict({"key": "agent-p1", "profile": "example", "owner_image": "x", "agent": {"last_text": "t", "turns": 1}}, **PRIV)
+        row = dict({"key": "agent-p1", "profile": "example", "watch_narrow": "1", "owner_image": "x", "agent": {"last_text": "t", "turns": 1}}, **PRIV)
         fix = dict({"key": "agent-f1", "profile": "fxa"}, **FIX)
         h.sessions = {"agent-p1": row}
         rec_admin = {"user": "user@example.com", "admin": False, "teams": ["crew"]}
@@ -317,22 +306,22 @@ class Stream(unittest.TestCase):
         self.assertEqual(problems([{"event": "hello", "data": {"v": 1, "epoch": h.epoch, "sid": "s", "viewer": ADMIN, "retention_s": 300, "max_life_s": 900}},
                                    {"id": f"{h.epoch}-1", "event": "snapshot", "data": {"feeds": {}, "sessions": [], "errors": [], "stats": None, "flow": []}}] + a), [])
 
-    def test_a_ticket_tail_of_a_private_or_secret_team_is_private(self):
+    def test_a_ticket_tail_of_a_secret_team_or_a_secured_ticket_is_private(self):
         records(example={}, crew={}, **{"example-secret": {"secret": True}})
         st = server.STATE_ROOT
         for team, f in (("fxa-ai-fixme", "FXA-1.jira.json"), ("fxa-ai-fixme", "FXA-2.jira.json"), ("fxa-ai-fixme", "FXA-2.secured-noted"),
                         ("crew", "CRW-1.jira.json"), ("example", "EX-1.jira.json"), ("example-secret", "SEC-1.jira.json")):
             write(f"{st}/{team}/{f}", {})
         got = {k: server.ticket_private(k) for k in ("FXA-1", "fxa-1", "CRW-1", "FXA-2", "EX-1", "SEC-1", "NONE-9")}
-        self.assertEqual(got, {"FXA-1": False, "fxa-1": False, "CRW-1": False, "FXA-2": True, "EX-1": True, "SEC-1": True, "NONE-9": True})
+        self.assertEqual(got, {"FXA-1": False, "fxa-1": False, "CRW-1": False, "FXA-2": True, "EX-1": False, "SEC-1": True, "NONE-9": True})
         self.assertEqual((self.hub.private_key("FXA-1"), self.hub.private_key("SEC-1")), (False, True))
 
-    def test_a_private_or_secret_teams_prs_in_the_stats(self):
+    def test_a_secret_teams_prs_in_the_stats(self):
         records(example={}, **{"example-secret": {"secret": True}})
         pr = lambda team, n: {"n": n, "team": team, "repo": "o/r", "title": "t", "key": "EX-1", "jira": {"assignee": "Sam"}, "by": "sam", "state": "MERGED"}
         stats = {"rows": [], "prs": [pr("fxa", 1), pr("example", 2), pr("example-secret", 3)]}
         got = server.stats_for(stats, False)["prs"]
-        self.assertEqual([(p["n"], p["title"], p["key"], p["jira"], p["by"]) for p in got], [(1, "t", "EX-1", {"assignee": "Sam"}, "sam"), (2, None, None, None, None)])
+        self.assertEqual([(p["n"], p["title"], p["key"], p["jira"], p["by"]) for p in got], [(1, "t", "EX-1", {"assignee": "Sam"}, "sam"), (2, "t", "EX-1", {"assignee": "Sam"}, "sam")])
         self.assertEqual(server.stats_for(stats, True), stats)
         self.assertEqual(len(stats["prs"]), 3)  # the shared copy is not changed
         frame = {"base": "a", "etag": "b", "prs": stats["prs"]}
@@ -347,8 +336,8 @@ class Stream(unittest.TestCase):
         self.assertFalse({"wrap_reply", "summary"} & set(server.session_for(narrow, False)))
         self.assertNotIn("last_say", server.session_for(narrow, False)["agent"])
         self.assertEqual(server.session_for(narrow, True)["wrap_reply"], "r")
-        private = dict(narrow, key="agent-n3", profile="example", watch_narrow="")
-        self.assertFalse({"wrap_reply", "summary"} & set(server.session_for(private, False)))
+        other = dict(narrow, key="agent-n3", profile="example", watch_narrow="")
+        self.assertEqual(server.session_for(other, False)["wrap_reply"], "r")
         self.hub.sessions = {"agent-n1": open_row, "agent-n2": narrow}
         self.assertEqual((self.hub.private_key("agent-n1"), self.hub.private_key("agent-n2")), (False, True))
         write(f"{TMP}/sessions/agent-n4.json", dict(narrow, key="agent-n4"))
@@ -653,7 +642,7 @@ class Http(unittest.TestCase):
     def test_a_signed_admin_gets_hello_snapshot_then_deltas_and_resumes_with_since_or_last_event_id(self):
         h = self.hub
         write(f"{TMP}/teams/example.json", {"admins": [{"email": "admin@example.com"}]})
-        h.sessions = {"agent-h1": {"key": "agent-h1", "profile": "example", "request": "words"}}
+        h.sessions = {"agent-h1": {"key": "agent-h1", "profile": "example", "watch_narrow": "1", "request": "words"}}
         r = self.open(headers=testkit.sig("admin@example.com", "GET", "/api/live"))
         hello, snap = self.frame(r), self.frame(r)
         self.assertEqual(hello["data"]["viewer"], {"user": "admin@example.com", "admin": True, "teams": ["example"]})
@@ -684,7 +673,7 @@ class Http(unittest.TestCase):
         r = self.open(headers=testkit.sig("user@example.com", "GET", "/api/live"))
         sid = self.frame(r)["data"]["sid"]
         self.frame(r)
-        self.hub.sessions = {"agent-p9p9": {"key": "agent-p9p9", "profile": "example"}, "agent-ex01": {"key": "agent-ex01", "profile": "fxa"}}
+        self.hub.sessions = {"agent-p9p9": {"key": "agent-p9p9", "profile": "example", "watch_narrow": "1"}, "agent-ex01": {"key": "agent-ex01", "profile": "fxa"}}
         post = lambda body, user="user@example.com", ctype="application/json": testkit.request(
             f"{BASE}/api/live/tails", "POST", json.dumps(body).encode(),
             {"Content-Type": ctype, **(testkit.sig(user, "POST", "/api/live/tails") if user else {})})[0::2]

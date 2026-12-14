@@ -178,7 +178,7 @@ What happens under the hood:
 | `-n, --name <name>` | issue key | Agent name, lowercased issue key by default. |
 | `-c, --cpu` / `-m, --memory` | 4 / 8192 | VM resources. |
 
-### Private pipeline teams
+### Secret ticket teams
 
 A secret ticket (a Jira security level, or a `security`, `hackerone` or `PIPE_SECRET_LABELS` label)
 never runs against a public repo. A team record with `jira.secret: true` takes the secret tickets of
