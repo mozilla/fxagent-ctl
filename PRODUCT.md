@@ -205,12 +205,10 @@ Anthropic credential of its own:
 ### What a team is
 
 A team is a **team record**: one JSON object in the state bucket, validated by `lib/team_record.py` and
-never sourced as code. FxA is still a **folder team** (`profiles/fxa/profile.conf`), and a folder wins
-over a record of the same name. All other teams are records.
+never sourced as code. Every team is a record, FxA too.
 
-FxA moves to the record `fxa`. While its conf exists, the conf decides the pipeline, unless a host sets
-`FXA_FXA_RECORD=1` in its `.env` (the canary). The record keeps FxA's host names: the state dir
-`~/.claude/state/fxa-ai-fixme` and the GCS objects under `fxa-ai-fixme/`, so no state moves. The name
+The record `fxa` keeps FxA's host names: the state dir
+`~/.claude/state/fxa-ai-fixme` and the GCS objects under `fxa-ai-fixme/`. The name
 `fxa-ai-fixme` stays an alias of `fxa`. FxA stays active: it cannot be deleted, turned off or put in
 draft. Its runner keys, goal and reviewers change only with the CLI, and the dashboard shows them as
 read-only text. FxA always asks fxa-devs for review.
@@ -366,8 +364,7 @@ that works. It shows no dollar amounts to people; cost is the operator's view.
 - Private repos: no agent fetch after start, and a full clone. Who sees a team's sessions, channels and watch page comes from the team record's access settings, never from repo visibility.
 - A team with the Jira connector and no Jira project of its own reads FxA's Jira project, as FxA does.
   Most teams that work beside FxA need its tickets. A team with a project reads only that project.
-- Team records are the norm for every team. FxA moves to its record behind `FXA_FXA_RECORD=1`, one host at
-  a time. `PROFILE_OPEN` and `PROFILE_USERS` in the bot env count only for a team name that has no record.
+- Every team is a team record. `PROFILE_OPEN` and `PROFILE_USERS` in the bot env count only for a team name that has no record.
 - A regex field of a record (`jira.sprint`, the log part of `pr.infra_checks`) takes only a literal subset,
   so it means the same in jq, grep and Python, and it cannot be slow.
 - A session cannot open egress, even for an admin. The host cannot tell that the admin named the host, and
@@ -432,7 +429,7 @@ Read these before you build in the area. They are the owner's to decide.
 | Routine | A team's scheduled prompt, set by a team admin in the dashboard, that posts its result in one Slack channel, or with no channel, only in the dashboard History. |
 | Routine run | One run of a routine: a session started by the schedule or by Run now, with its result in the routine's History. |
 | Team record | A team's JSON config in the state bucket. |
-| Folder team | A team with `profiles/<name>/profile.conf` in the repo (only FxA now). |
+| Folder team | A team with `profiles/<name>/profile.conf` in the repo (none now). |
 | Role | `work` (ships), `dep`, `data`, `ref` (read-only) for each repo of a team. |
 | Stack | The services a team runs (the FxA stack), or the set of trees for one thread. |
 | Tree | One repo checkout in the runner. |

@@ -6,10 +6,11 @@
 set -uo pipefail
 # The repo .env and the real team records change what a check expects.
 export FXA_NO_DOTENV=1 FXA_TEAMS_DIR="${TMPDIR:-/tmp}/fxa-test-no-teams-$$"
+mkdir -p "$FXA_TEAMS_DIR" && cp "$(dirname "$0")/../../lib/testdata/fxa-team.json" "$FXA_TEAMS_DIR/fxa.json"; export FXA_VM_BACKEND=tart
 [ "$#" -ge 2 ] || { echo "usage: prove.sh <check.sh> <changed file>..." >&2; exit 2; }
 check="$1"; shift; base="${PROVE_BASE:-HEAD}"
 tmp="$(mktemp -d)"
-restore() { local f; for f in "$@"; do if [ -e "$tmp/$f" ]; then mkdir -p "$(dirname "$f")"; cp -p "$tmp/$f" "$f"; fi; done; rm -rf "$tmp"; }
+restore() { local f; for f in "$@"; do if [ -e "$tmp/$f" ]; then mkdir -p "$(dirname "$f")"; cp -p "$tmp/$f" "$f"; fi; done; rm -rf "$tmp" "$FXA_TEAMS_DIR"; }
 trap 'restore "$@"' EXIT INT TERM
 # The verdict of one run: FAIL lines or a nonzero exit fail it.
 verdict() { local out rc=0; out="$(bash "$check" 2>&1)" || rc=$?; if [ "$rc" = 0 ] && ! grep -q '^FAIL' <<< "$out"; then echo pass; else echo fail; fi; }

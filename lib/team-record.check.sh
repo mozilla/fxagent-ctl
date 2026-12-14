@@ -7,7 +7,7 @@ check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 T="$tmp/teams"; mkdir -p "$T"
-py() { FXA_RESERVED_TEAMS="fxa monitor" python3 -I "$root/lib/team_record.py" "$@"; }
+py() { FXA_RESERVED_TEAMS="monitor" python3 -I "$root/lib/team_record.py" "$@"; }
 # Every PIPE_ value after a load of <name> from the records in $T.
 loaded() { ( export HOME="$tmp/home" FXA_TEAMS_DIR="$T"; unset FXA_REPO
   SANDBOX_ROOT="$root"; _FXA_PIPELINE_LOADED=; source "$root/lib/pipeline.sh"; pipeline_load "$1" >/dev/null 2>&1 || exit 1
@@ -59,7 +59,7 @@ check "repo aliases load into PIPE_REPO_ALIASES; a bad, repeated or shared alias
 check "pipeline_load takes the aliases from the allowlist" "mozilla/ecosystem-platform=docs,documentation" \
   "$(printf '%s' "$al" > "$T/al.json"; loaded al | sed -n "s/^PIPE_REPO_ALIASES=//p" | tr -d "'"; rm -f "$T/al.json"; rm -rf "$T/al")"
 check "a name that is not the file's is refused" "1" "$(bad n1 '{ "schema": 1, "repos": [ { "slug": "example/x", "role": "work" } ], "name": "other" }' | grep -c 'does not match')"
-check "a folder team's name is refused, but fxa may be a record while its folder exists" "1|" \
+check "a folder team's name is refused, and fxa is a record" "1|" \
   "$(bad monitor '{ "schema": 1, "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "name": "monitor" }' | grep -c 'reserved')|$(bad fxa '{ "schema": 1, "status": "active", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "name": "fxa" }')"
 check "an fxa record that is not active is refused, so the index leaves it out" "1|1" \
   "$(bad fxa '{ "schema": 1, "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "name": "fxa" }' | grep -c 'must be active')|$(bad fxa '{ "schema": 1, "status": "disabled", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "name": "fxa" }' | grep -c 'must be active')"
@@ -173,7 +173,7 @@ check "Mozilla/fxa with the FxA stack validates and loads as mozilla/fxa, as Git
   "$(code ', "repos": [ { "slug": "Mozilla/fxa", "role": "work" } ]' | grep -cE 'Error|Traceback|must|needs')|$(code ', "repos": [ { "slug": "Mozilla/fxa", "role": "work" } ]' | grep -c '^PIPE_STACK_DIR')|$(code ', "repos": [ { "slug": "Mozilla/fxa", "role": "work" } ]' | grep -c '^REPO	mozilla/fxa ')"
 check "a label or a repo path that ends in a newline is refused too" "1|1" \
   "$(code ', "label": "Team\n"' | grep -c 'label')|$(code ', "repos": [ { "slug": "mozilla/fxa", "role": "work", "path": "/home/agent/fxa\n" } ]' | grep -c 'path must')"
-check "a pipelines/<name>.conf alias is a reserved name" "1" \
+check "the fxa-ai-fixme alias is a reserved name" "1" \
   "$(bad fxa-ai-fixme '{ "schema": 1, "repos": [ { "slug": "example/x", "role": "work" } ], "name": "fxa-ai-fixme", "prompts": { "goal_md": "g" } }' | grep -c reserved)"
 check "a slug part of . or .. is refused" "1" \
   "$(code ', "repos": [ { "slug": "mozilla/..", "role": "work" } ]' | grep -c 'slug must be owner/name')"
@@ -223,7 +223,8 @@ check "a folder profile that names another team is refused; its own name is fine
 
 # profile list: every team, records too; one that does not load is named, not dropped.
 printf '{ "schema": 1, "name": "broken", "repos": [] }' > "$T/broken.json"
-mkdir -p "$tmp/home/.ssh"; out="$(cd "$root" && HOME="$tmp/home" FXA_TEAMS_DIR="$T" ./fxa-sandbox-ctl profile list 2>"$tmp/err")"
+cp "$root/lib/testdata/fxa-team.json" "$T/fxa.json"
+mkdir -p "$tmp/home/.ssh"; out="$(cd "$root" && HOME="$tmp/home" FXA_TEAMS_DIR="$T" FXA_VM_BACKEND=tart ./fxa-sandbox-ctl profile list 2>"$tmp/err")"
 check "profile list holds the record's team" "1" "$(jq '[.[] | select(.profile == "rusty")] | length' <<< "$out")"
 check "a record that does not load is named on stderr" "1" "$(grep -c 'profile list: broken does not load' "$tmp/err")"
 rm -f "$T/broken.json"
@@ -313,10 +314,10 @@ check "repos[].commits: append lists the repo, squash or no key does not, anothe
   "$(f5 ', "commits": "append"' | sed -n 's/^PIPE_APPEND_REPOS\t//p')|$(f5 '' | grep -c '^PIPE_APPEND_REPOS')|$(f5 ', "commits": "merge"' | grep -c 'repos\[0\].commits must be squash or append')"
 rm -f "$T/f4.json" "$T/f5.json"
 
-# Review rounds and the quiet window: record values load, the defaults apply, and FxA's conf keeps them.
+# Review rounds and the quiet window: record values load, the defaults apply, and FxA's record gets them.
 f6() { printf '{ "schema": 1, "name": "f6", "repos": [ { "slug": "example/x", "role": "work" } ], "prompts": { "goal_md": "g" }%s }' "$1" > "$T/f6.json"; py validate "$T/f6.json" f6 2>&1; }
 rv() { printf '%s\n' "$1" | sed -n "s/^PIPE_REVIEW_ROUNDS=//p; s/^PIPE_ADMIN_REVIEW_ROUNDS=//p; s/^PIPE_REVIEW_QUIET_S=//p" | tr -d "'" | sort | paste -sd' ' -; }
-check "pr review fields load into PIPE_*, defaults fill the rest, and a conf profile gets the defaults" "1200 20 3|10 2 900|10 2 900" \
+check "pr review fields load into PIPE_*, defaults fill the rest, and FxA gets the defaults" "1200 20 3|10 2 900|10 2 900" \
   "$(f6 ', "pr": { "review_rounds": 3, "admin_review_rounds": 20, "review_quiet_minutes": 20 }' >/dev/null; rv "$(loaded f6)")|$(f6 '' >/dev/null; rv "$(loaded f6)")|$(rv "$( (PIPE_REVIEW_ROUNDS=4; loaded fxa-ai-fixme) )")"
 r=""; for j in '"admin_review_rounds": 21' '"admin_review_rounds": true' '"review_quiet_minutes": 121' '"review_quiet_minutes": "15"' '"review_quiet_minutes": -1'; do
   r="$r $(f6 ", \"pr\": { $j }" | grep -c 'pr.admin_review_rounds must be 0 to 20\|pr.review_quiet_minutes must be 0 to 120')"; done

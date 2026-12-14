@@ -8,7 +8,7 @@ check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" SANDBOX_ROOT="$root" FXA_TEAMS_DIR="$tmp/cache" FXA_TEAM_ACTOR=owner@example.com FXA_TEAMS_LIVE=0
-mkdir -p "$HOME/.ssh"
+mkdir -p "$HOME/.ssh" "$FXA_TEAMS_DIR"; cp "$root/lib/testdata/fxa-team.json" "$FXA_TEAMS_DIR/fxa.json"; export FXA_VM_BACKEND=tart
 SESSION_DIR="$tmp/sessions"; mkdir -p "$SESSION_DIR"
 source "$root/lib/pipeline.sh"
 FXA_TEAMS_URI=""; source "$root/lib/teams.sh"
@@ -28,7 +28,7 @@ check "a record cannot rename a team" "1" "$(teams_set rusty "$(rec other Other)
 check "disable sets the status, in the record and the index" "disabled|disabled" \
   "$(teams_status rusty disabled >/dev/null; jq -r .status "$FXA_TEAMS_DIR/rusty.json")|$(jq -r .teams.rusty.status "$FXA_TEAMS_DIR/index.json")"
 check "a record that fails its own rules is refused" "1" "$(teams_create "$(rec bad 'Bad$(x)')" >/dev/null 2>&1; echo $?)"
-check "a record cannot take a built-in team's Jira project" "1" \
+check "a record cannot take FxA's Jira project" "1" \
   "$(teams_create "$(rec jira1 Jira ', "jira": { "project": "FXA" }')" 2>&1 | grep -c 'FXA belongs to team fxa')"
 teams_create "$(rec chan1 Chan ', "access": { "channels": ["C0123ABCD"] }, "jira": { "project": "CHAN" }')" >/dev/null
 check "a channel or Jira project of another record is refused" "1|1" \
@@ -88,7 +88,7 @@ check "after the run ends, delete takes the team and its routines" "0|0" "$(team
 FXA_TEAMS_LIVE=0 teams_create "$(rec nogen Nogen)" >/dev/null 2>&1; rm -f "$FXA_TEAMS_DIR/nogen.gen"
 check "the CLI delete of a team with no generation prints the sync line" "1|1" \
   "$( (cd "$root" && FXA_TEAMS_URI=gs://example-test/teams FXA_TEAMS_DIR="$FXA_TEAMS_DIR" FXA_DB="$FXA_DB" FXA_SESSION_DIR="$SESSION_DIR" ./fxa-sandbox-ctl profile delete nogen >/dev/null 2>"$tmp/cli.err"); echo $?)|$(grep -c 'no generation for team nogen; run profile sync' "$tmp/cli.err")"
-check "a folder team cannot be deleted" "1" "$(teams_delete fxa >/dev/null 2>&1; echo $?)"
+check "the FxA team cannot be deleted" "1" "$(teams_delete fxa >/dev/null 2>&1; echo $?)"
 # monitor is a record whose profiles/monitor/ keeps only its boot.sh.
 check "a record team that keeps a folder for its boot.sh can be deleted" "0|no" \
   "$(jq '.name = "monitor"' "$(rec monitor Monitor)" > "$tmp/mon.json"; FXA_TEAMS_LIVE=0 teams_create "$tmp/mon.json" >/dev/null 2>&1; teams_delete monitor >/dev/null 2>&1; echo $?)|$([ -e "$FXA_TEAMS_DIR/monitor.json" ] && echo yes || echo no)"
@@ -99,12 +99,13 @@ check "profile lint passes with records and the index in the cache" "profiles: o
   "$(teams_create "$(rec linted Linted)" >/dev/null; cd "$root" && ./fxa-sandbox-ctl profile lint 2>&1 | tail -1)"
 check "the index is not a team, and no record can be named index" "0|1" \
   "$(pipeline_profile_names | grep -cx index)|$(teams_create "$(rec index Index)" 2>&1 | grep -c reserved)"
-# FxA as a record: it may exist beside its folder, and it stays active and cannot be deleted.
+# FxA as a record: it stays active and cannot be deleted.
+rm "$FXA_TEAMS_DIR/fxa.json"; teams_index
 jq -n '{schema: 1, name: "fxa", label: "FxA", status: "draft", admins: [{slack: "UATTACK01", email: "a@example.com"}], repos: [{slug: "mozilla/fxa", role: "work"}], stack: {kind: "fxa"}}' > "$tmp/fxa-draft.json"
 check "a draft fxa record is refused at create, and writes no fxa.json and no index entry" "1|1|no|null" \
   "$(teams_create "$tmp/fxa-draft.json" >/dev/null 2>"$tmp/fxdraft.err"; echo $?)|$(grep -c 'the FxA team record must be active' "$tmp/fxdraft.err")|$([ -e "$FXA_TEAMS_DIR/fxa.json" ] && echo yes || echo no)|$(jq -c .teams.fxa "$FXA_TEAMS_DIR/index.json")"
 jq -n '{schema: 1, name: "fxa", label: "FxA", status: "active", repos: [{slug: "mozilla/fxa", role: "work"}], stack: {kind: "fxa"}}' > "$tmp/fxa.json"
-check "an active fxa record is created beside the fxa folder, and profile lint passes with it in the cache" "0|profiles: ok" \
+check "an active fxa record is created, and profile lint passes with it in the cache" "0|profiles: ok" \
   "$(FXA_TEAMS_SKIP_TEST=1 teams_create "$tmp/fxa.json" >/dev/null 2>&1; echo $?)|$(cd "$root" && ./fxa-sandbox-ctl profile lint 2>&1 | tail -1)"
 mkdir -p "$tmp/nofxa/lib"
 check "profile delete fxa is refused even with no profiles/fxa folder, and the record stays" "1|1|yes" \
@@ -124,6 +125,28 @@ teams_set fxa "$tmp/fxa3.json" >/dev/null 2>&1
 check "people-migrate moves admins into people roles, the index keeps them, and a rerun changes nothing" \
   'moved the admins and user lists of team fxa into people|null|admin2@example.com UADMINX2 true;admin1@example.com UADMINX1 true|["UADMINX2","UADMINX1"]|team fxa has no old people fields' \
   "$(teams_people_migrate fxa 2>&1 | tail -1)|$(jq -c .admins "$FXA_TEAMS_DIR/fxa.json")|$(jq -r '[.people[] | select(.admin) | "\(.email) \(.slack) \(.admin)"] | join(";")' "$FXA_TEAMS_DIR/fxa.json")|$(jq -c '.teams.fxa.admins' "$FXA_TEAMS_DIR/index.json")|$(teams_people_migrate fxa 2>&1 | tail -1)"
+
+# A record change that stops a saved routine is refused, with the routine and its reason; --force saves it.
+jq '.repos += [{slug: "example/docs", role: "work"}]' "$(rec rt Rt ', "access": { "channels": ["C0RTOWN01"] }')" > "$tmp/rt2.json"; teams_create "$tmp/rt2.json" >/dev/null 2>&1
+eval "$(sed -n '/^trees_allowed() {/,/^}/p' "$root/lib/trees.sh")"
+rtn() { jq -nc --arg n "$1" --arg r "$2" '{name: $n, template: "blank", prompt: "Read.", schedule: "daily 06:00", zone: "America/New_York", repos: [$r], mode: "report", channel: "C0RTOWN01"}' > "$tmp/rtn.json"
+  FXA_BOT_ENV="$tmp/bot.env" routine_set rt "$tmp/rtn.json" 2>&1; }
+check "two routines of the team save" "created created" "$(echo $(rtn "Docs sync" example/docs; rtn "Code read" example/rt) | sed 's/ routine [0-9]*//g')"
+norepo() { jq 'del(.repos[1])' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rt3.json"; echo "$tmp/rt3.json"; }
+out="$(FXA_BOT_ENV="$tmp/bot.env" teams_set rt "$(norepo)" 2>&1; echo "rc=$?")"
+check "a change that removes a routine's repo is refused and names only that routine, with the reason" "1|1|0|rc=1|2|1" \
+  "$(grep -c 'team rt is not saved' <<< "$out")|$(grep -c '^Docs sync: repos: Repo example/docs is not one of this team' <<< "$out")|$(grep -c '^Code read' <<< "$out")|$(tail -1 <<< "$out")|$(jq '.repos | length' "$FXA_TEAMS_DIR/rt.json")|$(gen rt)"
+check "the same change is refused from a restore and from an approval" "1|1" \
+  "$(old="$(norepo)"; (_teams_old() { cp "$old" "$3"; }; db_value() { echo 1; }; FXA_BOT_ENV="$tmp/bot.env" teams_restore rt 1 2>&1) | grep -c '^Docs sync: ')|$(jq '.pending = {repos: [.repos[0]]}' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rtp.json"; cp "$FXA_TEAMS_DIR/rt.json" "$tmp/rt.keep"; cp "$tmp/rtp.json" "$FXA_TEAMS_DIR/rt.json"; FXA_BOT_ENV="$tmp/bot.env" teams_approve rt 2>&1 | grep -c '^Docs sync: '; cp "$tmp/rt.keep" "$FXA_TEAMS_DIR/rt.json")"
+check "an unrelated change saves" "0|Rt Two" \
+  "$(jq '.label = "Rt Two"' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rt4.json"; FXA_BOT_ENV="$tmp/bot.env" teams_set rt "$tmp/rt4.json" >/dev/null 2>&1; echo $?)|$(jq -r .label "$FXA_TEAMS_DIR/rt.json")"
+rtcli() { ( cd "$root" && FXA_TEAMS_URI= FXA_TEAMS_DIR="$FXA_TEAMS_DIR" FXA_DB="$FXA_DB" FXA_BOT_ENV="$tmp/bot.env" ./fxa-sandbox-ctl profile "$@" >/dev/null 2>&1; echo $? ); }
+check "the CLI refuses the change too, and --force saves it" "1|0|1" \
+  "$(rtcli set rt "$(norepo)" --generation "$(gen rt)")|$(rtcli set rt "$(norepo)" --generation "$(gen rt)" --force)|$(jq '.repos | length' "$FXA_TEAMS_DIR/rt.json")"
+check "a routine that fails already does not stop an unrelated change, and a status change always saves" "0|0|disabled" \
+  "$(jq '.label = "Rt Three"' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rt4.json"; FXA_BOT_ENV="$tmp/bot.env" teams_set rt "$tmp/rt4.json" >/dev/null 2>&1; echo $?)|$(teams_status rt disabled >/dev/null 2>&1; echo $?)|$(jq -r .status "$FXA_TEAMS_DIR/rt.json")"
+check "a store that does not answer refuses the save" "1" \
+  "$( (db_json() { return 1; }; teams_set rt "$tmp/rt4.json" 2>&1) | grep -c 'routine store did not answer')"
 
 # The live checks, with GitHub and Jira faked: a curl that answers by URL.
 curl() { local u="${@: -1}"

@@ -353,6 +353,7 @@ sed 's/^Description=.*/Description=fxa-ai-fixme pass for %i every 5 min on weekd
   /etc/systemd/system/fxa-pass.timer > /etc/systemd/system/fxa-pass@.timer
 systemctl daemon-reload
 for f in "$W"/fxa-sandbox-ctl/profiles/*/profile.conf; do
+  [ -f "$f" ] || continue
   t="$(basename "$(dirname "$f")")"
   [ "$t" != fxa ] && grep -q '^PIPE_JIRA_PROJECT=' "$f" && systemctl enable -q --now "fxa-pass@${t}.timer"
 done

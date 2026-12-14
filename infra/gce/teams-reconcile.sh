@@ -51,6 +51,7 @@ _stop_pass() {
 want="$(jq -r '.teams // {} | to_entries[] | select(.value.status == "active" and .value.queue == true and (.value.jira // "") != "") | .key' "$I" 2>/dev/null | grep -E "$NAME" | grep -vx fxa || true)"
 keep="$want"
 for f in "$W"/fxa-sandbox-ctl/profiles/*/profile.conf; do
+  [ -f "$f" ] || continue
   t="$(basename "$(dirname "$f")")"
   [ "$t" != fxa ] && grep -q '^PIPE_JIRA_PROJECT=' "$f" && keep="$keep"$'\n'"$t"
 done

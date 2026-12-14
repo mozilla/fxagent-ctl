@@ -99,7 +99,7 @@ check "the tool check still fails an FxA image with no Nightly or Sync server" "
 # The runner's image: only a listed team with no FxA stack boots the core-based one.
 load() { ( cd "$root" && HOME="$t/h" FXA_TEAMS_DIR="$t/h" FXA_NO_DOTENV=1 FXA_CORE_IMAGE_TEAMS="$1" bash -c 'source lib/config.sh >/dev/null 2>&1; source lib/pipeline.sh
   pipeline_load "$1" >/dev/null 2>&1 || exit 1; printf "%s|%s" "${FXA_GCE_IMAGE:-}" "${FXA_TEAM_IMAGE:-}"' _ "$2" ); }
-mkdir -p "$t/h"
+mkdir -p "$t/h"; cp "$root/lib/testdata/fxa-team.json" "$t/h/fxa.json"
 printf '{ "schema": 1, "name": "merino", "repos": [ { "slug": "mozilla-services/merino-py", "role": "work" } ], "stack": { "kind": "none" }, "prompts": { "goal_md": "g" } }' > "$t/h/merino.json"
 check "a team with its own image keeps it with no list" "fxa-dev-merino|1" "$(load "" merino)"
 check "a list without the team changes nothing" "fxa-dev-merino|1" "$(load "merino-x,other" merino)"

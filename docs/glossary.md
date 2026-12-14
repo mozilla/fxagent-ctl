@@ -38,7 +38,7 @@ words; this page has the terms you meet in the code. Use one term for one thing.
 | Host action (ask) | A `host: <action>` line at the end of an agent's turn. The host runs it only with a team admin's say. | `lib/asks.sh` |
 | Team | A group with its own repos, access, tools and budget. | `PRODUCT.md`, section 5 |
 | Team record | A team's JSON config in the state bucket (`teams/<name>.json`), validated and never sourced as code. | `lib/team_record.py`, `lib/teams.sh` |
-| Folder team | A team whose settings are in `profiles/<name>/profile.conf`. Only FxA is one. | `profiles/fxa/profile.conf` |
+| Folder team | A team whose settings are in `profiles/<name>/profile.conf`. No team is one now. | `pipeline_folder_teams` in `lib/pipeline.sh` |
 | Profile | The settings of one team as the controller loads them: the `PIPE_*` variables, from a team record or a `profile.conf`. | `pipeline_load` in `lib/pipeline.sh` |
 | Generation | The version number of a team record in the bucket. A write must name the generation it replaces. | `_teams_write` in `lib/teams.sh` |
 | Draft / active / disabled | The status of a team record. A team turns active only after `profile test` passes at its generation. | `teams_status` in `lib/teams.sh` |

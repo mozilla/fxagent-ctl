@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# profile.check.sh: profiles under profiles/<name>/, the old pipelines/ name, and the
+# profile.check.sh: profiles under profiles/<name>/, the old name of fxa, and the
 # loader's defaults for keys a profile leaves out.
 set -u
 fail=0
@@ -181,9 +181,7 @@ check "the work row sets the repo and workspace, dep rows the dep list" \
   "$(loaded "$tmp/r" multi | grep -E '^PIPE_(DEP_REPOS|REPO_SLUG|WORKSPACE)=' | tr -d "'" | LC_ALL=C sort | paste -sd'|' -)"
 check "a row with an unknown role is refused" "1" "$(loaded "$tmp/r" badrole >/dev/null; echo $?)"
 check "fxa sets no repo rows" "" "$(loaded "$root" fxa | grep '^PIPE_REPOS=')"
-# The dashboard finds a broken team by its directory name, so each must load under that name.
-bad=""; for d in "$root"/profiles/*/profile.conf; do n="$(basename "$(dirname "$d")")"; [ "$(loaded "$root" "$n" | grep '^PIPE_PROFILE=' | tr -d "'")" = "PIPE_PROFILE=$n" ] || bad="$bad $n"; done
-check "every profile loads, and PIPE_PROFILE is its directory name" "" "${bad# }"
+
 
 # Every tree but the work tree is cloned beside it by role, and named in the guide as read-only.
 : > "$tmp/vmx"; ( PIPE_REPOS=("mdn/rari /home/agent/rari work" "mdn/content /home/agent/content data" "mdn/fred /home/agent/fred ref" "mozilla/fxa /home/agent/fxa dep")
@@ -281,7 +279,7 @@ check "an assigning expansion is refused" "1" "$(loaded "$tmp/r" evil >/dev/null
 printf 'PIPE_LABEL=demo team\n' > "$tmp/r/profiles/evil/profile.conf"
 check "an unquoted value with a space (it runs 'team') is refused" "1" "$(loaded "$tmp/r" evil >/dev/null; echo $?)"
 check "every shipped profile lints clean, with no key the code never reads" "profiles: ok" "$("$root/fxa-sandbox-ctl" profile lint 2>&1)"
-mkdir -p "$tmp/lr/profiles/t" "$tmp/lr/lib"; cp "$root/fxa-sandbox-ctl" "$tmp/lr/"; cp "$root"/lib/*.sh "$tmp/lr/lib/"; cp -R "$root/profiles/fxa" "$tmp/lr/profiles/"; cp -R "$root/pipelines" "$tmp/lr/"
+mkdir -p "$tmp/lr/profiles/t" "$tmp/lr/lib"; cp "$root/fxa-sandbox-ctl" "$tmp/lr/"; cp "$root"/lib/*.sh "$tmp/lr/lib/"; cp "$root/lib/team_record.py" "$tmp/lr/lib/"
 printf 'PIPE_REPO_SLUG="mozilla/t"\nPIPE_STAK_DIR="/home/agent/t"\n' > "$tmp/lr/profiles/t/profile.conf"
 check "a key that no code reads is named" "t/profile.conf: PIPE_STAK_DIR is read nowhere (a typo?)" "$("$tmp/lr/fxa-sandbox-ctl" profile lint 2>&1 | grep STAK)"
 head -c 9000 /dev/zero | tr '\0' x > "$tmp/lr/profiles/t/CLAUDE.md"

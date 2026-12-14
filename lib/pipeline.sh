@@ -25,14 +25,11 @@ pipeline_conf_lint() {
   bad="$(grep -nvE "^[[:space:]]*(#.*)?\$|^(PIPE_[A-Z0-9_]+|_pipe_[a-z0-9_]+)=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'#;&|<>()]*|\\()([[:space:]]+#.*)?\$|^[[:space:]]*\"[^\"]*\"[[:space:]]*\$|^\\)[[:space:]]*\$" "$1")" || true
   bad="$(printf '%s\n' "$bad"; grep -nE '^[^#]*(\$\(|`)' "$1" | sed 's/^/command substitution: /')" || true
   # A team value never expands: "$PIPE_JIRA_BASIC" would copy a host secret into the runner's prompt.
-  # Only the built-in fxa profile (operator code, with its env overrides) may use $.
-  local d root; d="$(cd "$(dirname "$1")" && pwd -P)"; root="${d%/profiles/*}"; root="${root%/pipelines}"
-  if ! [ "$1" -ef "${root}/profiles/fxa/profile.conf" ]; then
-    bad="$(printf '%s\n' "$bad"; grep -nE '^[[:space:]]*[^#[:space:]].*\$' "$1" | sed 's/^/expansion: /')" || true
-    # Host and credential keys come from the controller, and a team is only the folder it is in.
-    bad="$(printf '%s\n' "$bad"; grep -nE "^(${PIPE_HOST_KEYS// /|})=" "$1" | sed 's/^/host key: /')" || true
-    bad="$(printf '%s\n' "$bad"; grep -nE '^PIPE_PROFILE=' "$1" | grep -vE "^[0-9]+:PIPE_PROFILE=\"?${d##*/}\"?([[:space:]]+#.*)?\$" | sed 's/^/another team: /')" || true
-  fi
+  local d; d="$(cd "$(dirname "$1")" && pwd -P)"
+  bad="$(printf '%s\n' "$bad"; grep -nE '^[[:space:]]*[^#[:space:]].*\$' "$1" | sed 's/^/expansion: /')" || true
+  # Host and credential keys come from the controller, and a team is only the folder it is in.
+  bad="$(printf '%s\n' "$bad"; grep -nE "^(${PIPE_HOST_KEYS// /|})=" "$1" | sed 's/^/host key: /')" || true
+  bad="$(printf '%s\n' "$bad"; grep -nE '^PIPE_PROFILE=' "$1" | grep -vE "^[0-9]+:PIPE_PROFILE=\"?${d##*/}\"?([[:space:]]+#.*)?\$" | sed 's/^/another team: /')" || true
   bad="$(printf '%s\n' "$bad" | grep . || true)"
   [ -z "$bad" ] && return 0
   printf '%s\n' "$bad" | sed "s#^#${1##*/profiles/}: #" | head -5
@@ -111,7 +108,7 @@ _pipe_runner_save() {
 }
 
 pipeline_load() {
-  local name="${1:-$FXA_PIPELINE}" asked conf=""
+  local name="${1:-$FXA_PIPELINE}" asked conf
   # A child inherits the FXA_REPO its parent's load exported; only a repo set by hand overrides.
   [ -n "${FXA_REPO:-}" ] && [ "$FXA_REPO" = "${_FXA_REPO_LOADED:-}" ] && unset FXA_REPO
   # The same for the base branch, the pool name and the secrets source.
@@ -131,26 +128,19 @@ pipeline_load() {
     PIPE_RELEASE_WORKFLOW PIPE_SMOKE_WORKFLOW PIPE_STACK_DIR
   [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "ERROR: bad profile name '${name}'" >&2; return 1; }
   asked="$name"
-  # FxA from its record: on a host with FXA_FXA_RECORD=1 (the canary), or once the conf is gone.
-  # fxa-ai-fixme stays an alias, and PIPE_NAME stays the name the caller gave.
-  if { [ "$name" = fxa ] || [ "$name" = fxa-ai-fixme ]; } \
-     && { [ "${FXA_FXA_RECORD:-}" = 1 ] || [ ! -f "${SANDBOX_ROOT}/profiles/fxa/profile.conf" ]; }; then
-    name=fxa conf=/nonexistent
-    [ -f "${FXA_TEAMS_DIR}/fxa.json" ] || { echo "ERROR: no FxA team record in ${FXA_TEAMS_DIR}; run fxa-sandbox-ctl profile sync" >&2; return 1; }
-  fi
-  if [ -z "$conf" ]; then
-    conf="${SANDBOX_ROOT}/profiles/${name}/profile.conf"
-    [ -f "$conf" ] || conf="${SANDBOX_ROOT}/pipelines/${name}.conf"
-  fi
+  # fxa-ai-fixme is an alias of fxa, and PIPE_NAME stays the name the caller gave.
+  [ "$name" != fxa-ai-fixme ] || name=fxa
+  [ "$name" != fxa ] || [ -f "${FXA_TEAMS_DIR}/fxa.json" ] || { echo "ERROR: no FxA team record in ${FXA_TEAMS_DIR}; run fxa-sandbox-ctl profile sync" >&2; return 1; }
+  conf="${SANDBOX_ROOT}/profiles/${name}/profile.conf"
   if [ ! -f "$conf" ] && [ -f "${FXA_TEAMS_DIR}/${name}.json" ]; then
     _pipeline_load_record "$name" || return 1
-    # FxA's default record loads as the conf did: repo rows and a stack dir need /home/agent/fxa, which only the GCE image has.
+    # A one-repo FxA record loads with no repo rows: rows and a stack dir need /home/agent/fxa, which only the GCE image has.
     if [ "$name" = fxa ] && [ "${#PIPE_REPOS[@]}" = 1 ] && [ "${PIPE_REPOS[0]}" = "mozilla/fxa /home/agent/fxa work" ] \
        && [ "${PIPE_STACK_DIR:-}" = /home/agent/fxa ]; then
       unset PIPE_REPOS PIPE_STACK_DIR; PIPE_REPO_SLUG=mozilla/fxa
     fi
   elif [ ! -f "$conf" ]; then
-    echo "ERROR: no profile '${name}' in ${SANDBOX_ROOT}/profiles, pipelines or ${FXA_TEAMS_DIR}" >&2
+    echo "ERROR: no profile '${name}' in ${SANDBOX_ROOT}/profiles or ${FXA_TEAMS_DIR}" >&2
     echo "Available: $(pipeline_profile_names | tr '\n' ' ')" >&2
     return 1
   else

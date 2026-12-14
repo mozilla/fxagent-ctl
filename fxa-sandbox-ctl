@@ -101,6 +101,8 @@ COMMANDS:
   exec <name> '<command>'      Run a command as the agent user on a runner (right key, IAP retries)
   profile show                 The loaded profile's repos and write access, as JSON (pick one with --pipeline)
   profile lint                 Check every profile and repos/*/notes.md: only assignments, no unread key, sizes
+  profile set <name> <file> [--generation <g>] [--force]
+                               WRITE: save a team record. It refuses a change that stops a saved routine; --force saves it
   profile index                Rebuild the teams index from this host's cached records (each vm.sh sync runs it)
   profile env                  The loaded team's settings, sorted, for a diff of two loads; a secret shows set or unset
   devslot up|down|reset <profile> | run <profile> '<cmd>' | sync <profile> <dir> < tar.gz | list
@@ -151,7 +153,7 @@ SESSION COMMANDS (owner-steered, no Jira, no pool slot, gce only; pass --backend
                                thread text, transcripts, patches, media; prints the deleted keys
 
 PIPELINE COMMANDS:
-  Drive a ticket-to-PR pipeline. Settings come from pipelines/<name>.conf;
+  Drive a ticket-to-PR pipeline. Settings come from the team's record;
   pick one with the global flag `--pipeline <name>` before the command.
   Read-only unless marked WRITE. Nothing here merges or approves a PR.
 
@@ -3667,7 +3669,9 @@ main() {
     ssh)        cmd_ssh "$@" ;;
     exec)       cmd_exec "$@" ;;
     devslot)    cmd_devslot "$@" ;;
-    profile)    case "${1:-}" in
+    profile)    # --force as the last word: save a record that stops a saved routine (set, restore, approve).
+                [ $# -lt 3 ] || [ "${!#}" != --force ] || { local FXA_TEAMS_FORCE=1; set -- "${@:1:$(($# - 1))}"; }
+                case "${1:-}" in
                   show) pipeline_profile_json ;;
                   env) _profile_env ;;
                   # What the dashboard's team forms offer.
@@ -3681,6 +3685,7 @@ main() {
                         done | jq -cs . ;;
                   # Every profile: only assignments, and no key that the code never reads (a typo).
                   lint) local f k rc=0; for f in "${SCRIPT_DIR}"/profiles/*/profile.conf; do
+                          [ -f "$f" ] || continue
                           pipeline_conf_lint "$f" || rc=1
                           # The team rules go in every runner's CLAUDE.md, which loads on every turn.
                           [ "$(_fsize "$(dirname "$f")/CLAUDE.md" 2>/dev/null || echo 0)" -le 8192 ] \
@@ -3703,13 +3708,13 @@ main() {
                          --arg l "$(tail -n 25 "${FXA_TEAMS_DIR}/$2.test.log" 2>/dev/null)" '. + {generation: $g, tested: $t, test_log: $l}' "${FXA_TEAMS_DIR}/$2.json" ;;
                   validate) [ -f "${2:-}" ] || { echo "usage: profile validate <record.json>" >&2; return 1; }; teams_validate "$2" && echo "valid" ;;
                   create) [ -f "${2:-}" ] || { echo "usage: profile create <record.json>" >&2; return 1; }; teams_create "$2" ;;
-                  set) [ -n "${2:-}" ] && [ -f "${3:-}" ] || { echo "usage: profile set <name> <record.json> [--generation <g>]" >&2; return 1; }
+                  set) [ -n "${2:-}" ] && [ -f "${3:-}" ] || { echo "usage: profile set <name> <record.json> [--generation <g>] [--force]" >&2; return 1; }
                        teams_set "$2" "$3" "$([ "${4:-}" = --generation ] && echo "${5:-}")" ;;
                   enable|disable|draft) [ -n "${2:-}" ] || { echo "usage: profile $1 <name>" >&2; return 1; }
                        teams_status "$2" "$(case "$1" in (enable) echo active ;; (disable) echo disabled ;; (*) echo draft ;; esac)" ;;
                   delete) [ -n "${2:-}" ] || { echo "usage: profile delete <name>" >&2; return 1; }; teams_delete "$2" ;;
-                  approve) [ -n "${2:-}" ] || { echo "usage: profile approve <name> [--reject]" >&2; return 1; }; teams_approve "$2" "${3:-}" ;;
-                  restore) [ -n "${3:-}" ] || { echo "usage: profile restore <name> <generation> [--generation <g>]" >&2; return 1; }
+                  approve) [ -n "${2:-}" ] || { echo "usage: profile approve <name> [--reject] [--force]" >&2; return 1; }; teams_approve "$2" "${3:-}" ;;
+                  restore) [ -n "${3:-}" ] || { echo "usage: profile restore <name> <generation> [--generation <g>] [--force]" >&2; return 1; }
                        teams_restore "$2" "$3" "$([ "${4:-}" = --generation ] && echo "${5:-}")" ;;
                   sync) teams_sync ;;
                   index) teams_index && echo "rebuilt the teams index" ;;

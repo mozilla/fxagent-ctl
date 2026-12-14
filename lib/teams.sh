@@ -178,9 +178,9 @@ teams_validate() {
   local f="$1" name="${2:-}" builtin="" p
   [ -n "$name" ] || name="$(jq -r '.name // empty' "$f" 2>/dev/null)"
   _TEAMS_PY validate "$f" "$name" || return 1
-  # The built-in teams' Jira projects, so a record cannot take FxA's queue.
-  for p in "${SANDBOX_ROOT}"/profiles/*/profile.conf; do
-    p="$( ( pipeline_load "$(basename "$(dirname "$p")")" >/dev/null 2>&1 && printf '%s:%s' "${PIPE_JIRA_PROJECT:-$([ "$PIPE_PROFILE" = fxa ] && echo FXA)}" "$PIPE_PROFILE" ) )"
+  # The folder teams' Jira projects, so a record cannot take one's queue.
+  for p in $(pipeline_folder_teams); do
+    p="$( ( pipeline_load "$p" >/dev/null 2>&1 && printf '%s:%s' "${PIPE_JIRA_PROJECT:-}" "$PIPE_PROFILE" ) )"
     [[ "$p" =~ ^[A-Z][A-Z0-9]*: ]] && builtin="${builtin} ${p}"
   done
   FXA_BUILTIN_JIRA="$builtin" _TEAMS_PY unique "$f" "$FXA_TEAMS_DIR" || return 1
@@ -334,6 +334,11 @@ _teams_set() {
     [ -z "$k" ] || { echo "ERROR: team ${name} is active, and a change to ${k} needs a new test: save it with status draft, run profile test ${name}, then enable it" >&2; return 1; }
   fi
   teams_validate "$f" "$name" || return 1
+  # A status change stops no routine's checks, and turning a team off must always work.
+  if [ "${FXA_TEAMS_FORCE:-}" != 1 ] && [ -z "${_TEAMS_ENABLING:-}" ]; then
+    local broken; broken="$(routines_broken_by "$name" "$f")" || return 1
+    [ -z "$broken" ] || { printf 'ERROR: team %s is not saved, because the change would stop these routines:\n%s\nChange or delete them first, or save from the CLI with --force.\n' "$name" "$broken" >&2; return 1; }
+  fi
   tmp="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")"
   _TEAMS_PY stamp "$f" "$(_teams_actor)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${FXA_TEAMS_DIR}/${name}.json" > "$tmp" || { rm -f "$tmp"; return 1; }
   local old; old="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")"; cp "${FXA_TEAMS_DIR}/${name}.json" "$old"
