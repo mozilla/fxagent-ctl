@@ -15,6 +15,11 @@ FXA_NS_MINUTES="${FXA_NS_MINUTES:-120}"
 # Mac minutes cost by list price (6x14 pay as you go), for the run's cost line.
 FXA_NS_MINUTE_USD="${FXA_NS_MINUTE_USD:-0.09}"
 
+# The host that made a Mac: hosts share one Namespace workspace, and each cleans up only its own Macs.
+FXA_NS_HOST_LABEL="$(printf '%s' "${FXA_NS_HOST_LABEL:-$(hostname -s)}" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-' | cut -c1-63)"
+# gc leaves a Mac with no id file alone until this age: its create may still be running.
+FXA_NS_GC_MINUTES="${FXA_NS_GC_MINUTES:-15}"
+
 _ns_id_file() { printf '%s/%s.ns' "$LOG_DIR" "$1"; }
 
 # _ns_login   A Namespace token from the host's GCP identity. A token lasts at most an hour, so each call renews it.
@@ -39,7 +44,7 @@ ns_create() {
   out="$(mktemp "${TMPDIR:-/tmp}/fxa-ns-XXXXXX")"; chmod 600 "$out"
   # Not retried: a create that timed out may still have made a Mac. ns_gc finds it by its label.
   nsc create --machine_type "$FXA_NS_SHAPE" --selectors "$FXA_NS_SELECTORS" --ephemeral --duration "${FXA_NS_MINUTES}m" \
-    --ssh_key "$pub" --label "fxa-run=${name}" --purpose "fxa ios run ${name}" --output_json_to "$out" >/dev/null 2>&1 || true
+    --ssh_key "$pub" --label "fxa-run=${name}" --label "fxa-host=${FXA_NS_HOST_LABEL}" --purpose "fxa ios run ${name}" --output_json_to "$out" >/dev/null 2>&1 || true
   id="$(jq -r '.cluster_id // empty' "$out" 2>/dev/null)"
   # ssh_proxy_endpoint names the Mac's region (ssh.<region>.namespace.so); it can carry a scheme or a port.
   host="$(jq -r '.ssh_proxy_endpoint // empty' "$out" 2>/dev/null | sed -E 's#^[a-z]+://##; s#[:/].*$##')"
@@ -65,14 +70,25 @@ ns_destroy() {
   f="$(_ns_id_file "$1")"; id="$(sed -n 1p "$f" 2>/dev/null)"; [ -f "$f" ] || return 0
   [ -n "$id" ] || { rm -f "$f"; return 0; }
   _ns_login || return 1
-  if _retry nsc destroy "$id" --force >/dev/null 2>&1 || ! _ns_live_ids | grep -qx "$id"; then rm -f "$f"; return 0; fi
+  if _retry nsc destroy "$id" --force >/dev/null 2>&1 || _ns_gone "$id"; then rm -f "$f"; return 0; fi
   echo "ERROR: could not destroy Namespace instance $id (runner $1)" >&2; return 1
 }
 
-# _ns_live_ids   The ids of this system's running Macs (label fxa-run), one a line.
+# _ns_gone <id>   Namespace answers, and no running instance has this id.
+_ns_gone() {
+  local l=""
+  l="$(nsc list --all -o json 2>/dev/null)" && [ -n "$l" ] || return 1
+  printf '%s' "$l" | jq -e --arg id "$1" 'all((. // [])[]; .cluster_id != $id)' >/dev/null 2>&1
+}
+
+# _ns_live_ids   The ids of this host's running Macs that are old enough for gc, one a line. An unknown age is too young.
 _ns_live_ids() {
   # nsc list prints null, not [], when nothing runs; --all includes instances an API client made.
-  nsc list --all -o json 2>/dev/null | jq -r '(. // [])[] | select((.labels // {}) | has("fxa-run")) | .cluster_id // empty' 2>/dev/null || true
+  nsc list --all -o json 2>/dev/null | jq -r --arg host "$FXA_NS_HOST_LABEL" --argjson min "$FXA_NS_GC_MINUTES" '
+    (. // [])[] | (.user_label // .labels // {}) as $l
+    | select($host != "" and ($l | has("fxa-run")) and $l["fxa-host"] == $host)
+    | (try (.created | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $t
+    | select($t != null and now - $t >= $min * 60) | .cluster_id // empty' 2>/dev/null || true
 }
 
 # ns_gc <live runner>...   Destroy every Mac whose runner is not in the list: a crashed boot, a lost finish.
