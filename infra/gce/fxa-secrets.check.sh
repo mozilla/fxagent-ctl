@@ -14,6 +14,8 @@ check "it holds fxa-secrets.sh unchanged, and no marker" "same|0" \
 # A failed read of a needed secret changes no file and exits non-zero; with every read, the files are written.
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/bin" "$t/home/.config/fxa" "$t/home/Desktop/working2/fxa-sandbox-ctl" "$t/home/Desktop/working2/fxa-agent-bot"
+# runuser runs the command, and logs it: each write below the home must go through it.
+printf '#!/bin/bash\necho "$*" >> "%s/asfxa.log"; while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' "$t" > "$t/bin/runuser"
 for c in curl chown sudo; do printf '#!/bin/sh\n[ "$(basename "$0")" = curl ] && echo proj\nexit 0\n' > "$t/bin/$c"; done
 cat > "$t/bin/gcloud" <<'SH'
 #!/bin/sh
@@ -45,7 +47,11 @@ printf 'old pem\n' > "$C/github-app.pem"
 PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1; rc=$?
 check "with every read, the files hold the new values" "0|v-fxa-slack-bot-token|v-fxa-github-app-key" \
   "$rc|$(sed -n 's/^SLACK_BOT_TOKEN=//p' "$B")|$(cat "$C/github-app.pem")"
-check "each .env gets its owner before it moves into place" "yes|yes" "$(grep -q '^fxa:fxa .*fxa-sandbox-ctl/\.env\.new$' "$t/chown.log" && echo yes)|$(grep -q '^fxa:fxa .*fxa-agent-bot/\.env\.new$' "$t/chown.log" && echo yes)"
+check "fxa, not root, writes each .env and key file, and root changes no owner" "5|0" \
+  "$(grep -oE '(fxa-sandbox-ctl/\.env|fxa-agent-bot/\.env|github-app\.pem|llm-proxy\.env|mcp-gateway\.env)$' "$t/asfxa.log" | sort -u | grep -c .)|$(cat "$t/chown.log" 2>/dev/null | grep -c .)"
+# The whole script: no redirect, chown, mkdir, mv, rm or cat at a path below the home outside asfxa and put.
+check "no root write or read below the fxa home is left" "" \
+  "$(grep -nE '(>>?|chown|chmod|mkdir|install|mv|rm|cat|cp|ln)[^|;&]*\$\{?[HWC]\b' "$here/fxa-secrets.sh" | grep -vE 'asfxa|put ' )"
 check "the API key is in llm-proxy.env and in no other file" "$C/llm-proxy.env" "$(grep -rl 'v-fxa-anthropic-api-key' "$t/home" | paste -sd' ' -)"
 mv "$C/bot.env.base" "$t/bb"; PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1; rc=$?
 check "a .env base that cannot be read stops it before any write" "1|v-fxa-slack-bot-token|B=1" "$( [ "$rc" = 0 ] && echo 0 || echo 1)|$(sed -n 's/^SLACK_BOT_TOKEN=//p' "$B")|$(head -1 "$B")"

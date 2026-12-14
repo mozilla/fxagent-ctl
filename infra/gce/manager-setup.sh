@@ -6,6 +6,10 @@ export DEBIAN_FRONTEND=noninteractive
 U=fxa H=/home/fxa
 W="$H/Desktop/working2" C="$H/.config/fxa"
 say() { printf '\n== %s\n' "$*"; }
+# fxa owns $H, so a link planted there would aim a write, a chown or an unpack that root does. fxa does each one.
+asfxa() { runuser -u "$U" -- "$@"; }
+# fput <path> <mode>   Write stdin there as fxa.
+fput() { asfxa sh -c 'umask 077; rm -f "$1.new" && cat > "$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"' sh "$1" "$2"; }
 
 say "packages"
 apt-get update -qq
@@ -20,7 +24,7 @@ fi
 
 say "node"
 # FxA's install refuses any Node but the exact one in its .nvmrc; before the first clone, take the newest 24.
-want="$(sed 's/^v//' "$W/fxa/.nvmrc" 2>/dev/null || true)"
+want="$(asfxa sed 's/^v//' "$W/fxa/.nvmrc" 2>/dev/null | grep -xE '[0-9]+(\.[0-9]+){2}' || true)"
 if [ -z "$want" ] && node --version 2>/dev/null | grep -q '^v24\.'; then want="$(node --version | sed 's/^v//')"; fi
 if [ "$(node --version 2>/dev/null)" != "v${want:-none}" ]; then
   # The official build, checked against the release's own checksum list.
@@ -67,8 +71,9 @@ systemctl reload ssh 2>/dev/null || true
 
 say "user $U"
 id "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash "$U"
-install -d -o "$U" -g "$U" -m 755 "$H/Desktop" "$W" "$H/bin"
-install -d -o "$U" -g "$U" -m 700 "$H/.config" "$C" "$H/.ssh"
+cd /  # a folder that fxa can read
+asfxa install -d -m 755 "$H/Desktop" "$W" "$H/bin"
+asfxa install -d -m 700 "$H/.config" "$C" "$H/.ssh"
 sudo -u "$U" bash -c '
   [ -f ~/.ssh/fxa-sandbox-gce ] || ssh-keygen -q -t ed25519 -N "" -C "fxa-manager" -f ~/.ssh/fxa-sandbox-gce
   git config --global user.name fxa-agent
@@ -88,7 +93,7 @@ RC
 
 # gh acts as the fxa-agent GitHub App: a fresh installation token each call.
 # A caller's GH_TOKEN wins: a token is limited to one repo.
-cat > "$H/bin/gh" <<'GH'
+fput "$H/bin/gh" 755 <<'GH'
 #!/bin/bash
 if [ -z "${GH_TOKEN:-}" ]; then
   GH_TOKEN="$(cd ~/Desktop/working2/fxa-sandbox-ctl 2>/dev/null && ./fxa-sandbox-ctl ${FXA_PIPELINE:+--pipeline "$FXA_PIPELINE"} app-token 2>/dev/null)"
@@ -96,18 +101,16 @@ if [ -z "${GH_TOKEN:-}" ]; then
 fi
 exec /usr/bin/gh "$@"
 GH
-chown "$U:$U" "$H/bin/gh"; chmod 755 "$H/bin/gh"
 
 say "your Claude setup"
 if [ -s /tmp/fxa-claude-bundle.tgz ]; then
-  # Uploaded by your login user, mode 600: root unpacks it and hands it to fxa.
-  install -d -o "$U" -g "$U" -m 700 "$H/.claude"
-  tar -xzf /tmp/fxa-claude-bundle.tgz -C "$H/.claude" --no-same-owner
-  chown -R "$U:$U" "$H/.claude"
+  # Uploaded by your login user, mode 600: root opens it and fxa unpacks it.
+  asfxa install -d -m 700 "$H/.claude"
+  asfxa tar -xzf - -C "$H/.claude" < /tmp/fxa-claude-bundle.tgz
   rm -f /tmp/fxa-claude-bundle.tgz
 fi
 for f in ctl.env.base bot.env.base; do
-  [ -s "/tmp/fxa-$f" ] && install -o "$U" -g "$U" -m 600 "/tmp/fxa-$f" "$C/$f" && rm -f "/tmp/fxa-$f"
+  [ -s "/tmp/fxa-$f" ] && fput "$C/$f" 600 < "/tmp/fxa-$f" && rm -f "/tmp/fxa-$f"
 done
 
 say "sshd keepalive"
@@ -267,7 +270,7 @@ pass='Invoke /fxa-ai-fixme and run one full pass using the precheck output below
 triage='FxA ai-fixme escalation triage. Read-only. Do NOT take the pass lock, do NOT launch an agent, do NOT relabel anything. Report only items that need a human decision: tickets blocked awaiting a reporter answer (re-verify each live with `fxa-sandbox-ctl ticket <KEY>`), tickets that exhausted the 2-round feedback cap, done PRs stalled in review 3+ days (name the oldest and its reviewer; lead with this), inflight tickets whose agent run died silently (check `git diff --shortstat` on the slot worktree), and structural blockers (frozen paths, missing credentials, disk below the launch floor (PIPE_MIN_FREE_GB)). Output a table of ticket, blocker type, and the decision needed. Omit empty categories. If all are empty, say so in one line.'
 for job in pass triage; do
   prompt="$pass"; [ "$job" = triage ] && prompt="$triage"
-  printf '%s\n' "$prompt" > "$C/$job-prompt.txt"; chown "$U:$U" "$C/$job-prompt.txt"
+  printf '%s\n' "$prompt" | fput "$C/$job-prompt.txt" 644
   cat > "/etc/systemd/system/fxa-$job.service" <<UNIT
 [Unit]
 Description=fxa-ai-fixme $job (claude -p)
@@ -358,8 +361,11 @@ for f in "$W"/fxa-sandbox-ctl/profiles/*/profile.conf; do
   [ "$t" != fxa ] && grep -q '^PIPE_JIRA_PROJECT=' "$f" && systemctl enable -q --now "fxa-pass@${t}.timer"
 done
 # A record team's pass: fxa-teams-reconcile starts and stops fxa-pass@<team> from the teams index.
-r="$W/fxa-sandbox-ctl/infra/gce/teams-reconcile.sh"
-[ -s "$r" ] && install -m 700 -o root -g root "$r" /usr/local/sbin/fxa-teams-reconcile && /usr/local/sbin/fxa-teams-reconcile --install
+# The marker below is where teams-reconcile.sh is spliced in, from the laptop: not from the checkout, which fxa owns.
+cat > /usr/local/sbin/fxa-teams-reconcile <<'REC'
+__FXA_TEAMS_RECONCILE__
+REC
+chmod 700 /usr/local/sbin/fxa-teams-reconcile; /usr/local/sbin/fxa-teams-reconcile --install
 systemctl enable -q fxa-secrets.service
 systemctl enable -q --now fxa-bq-export.timer
 systemctl enable -q fxa-llm-proxy.service
@@ -369,7 +375,7 @@ else systemctl enable -q fxa-grafana-iap.service; systemctl restart fxa-grafana-
 systemctl restart fxa-grafana-mcp.service
 
 say "repos (in the background: the FxA clone and yarn install take a while)"
-cat > "$C/provision-repos.sh" <<'REPOS'
+fput "$C/provision-repos.sh" 700 <<'REPOS'
 #!/bin/bash
 set -euo pipefail
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0  # no one is there to answer it
@@ -386,13 +392,12 @@ cd fxa && git pull -q --ff-only || true
 yarn install --immutable > ~/.config/fxa/yarn-install.log 2>&1
 echo "repos: done"
 REPOS
-chown "$U:$U" "$C/provision-repos.sh"; chmod 700 "$C/provision-repos.sh"
 if pgrep -u "$U" -f provision-repos.sh >/dev/null; then
-  echo "already running; log: $C/provision-repos.log"
+  echo "already running; log: /var/log/fxa-provision-repos.log"
 else
   # Root runs it: the repos as fxa, then the secrets step, which needs root and
   # runs even when yarn fails, so the .env files exist either way.
-  nohup setsid bash -c "sudo -u $U -H $C/provision-repos.sh; /usr/local/sbin/fxa-secrets" > "$C/provision-repos.log" 2>&1 < /dev/null &
+  nohup setsid bash -c "sudo -u $U -H $C/provision-repos.sh; /usr/local/sbin/fxa-secrets" > /var/log/fxa-provision-repos.log 2>&1 < /dev/null &
   disown
-  echo "started; log: $C/provision-repos.log"
+  echo "started; log: /var/log/fxa-provision-repos.log"
 fi

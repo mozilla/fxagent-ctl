@@ -19,15 +19,19 @@ ssh_vm() {
   else gcloud compute ssh "$VM" --tunnel-through-iap --zone "$Z" --project "$P" --quiet --command "$1"; fi
 }
 
+# fxa_put <path on the VM>   Write stdin there as fxa, mode 600: root must not write below a home that fxa owns, where a link can aim it.
+fxa_put() { ssh_vm "cd / && sudo -u fxa sh -c 'umask 077; mkdir -p \"\${1%/*}\" && rm -f \"\$1.new\" && cat > \"\$1.new\" && mv -f \"\$1.new\" \"\$1\"' sh '$1'"; }
+
 if [ "$MODE" = oauth ]; then
   # The refresh token stays in this variable and goes straight to the VM.
   j="$(python3 "$ROOT/infra/mcp-gateway/oauth-login.py")"
   [ -n "$j" ] || { echo "ERROR: no sign-in result; the VM keeps its old token." >&2; exit 1; }
   if [ -n "${FXA_OAUTH_ONLY:-}" ]; then
     # Only some connectors signed in: merge them in, so the others keep their sign-in.
-    printf '%s' "$j" | ssh_vm 'f=/home/fxa/.config/fxa/mcp-gateway-oauth.json; n=$(mktemp) && cat > "$n" && sudo -u fxa test -s "$f" && sudo jq -s ".[0] * .[1]" "$f" "$n" | sudo install -m 600 -o fxa -g fxa /dev/stdin "$f.new" && sudo mv "$f.new" "$f"; rc=$?; rm -f "$n"; [ $rc = 0 ] && sudo systemctl restart fxa-mcp-gateway.service'
+    printf '%s' "$j" | ssh_vm 'cd / && sudo -u fxa bash -o pipefail -c "umask 077; f=/home/fxa/.config/fxa/mcp-gateway-oauth.json; test -s \$f && rm -f \$f.new && jq -s \".[0] * .[1]\" \$f - > \$f.new && mv -f \$f.new \$f" && sudo systemctl restart fxa-mcp-gateway.service'
   else
-    printf '%s' "$j" | ssh_vm 'sudo install -D -m 600 -o fxa -g fxa /dev/stdin /home/fxa/.config/fxa/mcp-gateway-oauth.json && sudo systemctl restart fxa-mcp-gateway.service'
+    printf '%s' "$j" | fxa_put /home/fxa/.config/fxa/mcp-gateway-oauth.json
+    ssh_vm 'sudo systemctl restart fxa-mcp-gateway.service'
   fi
   echo "gateway signed in; the VM renews its access token from now on"
   exit 0
@@ -37,9 +41,17 @@ if [ "$MODE" = sync ]; then
   # Fast-forward only: a checkout edited on the VM stops the sync instead of
   # being overwritten. The bot and the dashboard load the code at start.
   # One sync at a time: two npm ci runs at once in the bot tree left the live bot without a file.
-  ssh_vm 'sudo touch /run/fxa-sync.lock; exec 9</run/fxa-sync.lock
+  # Root installs its scripts from the commit that is main on GitHub, sent from here: never from the VM's checkout, which fxa owns.
+  git -C "$ROOT" fetch -q origin main
+  sha="$(git -C "$ROOT" rev-parse FETCH_HEAD)"
+  sec="$(git -C "$ROOT" show "$sha:infra/gce/fxa-secrets.sh" | base64 | tr -d '\n')"
+  rec="$(git -C "$ROOT" show "$sha:infra/gce/teams-reconcile.sh" | base64 | tr -d '\n')"
+  { printf 'SEC=%s\nREC=%s\n' "$sec" "$rec"; cat <<'SYNC'
+main() {
+  # Only root opens the lock: fxa could hold a lock that it can open, and stop every sync.
+  touch /run/fxa-sync.lock; chmod 600 /run/fxa-sync.lock; exec 9</run/fxa-sync.lock
   flock -n 9 || { echo "another sync runs; waiting for it (up to 10 min)"; flock -w 600 9; } || { echo "sync: another sync still runs after 10 min; nothing changed"; exit 1; }
-  sudo -u fxa -H bash -c '"'"'
+  sudo -u fxa -H bash -c '
     set -e
     old="$(git -C ~/Desktop/working2/fxa-sandbox-ctl rev-parse HEAD)"
     for r in fxa-sandbox-ctl fxa-agent-bot; do
@@ -56,17 +68,15 @@ if [ "$MODE" = sync ]; then
     (cd ~/Desktop/working2/fxa-sandbox-ctl && ./fxa-sandbox-ctl answer refresh "$old") || true
     # New code can put new fields in the teams index, and else only a saved record or a profile sync rebuilds it.
     (cd ~/Desktop/working2/fxa-sandbox-ctl && ./fxa-sandbox-ctl profile index) || echo "WARN: the teams index was not rebuilt; run fxa-sandbox-ctl profile index on the manager"
-  '"'"'
+  '
   # A changed fxa-secrets: install it as root only when it is not empty and parses, then
   # run it once, before the restarts below read the .env files it writes.
-  f=/home/fxa/Desktop/working2/fxa-sandbox-ctl/infra/gce/fxa-secrets.sh
-  if sudo test -s $f && sudo bash -n $f && ! sudo cmp -s $f /usr/local/sbin/fxa-secrets; then
-    sudo install -m 700 -o root -g root $f /usr/local/sbin/fxa-secrets && echo "installed fxa-secrets" && sudo /usr/local/sbin/fxa-secrets | tail -1
+  if root_install "$SEC" /usr/local/sbin/fxa-secrets; then
+    echo "installed fxa-secrets" && /usr/local/sbin/fxa-secrets | tail -1
   fi
   # The team pass reconciler runs as root too (systemctl): the same install-when-changed rule.
-  f=/home/fxa/Desktop/working2/fxa-sandbox-ctl/infra/gce/teams-reconcile.sh
-  if sudo test -s $f && sudo bash -n $f && ! sudo cmp -s $f /usr/local/sbin/fxa-teams-reconcile; then
-    sudo install -m 700 -o root -g root $f /usr/local/sbin/fxa-teams-reconcile && echo "installed fxa-teams-reconcile" && sudo /usr/local/sbin/fxa-teams-reconcile --install
+  if root_install "$REC" /usr/local/sbin/fxa-teams-reconcile; then
+    echo "installed fxa-teams-reconcile" && /usr/local/sbin/fxa-teams-reconcile --install
   fi
   # The LLM proxy reads only llm-proxy.env once fxa-secrets wrote it: a sync moves an older unit there, not only a reprovision.
   u=/etc/systemd/system/fxa-llm-proxy.service e=/home/fxa/.config/fxa/llm-proxy.env
@@ -78,7 +88,17 @@ if [ "$MODE" = sync ]; then
   if sudo test -e /home/fxa/.fxa-gateway-changed; then
     sudo rm -f /home/fxa/.fxa-gateway-changed; sudo systemctl restart fxa-mcp-gateway && echo "restarted fxa-mcp-gateway"
   fi
-  for u in fxa-agent-bot fxa-dashboard; do systemctl is-active -q $u && sudo systemctl restart $u && echo "restarted $u"; done; true'
+  for u in fxa-agent-bot fxa-dashboard; do systemctl is-active -q $u && sudo systemctl restart $u && echo "restarted $u"; done; true
+}
+# root_install <base64> <path>   Install a changed script; false when it is the same, empty or does not parse.
+root_install() {
+  local n rc; n="$(mktemp)"; base64 -d <<< "$1" > "$n"
+  [ -s "$n" ] && bash -n "$n" && ! cmp -s "$n" "$2" && install -m 700 -o root -g root "$n" "$2"; rc=$?
+  rm -f "$n"; return "$rc"
+}
+cd / && main < /dev/null
+SYNC
+  } | ssh_vm 'sudo bash -s'
   exit 0
 fi
 
@@ -119,7 +139,7 @@ else echo "WARN: could not build mzcld; the grafana connector cannot reach yards
 _env_guard() {
   local d="$1" f rc=0; shift
   for f in "$@"; do
-    ssh_vm "sudo cat /home/fxa/.config/fxa/$f 2>/dev/null || true" > "$d/$f.vm" 2>/dev/null || true
+    ssh_vm "cd / && sudo -u fxa cat /home/fxa/.config/fxa/$f 2>/dev/null || true" > "$d/$f.vm" 2>/dev/null || true
     [ -s "$d/$f.vm" ] && ! diff -q <(sort "$d/$f.vm") <(sort "$d/$f") >/dev/null || continue
     echo "The VM's $f differs from this laptop's (< VM, > laptop):" >&2
     diff <(sort "$d/$f.vm") <(sort "$d/$f") | grep '^[<>]' >&2 || true
@@ -136,9 +156,9 @@ for f in claude.tgz ctl.env.base bot.env.base mzcld; do
   dest=/tmp/fxa-$f; [ "$f" = claude.tgz ] && dest=/tmp/fxa-claude-bundle.tgz
   ssh_vm "umask 077; cat > $dest" < "$tmp/$f"
 done
-# fxa-secrets lives in its own file; setup gets it spliced in at its marker line.
+# fxa-secrets and the reconciler live in their own files; setup gets each spliced in at its marker line.
 { grep -E '^(CLAUDE_CODE|CODEX)_VERSION=' "${ROOT}/packer/scripts/03b-toolchain.sh"
-  sed -e "/^__FXA_SECRETS__\$/{r ${ROOT}/infra/gce/fxa-secrets.sh" -e 'd;}' "${ROOT}/infra/gce/manager-setup.sh"; } | ssh_vm 'sudo bash -s'
+  sed -e "/^__FXA_SECRETS__\$/{r ${ROOT}/infra/gce/fxa-secrets.sh" -e 'd;}' -e "/^__FXA_TEAMS_RECONCILE__\$/{r ${ROOT}/infra/gce/teams-reconcile.sh" -e 'd;}' "${ROOT}/infra/gce/manager-setup.sh"; } | ssh_vm 'sudo bash -s'
 # The MCP gateway's connectors, when you keep them locally. Credentials stay
 # ${VAR} references filled from Secret Manager, so a literal one stops here.
 # _literal_cred <file>   True when the file holds a credential, not a ${VAR} reference.
@@ -152,12 +172,13 @@ if [ -f "$G" ]; then
   if _literal_cred "$G"; then
     echo "ERROR: $G holds a literal credential; use \${VAR} and Secret Manager." >&2; exit 1
   fi
-  ssh_vm 'sudo install -D -m 600 -o fxa -g fxa /dev/stdin /home/fxa/.config/fxa/mcp-gateway.json && sudo systemctl restart fxa-mcp-gateway.service' < "$G"
+  fxa_put /home/fxa/.config/fxa/mcp-gateway.json < "$G"
+  ssh_vm 'sudo systemctl restart fxa-mcp-gateway.service'
 fi
 # reporters.tsv maps Jira reporters to GitHub logins for PR assignees. It holds
 # emails, so the GCS state mirror leaves it out: send it straight to the VM when
 # the VM has none.
 R="${HOME}/.claude/state/fxa-ai-fixme/reporters.tsv"
 if [ -f "$R" ] && ! ssh_vm 'sudo test -f /home/fxa/.claude/state/fxa-ai-fixme/reporters.tsv'; then
-  ssh_vm 'sudo install -D -m 600 -o fxa -g fxa /dev/stdin /home/fxa/.claude/state/fxa-ai-fixme/reporters.tsv' < "$R"
+  fxa_put /home/fxa/.claude/state/fxa-ai-fixme/reporters.tsv < "$R"
 fi

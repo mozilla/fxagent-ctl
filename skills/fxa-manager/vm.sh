@@ -182,8 +182,6 @@ deploy_heads_script() {
 rollback_script() {
   cat <<'EOS'
 set -u
-# The lock manager.sh sync holds: a rollback waits for a sync, so two npm ci runs never share node_modules.
-if { exec 9</run/fxa-sync.lock; } 2>/dev/null; then flock -w 600 9 || { echo "rollback: a sync still runs after 10 min; nothing changed"; exit 1; }; fi
 L=~/.fxa-deploys.log
 line="$(grep ' promote ' "$L" 2>/dev/null | tail -1)"
 [ -n "$line" ] || { echo "rollback: no promote recorded in $L"; exit 1; }
@@ -490,7 +488,9 @@ EOF2
     fi
     ;;
   rollback)
-    out="$(printf 'exec sudo -u fxa -H bash -s\n%s\n' "$(rollback_script)" | on_vm)" && rc=0 || rc=$?
+    # Root takes the lock that manager.sh sync holds, so two npm ci runs never share node_modules.
+    out="$(printf 'exec sudo flock -E 75 -w 600 /run/fxa-sync.lock sudo -u fxa -H bash -s\n%s\n' "$(rollback_script)" | on_vm)" && rc=0 || rc=$?
+    [ "$rc" != 75 ] || echo "rollback: a sync still runs after 10 min; nothing changed"
     printf '%s\n' "$out"
     [ "$rc" = 0 ] || exit 1
     on_vm <<'EOF'

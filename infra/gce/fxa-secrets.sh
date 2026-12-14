@@ -2,7 +2,8 @@
 set -euo pipefail
 H=/home/fxa W=/home/fxa/Desktop/working2 C=/home/fxa/.config/fxa
 P="$(curl -fsS --retry 5 --retry-connrefused -H Metadata-Flavor:Google http://metadata.google.internal/computeMetadata/v1/project/project-id)"
-# The error text goes to a root-owned temp file: $C belongs to fxa, so a link planted there would aim root's write.
+# Root touches no path below $H: fxa owns it, so a link planted there would aim root's read or write. fxa does it, from stdin.
+asfxa() { runuser -u fxa -- "$@"; }
 E="$(mktemp)"; trap 'rm -f "$E" "$E.get"' EXIT
 # A read at boot can fail before the network or the auth token is ready, and the oneshot unit never runs again:
 # retry, unless the secret is missing or not granted.
@@ -14,8 +15,7 @@ get() { local i; for i in 1 2 3 4 5; do
 # The credentials the services cannot start without: all of them read, or no file changes, so a failed
 # read (IAM, quota, network not ready) keeps the last good files and the units on them.
 need() { local v; v="$(get "$1")" && [ -n "$v" ] || { echo "fxa-secrets: could not read $1; no file changed" >&2; exit 1; }; printf '%s' "$v"; }
-# The owner is set before the move: a file that root owns, even for a second, stops the fxa services that read it.
-put() { printf '%s' "$2" > "$1.new" && chown fxa:fxa "$1.new" && mv "$1.new" "$1"; }
+put() { printf '%s' "$2" | asfxa sh -c 'umask 077; mkdir -p "${1%/*}" && rm -f "$1.new" && cat > "$1.new" && mv -f "$1.new" "$1"' sh "$1"; }
 umask 077
 # A secret that may not exist: NOT_FOUND, or PERMISSION_DENIED (the manager has a grant only on the secrets that exist), reads as empty;
 # any other failed read (network, quota, unavailable) stops the run before a write.
@@ -26,8 +26,8 @@ pem="$(need fxa-github-app-key)"; ci="$(need fxa-circleci-token)"   # one per co
 # Claude is reached only through the LLM proxy, which sends an API key: a setup-token is no use here.
 if [ -d "$W/fxa-sandbox-ctl" ]; then k="$(need fxa-anthropic-api-key)"; fi
 # The .env bases too, before any write: a base that cannot be read must not leave a .env of credentials only.
-[ ! -d "$W/fxa-sandbox-ctl" ] || cb="$(cat "$C/ctl.env.base")"
-[ ! -d "$W/fxa-agent-bot" ] || bb="$(cat "$C/bot.env.base")"
+[ ! -d "$W/fxa-sandbox-ctl" ] || cb="$(asfxa cat "$C/ctl.env.base")"
+[ ! -d "$W/fxa-agent-bot" ] || bb="$(asfxa cat "$C/bot.env.base")"
 # Plain assignments, not inside || or &&: set -e does not stop a failed $(...) there.
 if [ -d "$W/fxa-agent-bot" ]; then sb="$(need fxa-slack-bot-token)"; sa="$(need fxa-slack-app-token)"; fi
 r="$(opt_get fxa-runlayer-agent-token)"
@@ -39,10 +39,15 @@ m="$(opt_get fxa-agent-memory-key)"
 h="$(opt_get fxa-dashboard-hmac)"
 put "$C/github-app.pem" "$pem
 "
-mkdir -p "$H/.circleci"; put "$H/.circleci/cli.yml" "token: $ci
+put "$H/.circleci/cli.yml" "token: $ci
 "
+# The Jira account also puts merged tickets in the sprint: acli cannot write the Sprint field,
+# so the controller calls Jira's REST API with PIPE_JIRA_BASIC.
+jb=""; if [ -n "$j" ] && [ -n "$e" ]; then jb="PIPE_JIRA_BASIC=$e:$j
+"; fi
 [ ! -d "$W/fxa-sandbox-ctl" ] || put "$W/fxa-sandbox-ctl/.env" "$cb
-"
+$jb"
+unset jb
 [ ! -d "$W/fxa-agent-bot" ] || put "$W/fxa-agent-bot/.env" "$bb
 SLACK_BOT_TOKEN=$sb
 SLACK_APP_TOKEN=$sa
@@ -70,20 +75,12 @@ elif command -v acli >/dev/null; then
     'printf "%s\n" "$T" | acli jira auth login --site "$S" --email "$E" --token' >/dev/null 2>&1 \
     || echo "fxa-secrets: the acli Jira login failed" >&2
 fi
-# The same account puts merged tickets in the sprint: acli cannot write the Sprint field,
-# so the controller calls Jira's REST API with these.
-[ -n "$j" ] && [ -n "$e" ] && [ -f "$W/fxa-sandbox-ctl/.env" ] && printf 'PIPE_JIRA_BASIC=%s:%s\n' "$e" "$j" >> "$W/fxa-sandbox-ctl/.env"
 unset j e
 # The team memory repo's deploy key, when the secret exists; a rebuilt manager keeps writing.
-if [ -n "$m" ]; then
-  mkdir -p "$H/.ssh" && printf '%s\n' "$m" > "$H/.ssh/fxa-agent-memory"
-  chown fxa:fxa "$H/.ssh" "$H/.ssh/fxa-agent-memory"; chmod 700 "$H/.ssh"; chmod 600 "$H/.ssh/fxa-agent-memory"
-fi
+if [ -n "$m" ]; then put "$H/.ssh/fxa-agent-memory" "$m
+"; fi
 unset m
 # The key the dashboard gateway signs each user with; none means no team writes.
-if [ -n "$h" ]; then put "$C/dashboard-hmac" "$h"; else rm -f "$C/dashboard-hmac"; fi
+if [ -n "$h" ]; then put "$C/dashboard-hmac" "$h"; else asfxa rm -f "$C/dashboard-hmac"; fi
 unset h
-chown -R fxa:fxa "$C" "$H/.circleci"
-[ -f "$W/fxa-sandbox-ctl/.env" ] && chown fxa:fxa "$W/fxa-sandbox-ctl/.env"
-[ -f "$W/fxa-agent-bot/.env" ] && chown fxa:fxa "$W/fxa-agent-bot/.env"
 echo "fxa-secrets: wrote the key files and the .env files"
