@@ -62,6 +62,7 @@ check "a DNS filter that leaks fails the launch, and says why" "1|yes" "$rc|$(gr
 vm_exec() { [ "$3" = bash ] || return 0; echo "egress: dnsmasq-base did not install, so the agent's DNS cannot be filtered" >&2; return 1; }
 check "a missing dnsmasq fails the launch, and says why" "1|yes" "$(out="$(_setup_egress_firewall vm 2>&1)"; echo "$?|$(grep -q 'cannot be filtered' <<< "$out" && echo yes)")"
 check "the template exits 1 when dnsmasq cannot be had" "yes" "$(grep -q 'cannot be filtered" >&2; exit 1; }' "$(dirname "$0")/../templates/agent-dns.sh" 2>/dev/null && echo yes)"
+check "the DNS filter asks upstream from ports the agent's lookups never use" "yes" "$(grep -q '"max-port=32767"' "$(dirname "$0")/../templates/agent-dns.sh" && echo yes)"
 # tart exec passes no stdin: the runner's bash still runs the template, with the hosts.
 fake="$(mktemp -d)"; mkdir "$fake/templates"
 printf '%s\n' 'echo "egress: WARN ran with $*" >&2' > "$fake/templates/agent-dns.sh"

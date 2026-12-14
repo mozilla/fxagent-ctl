@@ -13,7 +13,8 @@ command -v dnsmasq >/dev/null 2>&1 || { echo "egress: dnsmasq-base did not insta
 up="$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf)"
 [ -n "$up" ] || { echo "egress: no nameserver in /etc/resolv.conf" >&2; exit 1; }
 conf=/run/fxa-agent-dns.conf pid=/run/fxa-agent-dns.pid
-{ echo "listen-address=127.0.0.2"; echo "bind-interfaces"; echo "no-resolv"; echo "no-hosts"; echo "cache-size=1000"
+# max-port: below the kernel's client ports (32768 up). On a port the agent just used, conntrack would redirect the filter's own query back to it, in a loop.
+{ echo "listen-address=127.0.0.2"; echo "bind-interfaces"; echo "no-resolv"; echo "no-hosts"; echo "cache-size=1000"; echo "max-port=32767"
   echo "log-queries"; echo "log-facility=/var/log/fxa-agent-dns.log"
   for d in "$@" github.com githubusercontent.com githubassets.com anthropic.com; do
     [[ "$d" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] && echo "server=/${d}/${up}"
