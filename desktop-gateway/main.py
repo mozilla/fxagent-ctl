@@ -220,7 +220,7 @@ async def dashboard(request):
 
 
 WATCH_PAGE = r"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>fxa-agent</title>
+<title>FxAgent</title>
 <style>
 :root { --bg:#141414; --fg:#e6e6e6; --dim:#8b8b8b; --line:#2a2a2a; --ok:#4eba65; --err:#ff6b80; --run:#b1b9f9; --brand:#d77757; --add:#22381f; --del:#3d1f24; }
 * { box-sizing:border-box; }
@@ -248,7 +248,7 @@ footer { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border
 footer span { color:var(--dim); }
 @keyframes blink { 50% { opacity:0; } }
 </style>
-<header><b>fxa-agent</b><span id="who">connecting…</span></header>
+<header><b>FxAgent</b><span id="who">connecting…</span></header>
 <div id="log"></div>
 <footer id="st">✻ connecting…</footer>
 <script>

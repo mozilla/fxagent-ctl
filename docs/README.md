@@ -5,7 +5,7 @@ Start here.
 
 ## What this is
 
-`fxa-sandbox-ctl` is the controller of FxA Agent. FxA Agent is an AI engineer teammate: a person
+`fxa-sandbox-ctl` is the controller of FxAgent. FxAgent is an AI engineer teammate: a person
 asks for work in Slack, or labels a Jira ticket, and an agent does the work in a sandbox VM (a
 runner) and ships a draft pull request, a diff or an answer. `PRODUCT.md` gives the product goals.
 

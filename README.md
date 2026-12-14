@@ -1,4 +1,9 @@
-# FxA Agent Sandbox
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/fxagent-dark.png">
+  <img src="docs/brand/fxagent.png" alt="FxAgent" width="320">
+</picture>
+
+# FxAgent Sandbox
 
 What the product is for, its goals, and how product decisions are made: [PRODUCT.md](PRODUCT.md).
 

@@ -25,12 +25,12 @@ _acli_once() { cat "$(sed -n 's/.*--description-file \([^ ]*\).*/\1/p' <<< "$*")
 check "it prints the new key and records it" "FXA-777|agent-x1 jira FXA-777" "$(session_create_jira agent-x1)|$(cat "$tmp/set")"
 check "the task: FXA, Task, label, title without the type prefix" "yes" \
   "$(grep -q -- '--project FXA --type Task --summary keep the email' "$tmp/acli" && grep -q -- '--label agent-session' "$tmp/acli" && echo yes)"
-check "the description: the first paragraph and both links" "Short summary of the change.|More of the first paragraph.|Pull request: https://github.com/mozilla/fxa/pull/9|Slack thread: https://example.slack.com/archives/C1/p1|Created by fxa-agent from an agent session." \
+check "the description: the first paragraph and both links" "Short summary of the change.|More of the first paragraph.|Pull request: https://github.com/mozilla/fxa/pull/9|Slack thread: https://example.slack.com/archives/C1/p1|Created by FxAgent from an agent session." \
   "$(grep -v '^$' "$tmp/desc" | paste -sd'|' -)"
 check "the PR body names the ticket" "yes" "$(tail -1 "$tmp/patched" | grep -q '^Jira: https://mozilla-hub.atlassian.net/browse/FXA-777$' && grep -q '## Testing' "$tmp/patched" && echo yes)"
 rm -f "$tmp/acli" "$tmp/patched"
 check "a routine's ticket: the agent-routine label, its name, and a Closes: line in the PR body" "yes|yes|Closes: https://mozilla-hub.atlassian.net/browse/FXA-777" \
-  "$(session_create_jira agent-x1 --routine "Nightly review" >/dev/null; grep -q -- '--label agent-routine' "$tmp/acli" && echo yes)|$(grep -qx 'Created by fxa-agent from the routine "Nightly review".' "$tmp/desc" && echo yes)|$(tail -1 "$tmp/patched")"
+  "$(session_create_jira agent-x1 --routine "Nightly review" >/dev/null; grep -q -- '--label agent-routine' "$tmp/acli" && echo yes)|$(grep -qx 'Created by FxAgent from the routine "Nightly review".' "$tmp/desc" && echo yes)|$(tail -1 "$tmp/patched")"
 rm -f "$tmp/acli" "$tmp/patched"
 BODY='## Because
 

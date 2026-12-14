@@ -44,7 +44,7 @@ echo "  Firestore: localhost:9090 (emulator)"
 echo "  goaws: localhost:4100 (SNS/SQS)"
 echo ""
 
-echo "=== FxA Agent Sandbox ==="
+echo "=== FxAgent Sandbox ==="
 echo "  Workspace: /workspace"
 echo "  Node:      $(node --version 2>/dev/null || echo 'not found')"
 echo ""

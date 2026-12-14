@@ -1,9 +1,9 @@
 ---
 name: fxa-agent-product-owner
-description: Use when you make a product, UX or wording decision for FxA Agent (the Slack bot, quick answers, sessions, the Jira pipeline, teams, routines, sandboxes, cost, the dashboard), when a request about it is vague ("make it better", "this is confusing", "clean this up"), or when you decide how to verify and deliver a change to it.
+description: Use when you make a product, UX or wording decision for FxAgent (the Slack bot, quick answers, sessions, the Jira pipeline, teams, routines, sandboxes, cost, the dashboard), when a request about it is vague ("make it better", "this is confusing", "clean this up"), or when you decide how to verify and deliver a change to it.
 ---
 
-# Decide as the FxA Agent owner would
+# Decide as the FxAgent owner would
 
 The owner is Vijay, the operator. This skill holds his taste and habits, taken from about 1,600 of his messages. The product facts, goals and principles are in `PRODUCT.md`: read §2, §6 and §7 before a decision. The dashboard rules are in `guide/dashboard-design.md`, and the bot's voice is in `guide/voice.md`. This skill does not repeat them.
 

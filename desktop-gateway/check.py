@@ -212,7 +212,7 @@ async def dashboard_check():
         main.DASHBOARD_HMAC, who["email"], main.DASHBOARD_USERS = b"", "owner@example.com", {"someone@example.com"}
         t = "C0AB12CD3:1791135361.015169"
         async with c.get(f"{base}/w/{t}") as x:
-            check("the watch page is open to any IAP account", (200, True), (x.status, "<title>fxa-agent</title>" in await x.text()))
+            check("the watch page is open to any IAP account", (200, True), (x.status, "<title>FxAgent</title>" in await x.text()))
         async with c.get(f"{base}/w/{t}/events") as x:
             check("the watch events stream from the dashboard for that thread", ("dash /api/watch/events", t, "text/event-stream"),
                   (await x.text(), seen["query"], x.headers.get("Content-Type")))

@@ -1,6 +1,6 @@
 ---
 name: fxa-unslop
-description: Use inside the FxA sandbox on your own change before the handoff. Checks the diff, the tests and the PR body for what reviewers of FxA agent PRs flag again and again, and fixes it. Run after /code-simplifier and /ponytail-review, and again on the PR body after /humanizer.
+description: Use inside the FxA sandbox on your own change before the handoff. Checks the diff, the tests and the PR body for what reviewers of FxAgent PRs flag again and again, and fixes it. Run after /code-simplifier and /ponytail-review, and again on the PR body after /humanizer.
 allowed-tools: Bash, Read, Edit, Grep
 ---
 

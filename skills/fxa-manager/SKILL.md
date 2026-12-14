@@ -1,6 +1,6 @@
 ---
 name: fxa-manager
-description: Use to operate the fxa-manager GCE VM that runs the fxa-sandbox-ctl controller, the fxa-agent Slack bot, the dashboard, and the pipeline timers. Covers status, deploying code, services, logs, secrets, the state mirror, and ssh. Works from the laptop (over IAP) or on the VM itself.
+description: Use to operate the fxa-manager GCE VM that runs the fxa-sandbox-ctl controller, the FxAgent Slack bot, the dashboard, and the pipeline timers. Covers status, deploying code, services, logs, secrets, the state mirror, and ssh. Works from the laptop (over IAP) or on the VM itself.
 allowed-tools: Bash, Read, Grep
 ---
 

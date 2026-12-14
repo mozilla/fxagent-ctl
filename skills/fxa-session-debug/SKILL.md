@@ -1,6 +1,6 @@
 ---
 name: fxa-session-debug
-description: Use when a Slack agent session failed, stalled, or said "Something went wrong", or someone pastes the fxa-agent thread and asks what happened. Collects the session's record, boot and finish logs, recorded errors and last messages, and maps the symptom to a known cause and fix.
+description: Use when a Slack agent session failed, stalled, or said "Something went wrong", or someone pastes the FxAgent thread and asks what happened. Collects the session's record, boot and finish logs, recorded errors and last messages, and maps the symptom to a known cause and fix.
 allowed-tools: Bash, Read, Grep
 ---
 

@@ -1717,6 +1717,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, page, "text/html; charset=utf-8", csp_v2(page))
         elif path == "/icon.png":
             self._send(200, (ROOT / "icon.png").read_bytes(), "image/png")
+        elif path == "/favicon.svg":
+            self._send(200, (ROOT / "favicon.svg").read_bytes(), "image/svg+xml")
         elif path == "/api/snapshot":
             snap, age, err, busy = FULL.read()
             ag, ag_age, ag_err, ag_busy = AGENTS.read()
