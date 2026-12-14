@@ -89,21 +89,28 @@ cat > /usr/lib/firefox/distribution/policies.json <<POLICIES
 }}
 POLICIES
 
+# FxA's dev profile as plain prefs: the agent can write the repo, so its code runs as the agent, and the viewer
+# gets only scalar prefs with these names.
+prefs=/home/viewer/fxa-prefs.js; rm -f "$prefs"
+if [ -e /home/agent/fxa/packages/fxa-dev-launcher/profile.mjs ]; then
+  { printf 'user_pref("browser.shell.checkDefaultBrowser", false);\n'
+    { sudo -u agent -H timeout 20 bash -c 'source /etc/agent-env.sh; cd /home/agent/fxa && node --input-type=module -e "
+        const { default: p } = await import(\"/home/agent/fxa/packages/fxa-dev-launcher/profile.mjs\");
+        console.log(\"\\nFXAPREFS \" + JSON.stringify(p));"' 2>/dev/null </dev/null || true; } \
+      | head -c 200000 | sed -n 's/^FXAPREFS //p' | tail -1 \
+      | jq -r 'to_entries[] | select(.key | test("^(identity|services\\.sync|webchannel|signon|browser\\.(uitour|newtabpage|tabs|pocket)|app\\.update|xpinstall|devtools\\.chrome|general\\.warnOnAboutConfig|extensions\\.checkCompatibility)[A-Za-z0-9._-]*$"))
+          | select(.value | type == "string" or type == "boolean" or type == "number") | "user_pref(\(.key | tojson), \(.value | tojson));"' || true
+  } > "$prefs"
+  grep -q '"identity.fxaccounts.remote.root"' "$prefs" || { echo "WARN: no FxA dev prefs; Firefox opens without them" >&2; }
+  chmod 644 "$prefs"
+fi
+
 sudo -u viewer -H bash -s "$pw" "$home" <<'VIEWER'
 set -euo pipefail
 cd ~
 mkdir -p ~/.vnc ~/Desktop
 ln -sfn /srv/workspace ~/Desktop/fxa
-# Firefox with the repo's FxA dev profile, so FxA, Sync and OAuth use the local
-# stack. Not the repo's bin script: with no debugger it passes Firefox an empty
-# argument, which opens file:/// in place of the stack.
-cat > ~/fxa-firefox.mjs <<'MJS'
-const { default: foxfire } = await import('/srv/workspace/node_modules/foxfire/index.js');
-const { default: profile } = await import('/srv/workspace/packages/fxa-dev-launcher/profile.mjs');
-foxfire({ args: ['file://' + process.env.HOME + '/starting.html'], profileOptions: profile });
-MJS
-# foxfire also adds an empty argument, which Firefox opens as file:///; drop it.
-printf '#!/bin/bash\na=(); for x in "$@"; do [ -n "$x" ] && a+=("$x"); done\nexec /usr/bin/firefox "${a[@]}"\n' > ~/firefox-bin
+# Firefox with the FxA dev prefs, so FxA, Sync and OAuth use the local stack. Nothing here runs code from the repo.
 # Firefox opens at once on this page, which goes to the stack when it answers.
 cat > ~/starting.html <<HTML
 <!doctype html><title>Starting</title>
@@ -111,8 +118,8 @@ cat > ~/starting.html <<HTML
 <p>Starting the local stack, about 2 minutes&hellip;</p>
 <script>setInterval(()=>fetch('$2',{mode:'no-cors'}).then(()=>location='$2',()=>{}),3000)</script>
 HTML
-printf '#!/bin/bash\nFIREFOX_BIN=%s/firefox-bin exec node %s/fxa-firefox.mjs\n' "$HOME" "$HOME" > ~/fxa-firefox
-chmod +x ~/firefox-bin ~/fxa-firefox
+printf '#!/bin/bash\nmkdir -p ~/fxa-profile && cp ~/fxa-prefs.js ~/fxa-profile/user.js\nexec /usr/bin/firefox --no-remote --profile ~/fxa-profile "file://$HOME/starting.html"\n' > ~/fxa-firefox
+chmod +x ~/fxa-firefox
 mkdir -p ~/.local/share/applications
 printf '[Desktop Entry]\nType=Application\nName=Firefox (FxA dev)\nComment=Firefox with the FxA dev profile for the local stack\nExec=%s/fxa-firefox\nIcon=firefox\nTerminal=false\n' "$HOME" \
   | tee ~/.local/share/applications/fxa-firefox.desktop > ~/Desktop/fxa-firefox.desktop
@@ -150,10 +157,10 @@ DISPLAY=:1 vncconfig -display :1 -set SendPrimary=0 2>/dev/null || true  # a des
 if ! pgrep -u viewer -f 'websockify .*:6080 127.0.0.1:5901' >/dev/null; then
   nohup setsid websockify --web /usr/share/novnc 0.0.0.0:6080 127.0.0.1:5901 >/tmp/viewer-websockify.log 2>&1 </dev/null &
 fi
-# Mozilla's build runs as firefox-bin; fxa-firefox (then node) runs before it.
+# Mozilla's build runs as firefox-bin; fxa-firefox runs before it.
 if ! pgrep -u viewer -f 'fxa-firefox|firefox-bin' >/dev/null; then
   # No FxA tree, no dev profile: plain Firefox on the team's page.
-  ff=~/fxa-firefox; [ -e /srv/workspace/packages/fxa-dev-launcher/profile.mjs ] || ff="/usr/bin/firefox $2"
+  ff=~/fxa-firefox; [ -s ~/fxa-prefs.js ] || ff="/usr/bin/firefox $2"
   DISPLAY=:1 nohup setsid $ff >/tmp/viewer-firefox.log 2>&1 </dev/null &
 fi
 # Maximized, Firefox follows the desktop's size, which the page sets from the screen it is
@@ -162,6 +169,20 @@ DISPLAY=:1 nohup setsid bash -c 'for i in $(seq 1 120); do
   id=$(wmctrl -lx | awk "\$3 ~ /Navigator.firefox/ {print \$1; exit}")
   [ -n "$id" ] && { wmctrl -i -r "$id" -b add,maximized_vert,maximized_horz; exit 0; }; sleep 2; done' >/dev/null 2>&1 </dev/null &
 VIEWER
+
+# Fail closed: the agent could bind a port first and stand in for the desktop, so every listener must be the viewer's.
+for port in 6080 5901; do
+  owners=""
+  for _ in $(seq 1 20); do
+    owners="$(ss -Hltnp "sport = :${port}" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u | while read -r p; do stat -c %U "/proc/$p" 2>/dev/null || true; done | sort -u | paste -sd, -)" || true # no listener yet
+    [ -n "$owners" ] && break; sleep 0.5
+  done
+  if [ "$owners" != viewer ]; then
+    pkill -u viewer || true
+    echo "ERROR: port ${port} belongs to '${owners:-nobody}', not the desktop user; desktop stopped" >&2
+    exit 1
+  fi
+done
 
 # Fail closed: a desktop whose user reaches the internet is not served.
 if sudo -u viewer timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' 2>/dev/null \

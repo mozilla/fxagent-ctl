@@ -2,11 +2,13 @@
 
 IAP signs in the person and signs each request with their email. The gateway
 checks that signature. /d/<key> reads the session's record from GCS (owner,
-runner IP, VNC password) and relays noVNC's pages and WebSocket to the runner.
+runner IP, VNC password), serves noVNC from this image, and relays only its WebSocket
+to the runner: a page from a runner would run on the dashboard's origin as the viewer.
 /w/<thread> shows what the agent in a Slack thread is doing, read-only, to anyone IAP lets in.
 Every other path goes to the manager VM's dashboard (MANAGER_URL).
 """
 import asyncio
+import base64
 import hashlib
 import hmac
 import html
@@ -14,6 +16,7 @@ import json
 import os
 import re
 import time
+from pathlib import Path
 
 import aiohttp
 import google.auth
@@ -40,6 +43,27 @@ def may_view(email):
 # The key the dashboard checks the signed user with. Empty: no user is
 # signed, so the dashboard refuses every write that needs one.
 DASHBOARD_HMAC = os.environ.get("DASHBOARD_HMAC", "").strip().encode()
+
+
+APP = Path(__file__).resolve().parent
+DESKTOP_PAGE = (APP / "fxa.html").read_text()
+# The page's own script, by its hash: no other inline script runs.
+_INLINE = base64.b64encode(hashlib.sha256(re.search(r'<script type="module">(.*?)</script>', DESKTOP_PAGE, re.S)[1].encode()).digest()).decode()
+
+
+def novnc_files(root):
+    """noVNC's modules, read once: a request only picks a name from this list."""
+    return {p.relative_to(root).as_posix(): p.read_bytes() for d in ("core", "vendor") for p in (root / d).rglob("*.js")}
+
+
+NOVNC = novnc_files(APP / "novnc")
+
+
+def desktop_csp(host, key):
+    """The page loads scripts from this image only, and connects only to its own desktop's WebSocket."""
+    ws = f"//{host}/d/{key}/websockify"
+    return ("default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'; img-src data: blob:; "
+            f"script-src 'self' 'sha256-{_INLINE}'; connect-src wss:{ws} ws:{ws}")
 
 
 def sign_user(key, email, ts, method, path):
@@ -136,16 +160,14 @@ async def page(request):
     tail = request.match_info["tail"]
     if tail == "websockify":
         return await relay(request, rec, key, email)
-    url = f"http://{rec['ip']}:{NOVNC_PORT}/{tail}"
-    try:
-        async with request.app["http"].get(url, params=request.query) as r:
-            body = await r.read()
-    except (aiohttp.ClientError, asyncio.TimeoutError):
-        raise error(web.HTTPBadGateway, "The desktop is not answering. The session may be paused: reply in the Slack thread, then type !desktop there for a new link.")
-    # noVNC's core files do not change under one /d/<key>/; only our page does.
-    cache = "private, max-age=86400" if r.status == 200 and r.content_type != "text/html" else "no-store"
-    resp = web.Response(status=r.status, body=body, content_type=r.content_type,
-                        headers={"Cache-Control": cache, "X-Content-Type-Options": "nosniff"})
+    if tail == "fxa.html":
+        resp = web.Response(text=DESKTOP_PAGE, content_type="text/html", headers={
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": desktop_csp(request.host, key)})
+    elif tail in NOVNC:
+        resp = web.Response(body=NOVNC[tail], content_type="text/javascript",
+                            headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+    else:
+        raise web.HTTPNotFound()
     resp.enable_compression()
     return resp
 

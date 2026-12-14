@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- The session desktop, full screen: noVNC's core with no menus or banners.
-     Served by the runner's websockify next to noVNC; the VNC password comes
-     in the fragment (#password=...), which the browser never sends. -->
+     The gateway serves it and noVNC from its own image; a local dashboard gets
+     it from the runner's websockify. The VNC password comes in the fragment
+     (#password=...), which the browser never sends. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">

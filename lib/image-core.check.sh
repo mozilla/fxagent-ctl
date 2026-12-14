@@ -116,7 +116,9 @@ check "the desktop mounts the FxA tree only when it is there" 1 \
   "$(grep -A1 'mountpoint -q /srv/workspace && \[ -d /home/agent/fxa \]; then' "$root/templates/desktop-setup.sh" | grep -c 'mount --bind /home/agent/fxa /srv/workspace')"
 check "the desktop starts the FxA stack only when the FxA tree is there" 1 "$(grep -c '^if \[ -d /home/agent/fxa \] && ! ss -ltn .*fxa-start' "$root/templates/desktop-setup.sh")"
 check "the desktop opens plain Firefox when the FxA dev profile is not there" 1 \
-  "$(grep -c '\[ -e /srv/workspace/packages/fxa-dev-launcher/profile.mjs \] || ff="/usr/bin/firefox $2"' "$root/templates/desktop-setup.sh")"
+  "$(grep -c '\[ -s ~/fxa-prefs.js \] || ff="/usr/bin/firefox $2"' "$root/templates/desktop-setup.sh")"
+check "the desktop user runs no code from the repo, which the agent can write" 0 "$(sed -n "/^sudo -u viewer -H bash/,/^VIEWER\$/p" "$root/templates/desktop-setup.sh" | grep -cE 'import\(|node |/srv/workspace/(node_modules|packages)')"
+check "the desktop stops when another user owns its ports" 1 "$(grep -c '^  if \[ "$owners" != viewer \]; then' "$root/templates/desktop-setup.sh")"
 for f in packer/scripts/03b-toolchain.sh packer/scripts/06-agent-init.sh packer/scripts/10-agent-guide.sh packer/scripts/14-tools-check.sh \
          profiles/merino/image.sh templates/desktop-setup.sh lib/vm-gce.sh lib/pipeline.sh skills/fxa-manager/vm.sh "$t/core/bin/agent-init.sh"; do
   [ "${f#/}" != "$f" ] || f="$root/$f"

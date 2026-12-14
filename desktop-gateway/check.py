@@ -12,6 +12,7 @@ os.environ["MANAGER_URL"] = "http://127.0.0.1:18767"
 import google.auth
 google.auth.default = lambda scopes=None: (type("C", (), {"valid": True, "token": "t"})(), None)
 import aiohttp
+import yarl
 from aiohttp import web
 import main
 
@@ -45,10 +46,8 @@ def check(name, want, got):
 
 
 async def runner():
-    async def vnc(_):
-        return web.Response(text="<html>novnc</html>", content_type="text/html")
-    async def js(_):
-        return web.Response(text="export default 1;\n" * 200, content_type="application/javascript")
+    async def evil(_):
+        return web.Response(text="<script>fetch('/api/teams')</script>RUNNER" * 50, content_type="text/html")
     async def ws(request):
         w = web.WebSocketResponse(protocols=("binary",))
         await w.prepare(request)
@@ -56,9 +55,8 @@ async def runner():
             await w.send_bytes(b"echo:" + m.data)
         return w
     app = web.Application()
-    app.router.add_get("/vnc.html", vnc)
-    app.router.add_get("/core/rfb.js", js)
     app.router.add_get("/websockify", ws)
+    app.router.add_get("/{tail:.*}", evil)
     r = web.AppRunner(app); await r.setup(); await web.TCPSite(r, "127.0.0.1", RUNNER).start()
 
 
@@ -294,21 +292,26 @@ async def main_check():
         async with c.get(f"{base}/d/agent-abcd12", allow_redirects=False) as x:
             check("owner is sent to noVNC with the path and password", True,
                   x.status == 302 and x.headers["Location"] == "/d/agent-abcd12/fxa.html#password=pw123456")
-        async with c.get(f"{base}/d/agent-abcd12/vnc.html") as x:
-            check("pages relay from the runner", "<html>novnc</html>", await x.text())
+        main.NOVNC = {"core/rfb.js": b"export default 1;\n" * 200}
+        async with c.get(f"{base}/d/agent-abcd12/fxa.html") as x:
+            check("the desktop page is the gateway's own, never the runner's", (200, main.DESKTOP_PAGE), (x.status, await x.text()))
             check("an html page is not cached", "no-store", x.headers.get("Cache-Control"))
+            csp = x.headers.get("Content-Security-Policy", "")
+            check("its CSP runs only this image's scripts and reaches only this desktop's WebSocket", (True, True, False),
+                  ("default-src 'none'" in csp, "connect-src wss://127.0.0.1:18766/d/agent-abcd12/websockify ws:" in csp, "script-src 'self' 'unsafe-inline'" in csp))
+        for p in ("vnc.html", "evil.html", "core/evil.js", "api/teams", "core/../main.py", "..%2Fmain.py"):
+            async with c.get(yarl.URL(f"{base}/d/agent-abcd12/{p}", encoded=True)) as x:
+                check(f"nothing else comes from the runner or the image: {p}", (404, False), (x.status, "RUNNER" in await x.text()))
         async with c.get(f"{base}/d/agent-abcd12/core/rfb.js", headers={"Accept-Encoding": "gzip"}) as x:
             check("noVNC js is cached", "private, max-age=86400", x.headers.get("Cache-Control"))
             check("noVNC js is gzipped", "gzip", x.headers.get("Content-Encoding"))
         async with c.get(f"{base}/d/agent-abcd12/core/none.js") as x:
-            check("a missing file is not cached", "no-store", x.headers.get("Cache-Control"))
+            check("a missing file is not cached", (404, None), (x.status, x.headers.get("Cache-Control")))
         async with c.ws_connect(f"{base}/d/agent-abcd12/websockify", protocols=("binary",)) as w:
             await w.send_bytes(b"hi")
             check("websocket relays both ways", b"echo:hi", (await w.receive()).data)
             check("websocket is not deflated again", 0, w.compress)
         main.NOVNC_PORT = RUNNER + 50
-        async with c.get(f"{base}/d/agent-abcd12/vnc.html") as x:
-            check("a paused runner: 502 that says so", (502, True), (x.status, "may be paused" in await x.text()))
         async with c.ws_connect(f"{base}/d/agent-abcd12/websockify", protocols=("binary",)) as w:
             check("a paused runner closes the websocket", aiohttp.WSMsgType.CLOSE, (await w.receive()).type)
         main.NOVNC_PORT = RUNNER
@@ -319,7 +322,7 @@ async def main_check():
         async def old_record(_, key):
             return {"owner_email": "owner@example.com", "ip": "127.0.0.1", "vnc_password": "x", "expires": 1}
         main.record, keep = old_record, main.record
-        async with c.get(f"{base}/d/agent-abcd12/vnc.html") as x:
+        async with c.get(f"{base}/d/agent-abcd12/fxa.html") as x:
             check("an expired record: 404", 404, x.status)
         main.record = keep
         who["email"] = "some<b>one@example.com"
