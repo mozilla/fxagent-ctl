@@ -69,6 +69,9 @@ def reset_server():
     server._REC_ADMINS.clear()
     server.STATE_ROOT = f"{TMP}/state"  # each team's state folder: a ticket's tail is open only when its team's folder holds it
     write(f"{TMP}/state/fxa-ai-fixme/FXA-12.jira.json", {})
+    write(f"{TMP}/sessions/agent-ex0003.json", {"key": "agent-ex0003", "profile": "fxa"})  # the session of the fixtures' error
+    for k in ("EX-101", "EX-102", "EX-103", "EX-130"):  # the tickets on the fixtures' slots
+        write(f"{TMP}/state/example/{k}.jira.json", {})
     for f in glob.glob(f"{TMP}/teams/*"):
         os.remove(f)
     records(example={}, **{"example-secret": {"secret": True}})
@@ -111,7 +114,8 @@ def raw(event, d, viewer):
     if event == "snapshot":
         feeds = {n: raw("feed", f, viewer) for n, f in d["feeds"].items()}
         feeds["snapshot:example-secret"] = dict(feeds.get("snapshot:example") or {}, name="snapshot:example-secret")
-        return dict(d, feeds=feeds, sessions=[raw_session(s) for s in d["sessions"]])
+        errors = [dict(e, last_key="agent-ex0003") if e["keys"] else dict(e, message="sample text", log="sample line", last_key=None) for e in d["errors"]]
+        return dict(d, feeds=feeds, sessions=[raw_session(s) for s in d["sessions"]], errors=errors)
     if event == "feed" and d["name"] == "agents" and isinstance(d.get("data"), dict):
         return dict(d, data=dict(d["data"], sessions=[raw_session(s) for s in d["data"].get("sessions") or []]))
     if event == "delta" and d["tbl"] == "sessions":
@@ -327,6 +331,21 @@ class Stream(unittest.TestCase):
         frame = {"base": "a", "etag": "b", "prs": stats["prs"]}
         self.assertEqual([p["n"] for p in self.hub.view("stats", frame, {}, USER)["prs"]], [1, 2])
         self.assertEqual(len(self.hub.view("stats", frame, {}, ADMIN)["prs"]), 3)
+        frame = {"base": "a", "etag": "b", "rows_add": [{"key": "SEC-1", "profile": "example-secret"}, {"key": "EX-1", "profile": "example"}]}
+        self.assertEqual([r["key"] for r in self.hub.view("stats", frame, {}, USER)["rows_add"]], ["EX-1"])
+        self.assertEqual(self.hub.view("stats", frame, {}, ADMIN), frame)
+
+    def test_a_secret_teams_errors_and_runners_on_the_stream(self):
+        records(example={}, **{"example-secret": {"secret": True}})
+        e = {"sig": "s", "message": "the text", "log": "l", "keys": ["agent-x1"], "last_key": "agent-x1", "resolved": None}
+        write(f"{TMP}/sessions/agent-x1.json", {"key": "agent-x1", "profile": "example-secret"})
+        hidden, whole = dict(e, message=server.ERROR_HIDDEN, log=None, keys=[]), dict(e)
+        del hidden["last_key"], whole["last_key"]
+        state = {"feeds": {"agents": {"name": "agents", "fetched_at": None, "data": {"sessions": [], "runners": [{"key": "NONE-9"}]}}}, "sessions": [], "errors": [e], "flow": []}
+        for v, row, n in ((USER, hidden, 0), (ADMIN, whole, 1)):
+            snap = self.hub.snapshot(state, v)
+            self.assertEqual((snap["errors"], len(snap["feeds"]["agents"]["data"]["runners"])), ([row], n))
+            self.assertEqual(self.hub.view("delta", {"tbl": "errors", "rows": [e], "deleted": []}, {}, v)["rows"], [row])
 
     def test_a_narrowed_session_and_an_agents_reply_are_private(self):
         records(example={})
@@ -479,7 +498,7 @@ class Store(unittest.TestCase):
         self.assertTrue(h.due)
         for tbl in ("routines", "routine_runs", "team_audit"):
             self.assertEqual(next(it[3] for _, it in h.ring if it[1] == "delta" and it[2]["tbl"] == tbl)["teams"], ["crew"])
-        self.assertEqual(problems([{"id": f"e1-{i + 1}", "event": "delta", "data": x} for i, x in enumerate(self.deltas())])[:1],
+        self.assertEqual(problems([{"id": f"e1-{i + 1}", "event": "delta", "data": x} for i, x in enumerate(h.view("delta", x, {}, ADMIN) for x in self.deltas())])[:1],
                          ["frame 1 (delta): a stream starts with hello"])
 
     def test_errors_in_process_equal_the_ctl(self):

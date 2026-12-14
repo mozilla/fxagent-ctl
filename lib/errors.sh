@@ -81,13 +81,14 @@ errors_err_trap() {
 _errors_rows() {
   local qd="${FXA_ERRORS_QUIET_DAYS:-7}"; [[ "$qd" =~ ^[0-9]+$ ]] || qd=7
   if declare -F db_on >/dev/null && db_on; then
-    # The first occurrence names the source and kind; the last gives where, message and log.
+    # The first occurrence names the source and kind; the last gives where, message and log, and last_key says whose
+    # they are: keys holds only five, so the dashboard cannot tell from it who may read the text.
     db_json 'WITH g AS (SELECT sig, count(*) AS count, min(at) AS first, max(at) AS last, min(id) AS fid, max(id) AS lid FROM errors GROUP BY sig)
       SELECT g.sig, f.source, f.kind, l."where" AS "where", l.message, g.count, g.first, g.last, l.log,
         (SELECT json_group_array(key) FROM (SELECT DISTINCT key FROM errors WHERE sig = g.sig AND key IS NOT NULL ORDER BY key DESC LIMIT 5)) AS keys,
-        r.at AS rat, r.note AS rnote
+        l.key AS last_key, r.at AS rat, r.note AS rnote
       FROM g JOIN errors f ON f.id = g.fid JOIN errors l ON l.id = g.lid LEFT JOIN error_resolutions r ON r.sig = g.sig' \
-    | jq -c --argjson qd "$qd" '(now - $qd * 86400 | todate) as $q | map({sig, source, kind, where, message, count, first, last, keys: (.keys | fromjson | sort), log,
+    | jq -c --argjson qd "$qd" '(now - $qd * 86400 | todate) as $q | map({sig, source, kind, where, message, count, first, last, keys: (.keys | fromjson | sort), log, last_key,
         resolved: (if .rat then {at: .rat, note: .rnote} else null end)}
       | .status = (if .resolved == null then (if .last < $q then "quiet" else "open" end) elif .last > .resolved.at then "reopened" else "resolved" end))
       | sort_by(.last) | reverse'
@@ -98,7 +99,7 @@ _errors_rows() {
   jq -s -c --argjson r "$resolved" --argjson qd "$qd" '(now - $qd * 86400 | todate) as $q |
     group_by(.sig) | map({sig: .[0].sig, source: .[0].source, kind: .[0].kind, where: (last | .where),
       message: (last | .message), count: length, first: (map(.at) | min), last: (map(.at) | max),
-      keys: ([.[].key | select(. != null)] | unique | .[-5:]), log: (last | .log),
+      keys: ([.[].key | select(. != null)] | unique | .[-5:]), log: (last | .log), last_key: (last | .key),
       resolved: $r[.[0].sig]}
     | .status = (if .resolved == null then (if .last < $q then "quiet" else "open" end) elif .last > .resolved.at then "reopened" else "resolved" end))
     | sort_by(.last) | reverse' "$ERRORS_FILE"

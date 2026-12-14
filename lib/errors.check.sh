@@ -80,6 +80,7 @@ sig="$(jq -r .sig "$ERRORS_FILE" | head -1)"
 check "grouped with a count" "2|open" "$(cmd_errors --json | jq -r '.[0] | "\(.count)|\(.status)"')"
 cmd_errors resolve "$sig" "fixed in abc" >/dev/null
 check "resolve hides it" "No open errors." "$(cmd_errors)"
+check "last_key is the key of the last occurrence" "agent-bbbb22" "$(cmd_errors --json | jq -r '.[0].last_key')"
 sleep 1; errors_record session pr_failed agent-cccc33 session-finish "no handoff" ""
 check "seen again, it reopens" "reopened" "$(cmd_errors --json | jq -r '.[0].status')"
 # A signature with no hit for 8 days is quiet: out of the open list, still in --all and the JSON.

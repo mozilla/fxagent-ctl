@@ -139,6 +139,7 @@ x.write("reset")
 
 # viewer: a viewer who is not a team admin. A narrowed session (a security review) loses PRIVATE_FIELDS (also in agent),
 # the secret team "example-secret" does not come, a fix session loses FIX_PRIVATE, and team "example" comes in full.
+# An error with no key has no known team, so its text and note stay out (server.errors_for).
 PRIV = ("request", "media", "last_text", "last_tool")
 FIXP = ("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "review_pr", "branch", "pushed_branch", "trees")
 def private(s):
@@ -156,7 +157,8 @@ def team(ready):
             "inflight": [item("inflight", 0)], "review": [], "blocked": [], "open_prs": [], "merged_prs": []}
 p = S("e5a17c0d", 300)
 p.hello("s1viewer", USER)
-p.ev("snapshot", snapshot(sessions=ps, ag=pag, extra={"snapshot:example": feed("snapshot:example", team(2), 50, 300)}))
+perr = [ERRORS[0], dict(ERRORS[1], message="The text of this error is for team admins only.", log=None, resolved=dict(ERRORS[1]["resolved"], note=None))]
+p.ev("snapshot", snapshot(sessions=ps, ag=pag, errors=perr, extra={"snapshot:example": feed("snapshot:example", team(2), 50, 300)}))
 p.ev("delta", {"tbl": "sessions", "rows": [private(sess("agent-ex0002", profile="example", watch_narrow="1", last_activity=NOW + 4, turns=8))], "deleted": []})
 p.ev("feed", feed("snapshot:example", team(3), 0, 300))
 p.ev("tail", {"key": "agent-ex0001", "start": 0, "lines": ["Reading the sample page."]})

@@ -771,9 +771,32 @@ def session_for(s, admin):
     return {k: v for k, v in s.items() if k not in SESSION_UNUSED} if isinstance(s, dict) else s
 
 
+def runner_for(r):
+    """A non-admin's copy of a pipeline runner row: None for a secret team's ticket; a secured ticket keeps its stage
+    but not what its agent says or changes."""
+    why = ticket_access(str(r.get("key") or ""))
+    if not why:
+        return r
+    return None if why == "secret" else dict(redact_session(r), detail="", diffstat="")
+
+
 def agents_for(ag, admin):
-    """The agents feed for this viewer: each session through session_for."""
-    return dict(ag, sessions=[session_for(s, admin) for s in ag.get("sessions") or []]) if isinstance(ag, dict) else ag
+    """The agents feed for this viewer: each session through session_for; a non-admin gets no runner, instance or
+    slot label of a secret team's ticket."""
+    if not isinstance(ag, dict):
+        return ag
+    out = dict(ag, sessions=[session_for(s, admin) for s in ag.get("sessions") or []])
+    if admin:
+        return out
+    # A run's instance is agent-<branch>, and the branch is the ticket key in lower case.
+    hidden = lambda n: bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9]*-[0-9]+", n or "")) and ticket_access(n) == "secret"
+    if ag.get("runners"):
+        out["runners"] = [r for r in map(runner_for, ag["runners"]) if r]
+    if ag.get("instances"):
+        out["instances"] = [i for i in ag["instances"] if not hidden((i.get("name") or "").removeprefix("agent-"))]
+    if ag.get("pool"):
+        out["pool"] = [dict(p, branch=None, key=None, agent=None) if hidden(p.get("key")) or hidden(p.get("agent")) else p for p in ag["pool"]]
+    return out
 
 
 TEAM_FEEDS = {}   # team -> Feed: each other pipeline team's snapshot (FULL is FxA's)
@@ -781,17 +804,49 @@ STATE_ROOT = os.path.expanduser("~/.claude/state")   # each other team's state f
 SNAP_LISTS = ("inflight", "review", "blocked", "open_prs", "merged_prs")
 
 
-def ticket_private(key):
-    """True when a ticket's runner output is not for every viewer: its team is secret, the pass
-    marked it secured, or no team's state folder holds it (fail closed). A Jira key is easy to guess."""
+def ticket_access(key):
+    """Who may see a ticket's run: "" every viewer; "secured" (the pass marked it) its output is a team admin's;
+    "secret" all of it is, as its team is secret or no team's state folder holds it (fail closed)."""
     recs, k = read_records(), key.upper()
     for t in ["fxa-ai-fixme"] + pipeline_teams(recs):
         d = os.path.join(STATE_ROOT, t)
         if glob.glob(os.path.join(d, glob.escape(k) + ".*")):
             team = "fxa" if t == "fxa-ai-fixme" else t
-            return ((recs.get(team) or {}).get("secret") is True
-                    or os.path.exists(os.path.join(d, f"{k}.secured-noted")))
-    return True
+            if (recs.get(team) or {}).get("secret") is True:
+                return "secret"
+            return "secured" if os.path.exists(os.path.join(d, f"{k}.secured-noted")) else ""
+    return "secret"
+
+
+def ticket_private(key):
+    """True when a ticket's runner output is not for every viewer. A Jira key is easy to guess."""
+    return ticket_access(key) != ""
+
+
+def key_private(key):
+    """True when the output of a session or a ticket is not for every viewer; no key counts as private."""
+    return not key or (session_private(key) if key.startswith("agent-") else ticket_private(key))
+
+
+ERROR_HIDDEN = "The text of this error is for team admins only."
+
+
+def errors_for(rows, admin):
+    """The error rows for this viewer. A non-admin gets no private key, and no text or note of a row that has one or
+    whose last occurrence (the one the text comes from) names no session or ticket: its team is not known."""
+    memo, out = {}, []
+    def private(k):
+        if k not in memo:
+            memo[k] = key_private(k)
+        return memo[k]
+    for e in rows or []:
+        row = {k: v for k, v in e.items() if k != "last_key"}
+        if not admin:
+            row["keys"] = [k for k in e.get("keys") or [] if not private(k)]
+            if len(row["keys"]) < len(e.get("keys") or []) or private(e.get("last_key")):
+                row.update(message=ERROR_HIDDEN, log=None, resolved=e.get("resolved") and dict(e["resolved"], note=None))
+        out.append(row)
+    return out
 
 
 def pipeline_teams(records):
@@ -829,11 +884,17 @@ def team_snapshot(team, snap, record, admin, state_root):
 
 
 def stats_for(data, admin):
-    """The stats for this viewer: a team admin gets all; anyone else gets no PR of a secret team, as team_snapshot does."""
-    if admin or not isinstance(data, dict) or not isinstance(data.get("prs"), list):
+    """The whole stats copy or a live frame for this viewer: a team admin gets all; anyone else gets no run or PR of a
+    secret team, as /api/runs/recent and team_snapshot do, and no cost per run: those are keyed by ticket and session."""
+    if admin or not isinstance(data, dict):
         return data
-    recs = read_records()
-    return dict(data, prs=[p for p in data["prs"] if not (isinstance(p, dict) and (recs.get(p.get("team")) or {}).get("secret") is True)])
+    secret, out = {t for t, r in read_records().items() if isinstance(r, dict) and r.get("secret") is True}, dict(data)
+    for part, team in (("rows", "profile"), ("rows_add", "profile"), ("prs", "team")):
+        if isinstance(data.get(part), list):
+            out[part] = [x for x in data[part] if not (isinstance(x, dict) and x.get(team) in secret)]
+    if isinstance(data.get("llm"), dict):
+        out["llm"] = {k: v for k, v in data["llm"].items() if k not in ("runs", "run_models")}
+    return out
 
 
 def read_records():
@@ -1752,7 +1813,7 @@ class Handler(BaseHTTPRequestHandler):
                 key = key.lower()
             if not TAIL_KEY.fullmatch(key):
                 self._json(400, {"error": "bad key"})
-            elif (session_private(key) if key.startswith("agent-") else ticket_private(key)) and not self._team_admin(path):
+            elif key_private(key) and not self._team_admin(path):
                 self._json(403, {"error": "this session or ticket is for team admins only"})
             else:
                 self._json(200, {"key": key, "lines": agent_tail(key)})
@@ -1852,7 +1913,7 @@ class Handler(BaseHTTPRequestHandler):
             if body is None:  # no read has worked yet: not the same as no errors
                 self._json(503, {"error": "the errors read failed"})
             else:
-                self._send(200, body, "application/json", etag=True)
+                self._json(200, errors_for(json.loads(body), self._team_admin(path)), etag=True)
         elif path == "/api/history":
             key = arg("key")
             if not re.fullmatch(r"agent-[a-z0-9]{4,12}", key):

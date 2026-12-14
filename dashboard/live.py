@@ -205,10 +205,8 @@ class LiveHub:
 
     def private_key(self, key):
         """True when the session is narrowed or the ticket is not for every viewer (server.ticket_private for a ticket key)."""
-        if not key.startswith("agent-"):
-            return self.srv.ticket_private(key)
         s = self.sessions.get(key)
-        return self.srv.row_private(s) if isinstance(s, dict) else self.srv.session_private(key)
+        return self.srv.row_private(s) if isinstance(s, dict) else self.srv.key_private(key)
 
     def view(self, event, d, meta, v):
         """The data of one event for viewer v, or None to leave the event out."""
@@ -223,6 +221,8 @@ class LiveHub:
             return d
         if d["tbl"] == "sessions":
             return dict(d, rows=[srv.session_for(r, admin) for r in d["rows"]])
+        if d["tbl"] == "errors":
+            return dict(d, rows=srv.errors_for(d["rows"], admin))
         if d["tbl"] == "team_audit" and not admin:
             return None
         if d["tbl"] in ADMIN_TABLES and not admin:
@@ -251,7 +251,7 @@ class LiveHub:
             if f is not None:
                 feeds[name] = f
         return {"feeds": feeds, "sessions": [self.srv.session_for(s, v["admin"]) for s in state["sessions"]],
-                "errors": state["errors"] or [], "stats": None, "flow": state["flow"]}
+                "errors": self.srv.errors_for(state["errors"], v["admin"]), "stats": None, "flow": state["flow"]}
 
     # The readers.
 

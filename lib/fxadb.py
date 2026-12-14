@@ -199,7 +199,7 @@ def changes_since(con, version, page=1000):
 _ERRORS_SQL = """WITH g AS (SELECT sig, count(*) AS count, min(at) AS first, max(at) AS last, min(id) AS fid, max(id) AS lid FROM errors GROUP BY sig)
   SELECT g.sig, f.source, f.kind, l."where" AS "where", l.message, g.count, g.first, g.last, l.log,
     (SELECT json_group_array(key) FROM (SELECT DISTINCT key FROM errors WHERE sig = g.sig AND key IS NOT NULL ORDER BY key DESC LIMIT 5)) AS keys,
-    r.at AS rat, r.note AS rnote
+    l.key AS last_key, r.at AS rat, r.note AS rnote
   FROM g JOIN errors f ON f.id = g.fid JOIN errors l ON l.id = g.lid LEFT JOIN error_resolutions r ON r.sig = g.sig"""
 
 
@@ -212,7 +212,7 @@ def errors_rows(con, now):
         res, last = ({"at": r["rat"], "note": r["rnote"]} if r["rat"] is not None else None), r["last"] or ""
         status = ("quiet" if last < quiet else "open") if res is None else "reopened" if last > (res["at"] or "") else "resolved"
         out.append({"sig": r["sig"], "source": r["source"], "kind": r["kind"], "where": r["where"], "message": r["message"], "count": r["count"],
-                    "first": r["first"], "last": r["last"], "keys": sorted(json.loads(r["keys"])), "log": r["log"], "resolved": res, "status": status})
+                    "first": r["first"], "last": r["last"], "keys": sorted(json.loads(r["keys"])), "log": r["log"], "last_key": r["last_key"], "resolved": res, "status": status})
     out.sort(key=lambda x: x["last"] or "")  # jq sort_by is stable too, and its reverse flips the ties
     return out[::-1]
 

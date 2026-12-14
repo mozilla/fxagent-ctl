@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline check that a narrowed or a secret team's session (history, tail, media, its request and last output in
-# /api/sessions and /api/snapshot) reaches only a signed team admin.
+# /api/sessions and /api/snapshot) reaches only a signed team admin, nor a secret team's runners, errors and runs.
 #   bash lib/private-reads.check.sh
 set -u
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/private-reads.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
@@ -12,7 +12,8 @@ esac
 SH
 chmod +x "$tmp/ctl"; printf k1 > "$tmp/hmac"; mkdir -p "$tmp/sess/agent-priv01.media" "$tmp/sess/agent-pub001.media"
 echo '{"key":"agent-priv01","profile":"privteam","watch_narrow":"1"}' > "$tmp/sess/agent-priv01.json"; echo '{"key":"agent-pub001","profile":"fxa"}' > "$tmp/sess/agent-pub001.json"
-mkdir -p "$tmp/teams" "$tmp/sess/agent-sec001.media"; echo '{"teams":{"secteam":{"secret":true,"open":true}}}' > "$tmp/teams/index.json"
+mkdir -p "$tmp/teams" "$tmp/sess/agent-sec001.media"; echo '{"teams":{"secteam":{"secret":true,"open":true,"status":"active","queue":true,"jira":"SEC"}}}' > "$tmp/teams/index.json"
+mkdir -p "$tmp/state/fxa-ai-fixme" "$tmp/state/secteam"; touch "$tmp/state/fxa-ai-fixme/FXA-1.attempts" "$tmp/state/fxa-ai-fixme/FXA-2.attempts" "$tmp/state/fxa-ai-fixme/FXA-2.secured-noted" "$tmp/state/secteam/SEC-1.attempts"
 echo '{"key":"agent-sec001","profile":"secteam"}' > "$tmp/sess/agent-sec001.json"; printf png > "$tmp/sess/agent-sec001.media/a.png"
 printf png > "$tmp/sess/agent-priv01.media/a.png"; printf png > "$tmp/sess/agent-pub001.media/a.png"; : > "$tmp/db"
 FXA_SESSION_DIR="$tmp/sess" FXA_DASHBOARD_HMAC_FILE="$tmp/hmac" TEAM_ADMINS="admin@example.com" FXA_TEAMS_DIR="$tmp/teams" python3 - "$(dirname "$0")/../dashboard" "$tmp" <<'PY'
@@ -21,6 +22,7 @@ sys.path.insert(0, sys.argv[1]); import server, testkit
 t = sys.argv[2]
 server.CTL, server.PIPELINE = t + "/ctl", "test"
 server.agent_tail = lambda key: ["the private screen"]
+server.STATE_ROOT = t + "/state"
 server.fxadb.PATH = t + "/db"
 server.fxadb.connect = lambda readonly=False: type("C", (), {"close": lambda self: None})()
 rows = [{"key": "agent-priv01", "profile": "privteam", "watch_narrow": "1", "request": "fix the secret", "media": [{"name": "a.png"}], "last_text": "x"},
@@ -33,7 +35,18 @@ rows = [{"key": "agent-priv01", "profile": "privteam", "watch_narrow": "1", "req
 FIXK = ("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "branch", "request")
 server.fxadb.sessions_since = lambda con, since, d: {"cursor": 9, "rows": rows}
 server.FULL = server.Feed("snapshot", [], 60, 30); server.STATS = server.Feed("stats", [], 60, 30); server.AGENTS = server.Feed("agents", [], 15, 30)
-server.AGENTS.data, server.AGENTS.fetched_at = {"sessions": [dict(rows[0], agent={"last_text": "secret out", "last_tool": "cat key"}), rows[1], rows[3], rows[4]]}, time.time()
+run = lambda k: {"name": k.lower(), "key": k, "branch": k.lower(), "stage": "watching", "detail": "d", "diffstat": "1 file", "agent": {"last_text": "out", "last_tool": "t", "num_turns": 3}}
+KEYS = ("FXA-1", "FXA-2", "SEC-1", "NONE-9")   # public, secured, a secret team's, no team's
+runners = {"runners": [run(k) for k in KEYS], "instances": [{"name": "agent-" + k.lower()} for k in KEYS] + [{"name": "agent-agent-sec001"}, {"name": "fxa-answer"}],
+           "pool": [{"slot": "s1", "branch": "fxa-1", "key": "FXA-1", "agent": "fxa-1", "busy": True}, {"slot": "s2", "branch": "sec-1", "key": "SEC-1", "agent": "sec-1", "busy": True}]}
+err = lambda sig, keys, last: {"sig": sig, "source": "session", "kind": "finish_died", "where": "w", "message": "the text", "log": "a.log", "count": 1, "first": "x", "last": "x", "keys": keys,
+                               "last_key": last, "resolved": {"at": "x", "note": "a note"}, "status": "open"}
+errs = [err("pub", ["FXA-1", "agent-pub001"], "agent-pub001"), err("sec", ["agent-pub001", "agent-sec001"], "agent-pub001"), err("secured", ["FXA-2"], "FXA-2"), err("last", ["agent-pub001"], None),
+        err("cut", ["agent-pub001"], "agent-sec001")]
+server.STATS.data, server.STATS.fetched_at = {"rows": [{"key": "FXA-1", "profile": "fxa"}, {"key": "SEC-1", "profile": "secteam", "prn": 5}], "prs": None,
+                                              "llm": {"runs": {"SEC-1": 2}, "run_models": {"SEC-1": {}}, "hour_usd": 1}}, time.time()
+server.cached_ctl = lambda *a: json.dumps(errs)
+server.AGENTS.data, server.AGENTS.fetched_at = {**runners, "sessions": [dict(rows[0], agent={"last_text": "secret out", "last_tool": "cat key"}), rows[1], rows[3], rows[4]]}, time.time()
 base = testkit.start(server.Handler)
 fail = 0
 def check(name, want, got):
@@ -73,5 +86,19 @@ check("/api/snapshot: an admin still has them", ("90001", "label", "example-writ
       tuple(ad["agent-fix001"].get(k) for k in ("fix_pr", "fix_trigger", "fix_actor", "request")))
 check("/api/sessions: the same for a non-admin, and an admin keeps them", ([], "example-writer"),
       ([k for k in FIXK if k in s["agent-fix001"]], {r["key"]: r for r in get("/api/sessions?since=1", "admin@example.com")[1]["rows"]}["agent-fix001"].get("fix_actor")))
+g, ga = get("/api/snapshot", "other@example.com")[1]["agents"], get("/api/snapshot", "admin@example.com")[1]["agents"]
+check("/api/snapshot: a non-admin gets the public runner whole, a secured one without its agent's words, and no other",
+      [run("FXA-1"), dict(run("FXA-2"), detail="", diffstat="", agent={"num_turns": 3})], g["runners"])
+check("/api/snapshot: and no instance or slot label of a secret team's ticket", (["agent-fxa-1", "agent-fxa-2", "agent-agent-sec001", "fxa-answer"], [runners["pool"][0], {"slot": "s2", "branch": None, "key": None, "agent": None, "busy": True}]),
+      ([i["name"] for i in g["instances"]], g["pool"]))
+check("/api/snapshot: an admin gets every runner, instance and slot", runners, {k: ga[k] for k in runners})
+e, ea = ({r["sig"]: r for r in get("/api/errors", u)[1]} for u in ("other@example.com", "admin@example.com"))
+strip = lambda r: {k: v for k, v in r.items() if k != "last_key"}
+check("/api/errors: a public error is whole for a non-admin", strip(errs[0]), e["pub"])
+check("/api/errors: the others keep their row but no text, log, note or private key", [(server.ERROR_HIDDEN, None, None, k) for k in (["agent-pub001"], [], ["agent-pub001"], ["agent-pub001"])],
+      [(e[s]["message"], e[s]["log"], e[s]["resolved"]["note"], e[s]["keys"]) for s in ("sec", "secured", "last", "cut")])
+check("/api/errors: an admin gets every text", [strip(x) for x in errs], list(ea.values()))
+check("/api/stats: a non-admin gets no run of a secret team and no cost per run", ([{"key": "FXA-1", "profile": "fxa"}], {"hour_usd": 1}), tuple(get("/api/stats", "other@example.com")[1][k] for k in ("rows", "llm")))
+check("/api/stats: an admin gets all", server.STATS.data, get("/api/stats", "admin@example.com")[1])
 sys.exit(fail)
 PY
