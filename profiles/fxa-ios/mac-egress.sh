@@ -48,9 +48,16 @@ me="$(id -un)"
 [[ "$me" =~ ^[a-z_][a-z0-9_-]*$ ]] && [ "$me" != root ] || { echo "FAILED: cannot take sudo from user '$me'" >&2; exit 1; }
 info="$(sudo pfctl -s info 2>/dev/null)"
 [[ "$info" == *"Status: Enabled"* ]] || { echo "FAILED: pf is not enabled" >&2; exit 1; }
+# The image lets the login user write root's own programs (Namespace's agent in /opt/namespace) and /opt.
+sudo chown -R root:wheel /opt/namespace && sudo chmod -R go-w /opt/namespace && sudo chown root:wheel /opt && sudo chmod 755 /opt \
+  || { echo "FAILED: could not lock /opt/namespace" >&2; exit 1; }
 # The last match in sudoers wins, so this file overrides every grant before it, with or without a password.
 echo "$me ALL=(ALL:ALL) !ALL" > "$D/sudoers"
 sudo visudo -cf "$D/sudoers" >/dev/null 2>&1 || { echo "FAILED: visudo refused the sudo rule" >&2; exit 1; }
 sudo install -m 440 -o root -g wheel "$D/sudoers" /etc/sudoers.d/zzzz-fxa-ios || { echo "FAILED: the sudo rule did not install" >&2; exit 1; }
 if sudo -n true 2>/dev/null; then echo "FAILED: $me still has sudo" >&2; exit 1; fi
+# A root program that the user can replace gives root back.
+for p in /opt /opt/namespace $(ps -axo user=,comm= | awk '$1 == "root" && $2 ~ /^\// {print $2}' | sort -u); do
+  if [ -w "$p" ] || [ -w "$(dirname "$p")" ]; then echo "FAILED: $me can replace root's $p" >&2; exit 1; fi
+done
 echo "IOS_MAC_EGRESS=allowlist"

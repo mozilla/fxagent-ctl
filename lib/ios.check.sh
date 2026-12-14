@@ -88,6 +88,7 @@ printf '#!/bin/bash\necho "  nameserver[0] : 10.0.0.98"\n' > "$tmp/macbin/scutil
 printf '#!/bin/bash\necho "    gateway: 10.0.0.1"\n' > "$tmp/macbin/route"
 printf '#!/bin/bash\n[[ "$*" != *example.com* ]]\n' > "$tmp/macbin/curl"
 printf '#!/bin/bash\n[ "$1" = -un ] && echo runner || echo 501\n' > "$tmp/macbin/id"
+printf '#!/bin/bash\necho "root /sbin/launchd"; [ -f "$MAC/rootprog" ] && echo "root $MAC/rootprog"; echo "runner $MAC/mine"\n' > "$tmp/macbin/ps"
 chmod +x "$tmp"/macbin/*
 egress() { # [fault]
   rm -rf "$tmp/mac"; mkdir "$tmp/mac"; [ -z "${1:-}" ] || touch "$tmp/mac/$1"
@@ -95,8 +96,11 @@ egress() { # [fault]
 }
 check "the Mac's egress ends with no sudo" "IOS_MAC_EGRESS=allowlist rc=0" "$(egress | tr '\n' ' ' | sed 's/ $//')"
 check "the sudo rule denies the login user everything" "runner ALL=(ALL:ALL) !ALL" "$(cat "$tmp/mac/dropped")"
-check "the sudo rule goes in last, after pf is seen enabled" "pfctl -s info|visudo|install" \
-  "$(tail -3 "$tmp/mac/root" | sed -E 's/^(visudo|install) .*/\1/' | paste -sd'|' -)"
+check "the sudo rule goes in last, after pf is seen enabled and /opt is root's" \
+  "pfctl -s info|chown -R root:wheel /opt/namespace|chmod -R go-w /opt/namespace|chown root:wheel /opt|chmod 755 /opt|visudo|install" \
+  "$(tail -7 "$tmp/mac/root" | sed -E 's/^(visudo|install) .*/\1/' | paste -sd'|' -)"
+check "a root program that the user can replace is a failure" "FAILED: runner can replace root's $tmp/mac/rootprog rc=1" \
+  "$(egress rootprog | tr '\n' ' ' | sed 's/ $//')"
 check "sudo that still works is a failure" "FAILED: runner still has sudo rc=1" "$(egress nodrop | tr '\n' ' ' | sed 's/ $//')"
 check "pf that is not enabled is a failure" "FAILED: pf is not enabled rc=1" "$(egress pfoff | tr '\n' ' ' | sed 's/ $//')"
 check "no sudo in the helper or the verify script" 0 "$(cat "$here/../templates/ios/ios" "$here/../skills/ios-verify/verify.sh" | grep -cw sudo)"
