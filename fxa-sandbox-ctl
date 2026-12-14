@@ -704,6 +704,10 @@ _jira_render_rebase_prompt() {
   local key="$1" branch="$2" summary="$3" base="${4:-main}"
   summary="$(printf '%s' "$summary" | tr -cd 'A-Za-z0-9 ._/:,-' | tr -s ' ')"
   if [ "${#summary}" -gt 60 ]; then summary="${summary:0:57}..."; fi
+  # FxA's commands, only for a team with the FxA stack.
+  local fxa_test="in FxA:
+   'npx nx test-unit <package>' for 'packages/<name>/'; " fxa_lint="in FxA: 'npx nx lint <package>'; "
+  [ "${PIPE_NO_STACK:-}" != 1 ] || { fxa_test=""; fxa_lint=""; }
   cat <<EOF
 /goal Resolve the merge conflict on branch ${branch} (${key}: "${summary}").
 origin/${base} is already merged into your branch and the working tree holds the
@@ -726,11 +730,10 @@ The goal is met only when ALL of these are TRUE and visible in this conversation
    ('git checkout --theirs -- <file>'), then run the repo's package manager to
    re-resolve it (yarn install, npm install, cargo metadata, poetry lock).
 5. Unit tests pass for every package or crate holding a conflicted file. Use
-   the test command that the repo's CLAUDE.md or AGENTS.md names (in FxA:
-   'npx nx test-unit <package>' for 'packages/<name>/'; in a Rust repo:
+   the test command that the repo's CLAUDE.md or AGENTS.md names (${fxa_test}in a Rust repo:
    'cargo test -p <crate>').
 6. Lint passes for those same packages, with the repo's lint command
-   (in FxA: 'npx nx lint <package>'; in a Rust repo: 'cargo clippy -p <crate>').
+   (${fxa_lint}in a Rust repo: 'cargo clippy -p <crate>').
 7. **DO NOT COMMIT and DO NOT run 'git add'.** The parent .git is mounted
    read-only, so both fail. Leave the resolution as working-tree edits; the
    host commits the merge and pushes it.

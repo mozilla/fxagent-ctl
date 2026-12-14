@@ -15,8 +15,13 @@ if grep -qE '(^|[;&|({[:space:]])(until|while)[[:space:]]' <<< "$sh" && grep -qE
   cat >&2 <<'EOF'
 Blocked: an until or while loop with sleep, or a sleep of 30 s or more. It cannot see the job die, so it waits until the timeout.
 Wait on the job instead:
+EOF
+  # FxA's waits, only on a runner that has FxA's stack skill.
+  [ -d "$(dirname "$0")/../skills/fxa-stack" ] && cat >&2 <<'EOF'
 - a functional run: run.sh --bg <spec>, then `bash ~/.claude/skills/fxa-functional-local/run.sh wait`
 - the stack: `bash ~/.claude/skills/fxa-stack/stack.sh wait <service>`, or `stack.sh restart <service> [KEY=VAL...]`, which waits
+EOF
+  cat >&2 <<'EOF'
 - any other background job: `timeout 270 tail --pid=<pid> -f /dev/null` (it returns when the job ends; call it again if not)
 - a server or app you started: `for i in $(seq 1 60); do curl -sf -m2 <url> && break; sleep 2; done` (a bounded for loop passes)
 EOF
