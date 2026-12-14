@@ -42,8 +42,8 @@ _ios_mac_up() {
     || { printf '%s\n' "$out" | grep -m1 FAILED || echo "mac-egress.sh failed"; return 1; }
 }
 
-# What the Mac may reach: the build's package hosts and GitHub's ranges, not the runner's model or Jira hosts.
-FXA_IOS_MAC_HOSTS="${FXA_IOS_MAC_HOSTS:-github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com registry.npmjs.org registry.yarnpkg.com firefox-ci-tc.services.mozilla.com firefoxci.taskcluster-artifacts.net archive.mozilla.org pypi.org files.pythonhosted.org}"
+# What the Mac may reach: the build's package hosts, the pairing channel server and GitHub's ranges, not the runner's model or Jira hosts.
+FXA_IOS_MAC_HOSTS="${FXA_IOS_MAC_HOSTS:-github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com registry.npmjs.org registry.yarnpkg.com channelserver.services.mozilla.com firefox-ci-tc.services.mozilla.com firefoxci.taskcluster-artifacts.net archive.mozilla.org pypi.org files.pythonhosted.org}"
 _ios_mac_allow() {
   local cidrs="${FXA_EGRESS_CIDRS:-}"
   declare -F _github_meta_cidrs >/dev/null && cidrs="$cidrs $(_github_meta_cidrs)"

@@ -67,6 +67,7 @@ check "xcrun simctl passes through" 1 "$(tail -1 "$tmp/remote" | grep -c 'xcrun 
 # The Mac's allowlist: the package hosts and the CIDRs, no model host; mac-egress.sh refuses a bad entry.
 check "the Mac's allowlist has the build hosts and ranges" "github.com registry.npmjs.org 10.0.0.0/8" \
   "$(FXA_IOS_MAC_HOSTS='github.com registry.npmjs.org' FXA_EGRESS_CIDRS='10.0.0.0/8' _ios_mac_allow)"
+check "the Mac reaches the pairing channel server" 1 "$(_ios_mac_allow | grep -c 'channelserver.services.mozilla.com')"
 check "no model host on the Mac" 0 "$(_ios_mac_allow | grep -c anthropic)"
 mkdir -p "$tmp/macbin"; printf '#!/bin/bash\nexit 0\n' > "$tmp/macbin/sudo"; chmod +x "$tmp/macbin/sudo"
 check "mac-egress.sh refuses a bad entry" 1 "$(HOME="$tmp" PATH="$tmp/macbin:$PATH" bash "$here/../profiles/fxa-ios/mac-egress.sh" 'a;b' 2>&1 | grep -c 'bad allowlist entry')"
