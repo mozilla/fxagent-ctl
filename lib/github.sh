@@ -584,12 +584,25 @@ _relock_bad_specs() {
   done
 }
 
+# _relock_tool_config <branch>   The files the branch changes that choose which program yarn or cargo runs: yarn's
+# config, releases and plugins, corepack's version, cargo's config and the Rust toolchain. Fails when git cannot tell.
+_relock_tool_config() {
+  local br="$1" base="${PIPE_BASE_BRANCH:-main}" mb names f pm='[(.packageManager // ""), (.devEngines // "")] | tojson'
+  mb="$(git merge-base "origin/${base}" "origin/${br}")" && names="$(git diff --no-renames --name-only "$mb" "origin/${br}")" || return 1
+  grep -iE '(^|/)(\.yarnrc[^/]*|\.yarn/.*|\.npmrc|\.corepack\.env|\.cargo/.*|rust-toolchain(\.toml)?)$' <<< "$names" || true
+  grep -E '(^|/)package\.json$' <<< "$names" | while IFS= read -r f; do
+    # A file that only one side has reads as {}: a new package.json that names no tool is fine.
+    [ "$({ git show "${mb}:${f}" 2>/dev/null || echo '{}'; } | jq -r "$pm" 2>/dev/null)" \
+      = "$({ git show "origin/${br}:${f}" 2>/dev/null || echo '{}'; } | jq -r "$pm" 2>/dev/null)" ] || echo "${f} (packageManager)"
+  done
+}
+
 # gh_relock KEY   Fix a conflict that is only lockfiles, with no agent and no force-push. In a throwaway detached worktree:
 #   merge the PR's base, take its lockfiles, re-resolve the branch's own dependency changes, and push the merge as a fast-forward.
 gh_relock() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: relock needs <KEY>" >&2; return 1; }
-  local br repo conf wt rc=0 base=""
+  local br repo conf wt home rc=0 base=""
   br="$(worktree_branch_for "$key")" || return 1
   repo="${PIPE_REPO:-$PWD}"
   base="$(gh_pr_base "$key")" || return 1
@@ -604,10 +617,10 @@ gh_relock() {
   esac
   # No counter and no cap: a relock runs on this host with no VM, and only when the base moved its lockfile.
 
-  wt="$(mktemp -d "${TMPDIR:-/tmp}/relock-${br}.XXXXXX")"
+  wt="$(mktemp -d "${TMPDIR:-/tmp}/relock-${br}.XXXXXX")"; home="$(mktemp -d "${TMPDIR:-/tmp}/relock-home.XXXXXX")" || return 1
   # Hooks off: the repo's post-checkout hook clones l10n into every new worktree.
   git -C "$repo" -c core.hooksPath=/dev/null worktree add -q --detach "$wt" "origin/${br}" >&2 || {
-    rm -rf "$wt"; return 1; }
+    rm -rf "$wt" "$home"; return 1; }
   (
     set -e
     cd "$wt"
@@ -617,17 +630,19 @@ gh_relock() {
     if printf '%s\n' "$locks" | grep -qvE "$(_gh_lockfile_re)"; then
       echo "ERROR: the merge conflicts outside the lockfiles: $(printf '%s ' $locks)" >&2; exit 1
     fi
+    cfg="$(_relock_tool_config "$br")" || { echo "ERROR: ${key}: could not compare the branch's yarn and cargo config, so the relock stops." >&2; exit 1; }
+    [ -z "$cfg" ] || { echo "ERROR: ${key} changes which program the relock would run ($(printf '%s; ' $cfg)), so the relock stops. A person relocks it by hand." >&2; exit 1; }
     bad="$(_relock_bad_specs "$br")"
     [ -z "$bad" ] || { echo "ERROR: ${key} adds a dependency that yarn could run while it fetches, so the relock stops: $(printf '%s; ' $bad) A person relocks it by hand." >&2; exit 1; }
     # In a merge of the base into the branch, "theirs" is the base.
     printf '%s\n' "$locks" | xargs git checkout --theirs --
-    # No controller secret in the resolver's env, and no install or build scripts.
+    # No controller secret in the resolver's env, an empty home, and no install or build scripts.
     if printf '%s\n' "$locks" | grep -qE '(^|/)yarn\.lock$'; then
-      env -i PATH="$PATH" HOME="$HOME" YARN_ENABLE_SCRIPTS=0 ${PIPE_RELOCK_CMD:-yarn install --mode=update-lockfile} >&2
+      env -i PATH="$PATH" HOME="$home" COREPACK_ENABLE_DOWNLOAD_PROMPT=0 YARN_ENABLE_SCRIPTS=0 ${PIPE_RELOCK_CMD:-yarn install --mode=update-lockfile} >&2
     fi
     # cargo metadata re-resolves only what the branch's Cargo.toml changed, and runs no build script.
     printf '%s\n' "$locks" | grep -E '(^|/)Cargo\.lock$' | while IFS= read -r l; do
-      ( cd "$(dirname "$l")" && env -i PATH="$PATH" HOME="$HOME" ${PIPE_RELOCK_CARGO_CMD:-cargo metadata --format-version 1} >/dev/null ) || exit 1
+      ( cd "$(dirname "$l")" && env -i PATH="$PATH" HOME="$home" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" ${PIPE_RELOCK_CARGO_CMD:-cargo metadata --format-version 1} >/dev/null ) || exit 1
     done
     printf '%s\n' "$locks" | xargs git add --
     # The manager has no signing key and no push login: there the App makes the merge commit.
@@ -639,6 +654,7 @@ gh_relock() {
     fi
   ) || rc=1
   git -C "$repo" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
+  rm -rf "$home"
   [ "$rc" = 0 ] || return 1
   echo "${key}: merged origin/${base} and re-resolved its lockfiles; pushed ${br}."
 }

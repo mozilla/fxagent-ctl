@@ -17,7 +17,7 @@ gh() { echo '[]'; }
 pipeline_attempts() { if [ "${2:-}" = bump ]; then echo bumped >>"$tmp/attempts"; else cat "$tmp/attempts" 2>/dev/null | wc -l | tr -d ' '; fi; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 PIPE_RELOCK_SIGN=""
-printf '#!/bin/sh\necho resolved-branch-dep >> yarn.lock\necho "key=${ANTHROPIC_API_KEY:-} scripts=${YARN_ENABLE_SCRIPTS:-}" >> %s/yarn-env\n' "$tmp" >"$tmp/fake-yarn"; chmod +x "$tmp/fake-yarn"
+printf '#!/bin/sh\necho resolved-branch-dep >> yarn.lock\necho "key=${ANTHROPIC_API_KEY:-} scripts=${YARN_ENABLE_SCRIPTS:-}" >> %s/yarn-env\necho "$HOME $(ls -A "$HOME" | wc -l | tr -d " ")" > %s/yarn-home\n' "$tmp" "$tmp" >"$tmp/fake-yarn"; chmod +x "$tmp/fake-yarn"
 PIPE_RELOCK_CMD="$tmp/fake-yarn"
 
 g() { git -c init.defaultBranch=main -c core.hooksPath=/dev/null "$@"; }
@@ -32,6 +32,10 @@ g checkout -qb fxa-3 main; printf 'lock-3\n' >yarn.lock; g commit -qam three; g 
 # fxa-4 adds a dependency that runs code at fetch time; fxa-5 bumps one within the registry.
 g checkout -qb fxa-4 main; printf '{"dependencies":{"x":"exec:./x.js"}}\n' >package.json; printf 'lock-4\n' >yarn.lock; g add . && g commit -qm four; g push -q origin fxa-4
 g checkout -qb fxa-5 main; printf '{"dependencies":{"x":"^1.2.3","y":"npm:z@~2.0.0"}}\n' >package.json; printf 'lock-5\n' >yarn.lock; g add . && g commit -qm five; g push -q origin fxa-5
+# Each of these branches changes which program yarn runs.
+n=6; for f in .yarnrc.yml packages/a/.yarnrc.yml .yarn/releases/yarn-9.cjs .corepack.env; do
+  g checkout -qb "fxa-$n" main; mkdir -p "$(dirname "$f")"; echo x > "$f"; printf 'lock-x\n' > yarn.lock; g add -f . && g commit -qm "$f"; g push -q origin "fxa-$n"; n=$((n + 1)); done
+g checkout -qb fxa-10 main; printf '{"packageManager":"yarn@https://x.example/y.js"}\n' > package.json; printf 'lock-x\n' > yarn.lock; g add . && g commit -qm ten; g push -q origin fxa-10
 g checkout -q main; printf 'lock-main\n' >yarn.lock; printf 'c\n' >src.js; g commit -qam main; g push -q origin main
 g clone -q "$tmp/origin.git" "$tmp/repo" 2>/dev/null
 PIPE_REPO="$tmp/repo"
@@ -69,6 +73,12 @@ out="$(gh_relock FXA-4 2>&1 >/dev/null)"; rc=$?
 check "relock refuses a dependency spec that runs code (exec:), and yarn never runs" "1|no-yarn|yes" "$rc|$([ -f "$tmp/yarn-env" ] && cat "$tmp/yarn-env" || echo no-yarn)|$(grep -q 'exec:' <<< "$out" && echo yes)"
 rm -f "$tmp/yarn-env"; gh_relock FXA-5 >/dev/null 2>&1; rc=$?
 check "relock of a registry bump runs yarn with no secret in its env and scripts off" "0|key= scripts=0" "$rc|$(cat "$tmp/yarn-env" 2>/dev/null)"
+check "yarn gets an empty home that is not the host's, and it is gone after" "0|yes|gone" \
+  "$(cut -d' ' -f2 "$tmp/yarn-home")|$([ "$(cut -d' ' -f1 "$tmp/yarn-home")" != "$HOME" ] && echo yes)|$([ -e "$(cut -d' ' -f1 "$tmp/yarn-home")" ] && echo there || echo gone)"
+for n in 6 7 8 9 10; do
+  rm -f "$tmp/yarn-env"; out="$(gh_relock "FXA-$n" 2>&1 >/dev/null)"; rc=$?
+  check "relock refuses a branch that changes the program yarn runs (fxa-$n), and yarn never runs" "1|no-yarn|yes" "$rc|$([ -f "$tmp/yarn-env" ] && echo ran || echo no-yarn)|$(grep -q 'changes which program' <<< "$out" && echo yes)"
+done
 unset ANTHROPIC_API_KEY
 
 exit "$fail"
