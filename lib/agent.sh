@@ -1214,6 +1214,8 @@ agent_run() {
   # Hold the snapshot's pull off this slot until the run files are shipped.
   local launching="${LOG_DIR}/$(basename "$workspace_dir").launching"; touch "$launching"
   vm_clone "$name" || { rm -f "$launching"; return 1; }
+  # An iOS run's Mac takes minutes to create: it starts now, beside the runner's boot (lib/ios.sh).
+  FXA_IOS_README="${workspace_dir}/README.md" ios_boot_bg "$name"
   # Claim the slot now, not after boot: other launches read this file, and a
   # boot is slow. The IP comes later.
   mkdir -p "${LOG_DIR}"
@@ -1298,6 +1300,7 @@ agent_run() {
   _runner_git_tokens_drop "$name" || { echo "ERROR: could not remove the read tokens from the runner; refusing to start the agent." >&2; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
   echo "Applying security hardening..."
   _setup_egress_firewall "$name" || { echo "ERROR: egress firewall did not apply; refusing to start the agent." >&2; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
+  ios_firewall_done "$name"
   # A team's runtime secrets first: its boot script may read them.
   [ "$FXA_VM_BACKEND" != gce ] || [ -z "${PIPE_RUNTIME_SECRETS:-}" ] || _team_runtime_secrets "$name" \
     || echo "WARN: a runtime secret of ${PIPE_PROFILE} did not reach the runner; its stack may not start" >&2

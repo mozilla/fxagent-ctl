@@ -45,6 +45,7 @@ fi
 
 source "${SCRIPT_DIR}/lib/config.sh"
 source "${SCRIPT_DIR}/lib/vm.sh"
+source "${SCRIPT_DIR}/lib/ios.sh"
 source "${SCRIPT_DIR}/lib/agent.sh"
 source "${SCRIPT_DIR}/lib/pipeline.sh"
 source "${SCRIPT_DIR}/lib/jira.sh"

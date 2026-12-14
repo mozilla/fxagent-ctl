@@ -1,0 +1,103 @@
+#!/bin/bash
+# The runner's way to its Mac (a Namespace macOS instance): Xcode, the simulator and the Firefox iOS build.
+# Installed as /usr/local/bin/ios, and linked as the xcrun, xcodebuild and PlistBuddy shims, so the FxA
+# functional tests' IOSSupplicant (packages/functional-tests/lib/ios-supplicant.ts) runs unchanged here.
+#
+#   ios up                     open the tunnel: the Mac's localhost:<FxA ports> are this runner's stack
+#   ios down                   close it
+#   ios sync                   copy the Firefox iOS tree to the Mac (build/ and caches stay on the Mac)
+#   ios build                  build Fennec and the SyncIntegrationTestPlan tests for the simulator, into build/dd
+#   ios xctestrun              the built .xctestrun, as this runner's path (a placeholder file marks it here)
+#   ios run <command...>       run a command on the Mac, in the Firefox iOS tree
+#   ios record start|stop <mp4>   record the simulator; stop pulls the video here
+#   ios shot <png>             a screenshot of the simulator, pulled here
+#   ios status                 the Mac, the tunnel, the simulator and the stack as the Mac sees it
+#
+# Namespace's ssh endpoint refuses remote forwarding (-R), so the tunnel is nested: an ssh to the endpoint
+# forwards a local port to an sshd the Mac's boot started on its loopback, and that inner ssh carries -R.
+set -uo pipefail
+CONF=/etc/fxa-ios.env
+[ -r "$CONF" ] || { echo "ios: no $CONF: this is not an iOS run" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$CONF"
+: "${IOS_ENDPOINT:?}" "${IOS_KEY:?}" "${IOS_MAC_USER:?}" "${IOS_LOCAL_ROOT:?}" "${IOS_REMOTE_ROOT:?}" "${IOS_UDID:?}" "${IOS_DEVELOPER_DIR:?}"
+IOS_INNER_PORT="${IOS_INNER_PORT:-2222}"
+IOS_LOCAL_PORT="${IOS_LOCAL_PORT:-22222}"
+# The ports the FxA stack serves on this runner that the simulator's app and pages reach.
+IOS_PORTS="${IOS_PORTS:-3030 3031 9000 9001 9010 9011 1111 8040 8085 5000 7100}"
+S="${XDG_RUNTIME_DIR:-/tmp}/fxa-ios-$(id -u)"; mkdir -p "$S"; chmod 700 "$S"
+KH="$S/known_hosts"
+O=(-i "$IOS_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KH" -o ServerAliveInterval=15 -o LogLevel=ERROR)
+IN=("${O[@]}" -p "$IOS_LOCAL_PORT" -o ControlPath="$S/inner.sock")
+
+_outer_up() { [ -S "$S/outer.sock" ] && ssh "${O[@]}" -o ControlPath="$S/outer.sock" -O check "$IOS_ENDPOINT" 2>/dev/null; }
+_inner_up() { [ -S "$S/inner.sock" ] && ssh "${IN[@]}" -O check "${IOS_MAC_USER}@127.0.0.1" 2>/dev/null; }
+
+up() {
+  local p="" r=()
+  _outer_up || ssh "${O[@]}" -o ControlMaster=yes -o ControlPath="$S/outer.sock" -o ExitOnForwardFailure=yes -fN \
+    -L "127.0.0.1:${IOS_LOCAL_PORT}:127.0.0.1:${IOS_INNER_PORT}" "$IOS_ENDPOINT" || { echo "ios: no ssh to the Mac ($IOS_ENDPOINT)" >&2; return 1; }
+  for p in $IOS_PORTS; do r+=(-R "127.0.0.1:${p}:127.0.0.1:${p}"); done
+  _inner_up || ssh "${IN[@]}" -o ControlMaster=yes -o ControlPersist=yes -o ExitOnForwardFailure=yes -fN "${r[@]}" \
+    "${IOS_MAC_USER}@127.0.0.1" || { echo "ios: the Mac's inner sshd did not take the stack's ports" >&2; return 1; }
+}
+down() {
+  ssh "${IN[@]}" -O exit "${IOS_MAC_USER}@127.0.0.1" 2>/dev/null
+  ssh "${O[@]}" -o ControlPath="$S/outer.sock" -O exit "$IOS_ENDPOINT" 2>/dev/null
+  return 0
+}
+# mac <command string>   Run on the Mac with the chosen Xcode, from the Firefox iOS tree.
+mac() { up >/dev/null || return 1; ssh "${IN[@]}" "${IOS_MAC_USER}@127.0.0.1" "export DEVELOPER_DIR='$IOS_DEVELOPER_DIR'; mkdir -p '$IOS_REMOTE_ROOT' && cd '$IOS_REMOTE_ROOT' && $1"; }
+# q <arg>...   Quote words for the remote shell, with this runner's tree path mapped to the Mac's.
+q() { local a=""; for a in "$@"; do a="${a//$IOS_LOCAL_ROOT/$IOS_REMOTE_ROOT}"; printf '%q ' "$a"; done; }
+# pull <remote path> <local path>
+pull() { up >/dev/null && mkdir -p "$(dirname "$2")" && scp -q "${IN[@]/-p/-P}" "${IOS_MAC_USER}@127.0.0.1:$1" "$2"; }
+
+case "$(basename "$0")" in
+  xcrun)
+    # simctl io <udid> screenshot <local path>: shoot on the Mac, then pull the file here.
+    if [ "${1:-}" = simctl ] && [ "${2:-}" = io ] && [ "${4:-}" = screenshot ] && [ -n "${5:-}" ]; then
+      t="/tmp/fxa-ios-shot-$$.png"; mac "xcrun simctl io $(q "$3") screenshot $t" >/dev/null && pull "$t" "$5"; exit
+    fi
+    mac "xcrun $(q "$@")"; exit ;;
+  xcodebuild) mac "xcodebuild $(q "$@")"; exit ;;
+  PlistBuddy) mac "/usr/libexec/PlistBuddy $(q "$@")"; exit ;;
+esac
+
+cmd="${1:-status}"; shift || true
+case "$cmd" in
+  up) up ;;
+  down) down ;;
+  sync)
+    up || exit 1
+    mac "true" && rsync -a --delete -e "ssh ${IN[*]}" --exclude '/build/' --exclude 'DerivedData/' --exclude '.build/' --exclude 'node_modules/' \
+      "$IOS_LOCAL_ROOT/" "${IOS_MAC_USER}@127.0.0.1:${IOS_REMOTE_ROOT}/" ;;
+  build)
+    "$0" sync || exit 1
+    mac "sh ./bootstrap.sh >/tmp/fxa-ios-bootstrap.log 2>&1 || { tail -20 /tmp/fxa-ios-bootstrap.log; exit 1; }
+      xcodebuild build-for-testing -project firefox-ios/Client.xcodeproj -scheme Fennec -testPlan SyncIntegrationTestPlan \
+        -destination 'platform=iOS Simulator,id=$IOS_UDID' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -derivedDataPath build/dd \
+        > /tmp/fxa-ios-build.log 2>&1; rc=\$?; tail -25 /tmp/fxa-ios-build.log; exit \$rc" ;;
+  run) mac "$(q "$@")" ;;
+  xctestrun)
+    # IOSSupplicant checks the path with fs.existsSync on this side; every use of it goes to the Mac.
+    r="$(mac "ls build/dd/Build/Products/*SyncIntegration*.xctestrun 2>/dev/null | sort | head -1")" && [ -n "$r" ] \
+      || { echo "ios: no SyncIntegrationTestPlan .xctestrun on the Mac: run ios build" >&2; exit 1; }
+    l="$IOS_LOCAL_ROOT/$r"; mkdir -p "$(dirname "$l")" && : > "$l" && echo "$l" ;;
+  record)
+    case "${1:-}" in
+      # tmux, not nohup: a nohup child dies with this ssh session on the Namespace Mac.
+      start) mac "rm -f /tmp/fxa-ios-rec.mp4; tmux kill-session -t fxa-rec 2>/dev/null; tmux new-session -d -s fxa-rec \"xcrun simctl io '$IOS_UDID' recordVideo --codec h264 --force /tmp/fxa-ios-rec.mp4 > /tmp/fxa-ios-rec.log 2>&1\"" ;;
+      stop) [ -n "${2:-}" ] || { echo "usage: ios record stop <mp4>" >&2; exit 2; }
+        mac "tmux send-keys -t fxa-rec C-c 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do tmux has-session -t fxa-rec 2>/dev/null || break; sleep 1; done" \
+          && pull /tmp/fxa-ios-rec.mp4 "$2" ;;
+      *) echo "usage: ios record start|stop <mp4>" >&2; exit 2 ;;
+    esac ;;
+  shot) [ -n "${1:-}" ] || { echo "usage: ios shot <png>" >&2; exit 2; }
+    mac "xcrun simctl io '$IOS_UDID' screenshot /tmp/fxa-ios-shot.png" >/dev/null && pull /tmp/fxa-ios-shot.png "$1" ;;
+  status)
+    _outer_up && echo "tunnel to the Mac: up" || echo "tunnel to the Mac: down (ios up)"
+    mac "sw_vers -productVersion | sed 's/^/macOS /'; xcodebuild -version | head -1; xcrun simctl list devices booted | grep -m1 Booted || echo 'no simulator booted';
+      curl -s -o /dev/null -w 'stack from the Mac: auth server %{http_code}\n' --max-time 5 http://127.0.0.1:9000/__heartbeat__" ;;
+  *)  sed -n '5,15p' "$0" >&2; exit 2 ;;
+esac

@@ -28,4 +28,21 @@ vm_backend_load() {
   source "$(dirname "${BASH_SOURCE[0]}")/vm-${backend}.sh" || return 1
   FXA_VM_BACKEND="$backend"
   _FXA_VM_BACKEND_LOADED=1
+  _vm_ios_wrap
+}
+
+# _vm_ios_wrap   A runner's delete also destroys its iOS Mac, and gc destroys a Mac no runner owns
+# (lib/ios.sh). Wraps whichever backend loaded, Firecracker included.
+_vm_ios_wrap() {
+  declare -F ios_runner_gone >/dev/null || return 0
+  declare -F _vm_backend_delete >/dev/null && return 0
+  eval "$(declare -f vm_delete | sed '1s/^vm_delete /_vm_backend_delete /')"
+  eval "$(declare -f vm_gc | sed '1s/^vm_gc /_vm_backend_gc /')"
+  vm_delete() { _vm_backend_delete "$@"; local rc=$?; ios_runner_gone "$1"; return "$rc"; }
+  vm_gc() {
+    _vm_backend_gc "$@"; local f="" live=""
+    for f in "${LOG_DIR}"/*.meta; do [ -e "$f" ] && live="$live $(basename "$f" .meta)"; done
+    ls "${LOG_DIR}"/*.ns >/dev/null 2>&1 && { ns_gc $live || true; }
+    return 0
+  }
 }
