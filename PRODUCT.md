@@ -144,7 +144,7 @@ scheduled (routine) runs, on GCE or Firecracker.
 - The rail badge counts the rows that need a fix, with the label `3 sandboxes need a fix`; it shows `?` when
   the agents feed is stale or a slot is unknown.
 - Recently completed lists the last ended runs from the same server rules as Overview Recent runs: a
-  secured ticket, a private team and a routine stay gated.
+  secured ticket, a team with a private repo and a routine stay gated.
 - Rows show no agent output line. A viewer who is not a team admin sees a routine run only as a scheduled
   run, with no team, cost or link.
 

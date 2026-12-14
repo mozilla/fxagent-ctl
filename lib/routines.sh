@@ -643,7 +643,7 @@ inv_ask() {
   local key="$1" from="$2" who="${3:-someone}" env="${ROUTINES_ENV:-}" team="${PIPE_PROFILE:-}" r rid cfg now n last
   [[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "refused: ${key:-nothing} is not a Jira key."; return 1; }
   [[ "$env" =~ ^(live|dev)$ ]] || { echo "refused: routines are off on this host."; return 1; }
-  [ "${PIPE_SECRET_TICKETS:-}" != 1 ] || { echo "refused: team ${team} takes secret tickets, and investigations are for public teams only."; return 1; }
+  [ "${PIPE_SECRET_TICKETS:-}" != 1 ] || { echo "refused: team ${team} takes secret tickets, and investigations are only for teams whose repos are all public."; return 1; }
   r="$(db_json "SELECT id, data FROM routines WHERE env = $(db_q "$env") AND team = $(db_q "$team") AND paused = 0
     AND json_extract(data, '$.on') = 'jira-label' ORDER BY id LIMIT 1;" 2>/dev/null | jq -c '.[0] // empty' 2>/dev/null || true)"
   [ -n "$r" ] && [ "$(_routine_team_state "$team")" = active ] || { echo "refused: team ${team} has no active investigate routine. A team admin adds one on the dashboard."; return 1; }

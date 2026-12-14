@@ -15,9 +15,9 @@ good='{"name":"Investigate","on":"jira-label","template":"investigate","mode":"r
 
 check "a jira-label routine passes, with the jira defaults and no schedule" 'ai-investigate|5|10|null' \
   "$(val "$good" "$pub" | jq -r '"\(.jira.label)|\(.jira.sweep_min)|\(.max_usd)|\(.schedule)"')"
-check "a secret team, a private team and a team that does not say are refused" "1|1|1" \
+check "a secret team, a team with a private repo and a team whose repos GitHub does not answer for are refused" "1|1|1" \
   "$(for p in "$(jq -c '.secret = true' <<< "$pub")" "$(jq -c '.private = true' <<< "$pub")" "$(jq -c 'del(.private)' <<< "$pub")"; do
-     val "$good" "$p" | grep -c 'public teams only'; done | paste -sd'|' -)"
+     val "$good" "$p" | grep -c 'teams whose repos are all public'; done | paste -sd'|' -)"
 check "mode, channel, repo and template rules" "1|1|1|1|1" \
   "$(val "$(jq -c '.mode = "pr"' <<< "$good")" "$pub" | grep -c '^mode: An investigation')|$(val "$(jq -c 'del(.channel)' <<< "$good")" "$pub" | grep -c '^channel: A Jira label')|$(val "$(jq -c '.repos = ["mozilla/dep"]' <<< "$good")" "$pub" | grep -c '^repos: An investigation')|$(val "$(jq -c '.template = "blank" | .prompt = "x"' <<< "$good")" "$pub" | grep -c '^template: A Jira label')|$(val "$(jq -c 'del(.on) | .schedule = "daily 07:00" | .zone = "UTC"' <<< "$good")" "$pub" | grep -c '^template: The investigate template needs')"
 check "a bad jira block and a jira block on a schedule routine are refused" "1|1|1" \

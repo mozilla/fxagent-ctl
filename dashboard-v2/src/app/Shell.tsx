@@ -506,7 +506,7 @@ function PipeTeam({ s, onPick }: { s: Store; onPick: (t: string) => void }) {
   const counts = (cur?.snap?.counts ?? {}) as Record<string, number>;
   const why = !pick || !cur
     ? `${ts.filter((t) => t.snap && !red(t)).length} teams joined`
-    : red(cur) ? `A private team: details for team admins. ${counts.review} in review, ${counts.inflight} in flight, ${counts.ready} ready.`
+    : red(cur) ? `This team has a private repo: details for team admins. ${counts.review} in review, ${counts.inflight} in flight, ${counts.ready} ready.`
       : !cur.snap ? `Unknown: ${cur.error || "the team's snapshot has not loaded"}` : '';
   return (
     <div className="pteam" title={why}>

@@ -202,7 +202,7 @@ def check_jira(r, profile):
         bad.append("watch: A Jira label routine has no watch repo")
     # The comment goes to the ticket: code of a private repo and secret tickets stay out of it.
     if profile.get("secret") or profile.get("private") is not False:
-        bad.append("on: Investigations are for public teams only in v1")
+        bad.append("on: Investigations are only for teams whose repos are all public in v1")
     repos = r.get("repos")
     known = {x.get("slug", "").lower(): x for x in profile.get("repos") or []}
     if not isinstance(repos, list) or len(repos) != 1 or known.get(str(repos[0]).lower(), {}).get("role") != "work":

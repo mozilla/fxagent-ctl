@@ -62,7 +62,7 @@ CI logs) without asking. The request to file a ticket approves them.
    - Ask at most 4 questions, the ones that change scope first.
    - Do not ask about minor choices. Take the recommended default, and name it in the report after
      you file.
-4. **Check the blockers.** A security vulnerability goes to the private team (fxa-private), whose PR
+4. **Check the blockers.** A security vulnerability goes to the fxa-private team, whose PR
    opens in the private repo mozilla/fxa-private: give it the `security` label as well as `ai-fixme`.
    Without that label, the public team takes it, and its public PR publishes the fix before a release.
    A ticket with only a security level runs only when the pipeline's Jira login can see it, so add

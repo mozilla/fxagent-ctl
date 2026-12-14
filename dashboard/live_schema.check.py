@@ -34,7 +34,7 @@ def sessions(frames):
 class Fixtures(unittest.TestCase):
     def test_the_named_fixtures_exist(self):
         names = {os.path.basename(f)[:-7] for f in FIXTURES}
-        self.assertLessEqual({"basic", "resume", "reset", "private-team", "big-burst", "stats-parts"}, names)
+        self.assertLessEqual({"basic", "resume", "reset", "private-repo", "big-burst", "stats-parts"}, names)
 
     def test_each_fixture_parses_as_a_stream(self):
         for f in FIXTURES:
@@ -70,7 +70,7 @@ class Fixtures(unittest.TestCase):
                 if s.get("fix_run"):
                     self.assertFalse(set(s) & server.FIX_PRIVATE, (f, s["key"]))
             if not admin:
-                self.assertTrue(private, f"{f}: a non-admin stream with no private team proves nothing")
+                self.assertTrue(private, f"{f}: a non-admin stream with no private repo proves nothing")
                 keys = {s["key"] for s in sessions(frames) if s.get("profile") in private}
                 self.assertFalse({x["data"]["key"] for x in frames if x["event"] == "tail"} & keys, f)
 

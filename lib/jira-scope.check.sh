@@ -36,7 +36,7 @@ check "the docs name private pipeline teams, not --private" "0|1|1|1" \
   "$(grep -c 'FXA_PRIVATE_REPO\|Private mode' "$here/../README.md")|$(grep -c '^### Private pipeline teams$' "$here/../README.md")|$(grep -c 'jira.secret: true' "$here/../PRODUCT.md" | sed 's/[2-9]/1/')|$(grep -c 'ai-fixme-private-<state>' "$here/../skills/fxa-ai-fixme/SKILL.md")"
 check "the pass greps in the team's own clone (repo-dir), not FxA's" "0|1|/w/fxa-private|1" \
   "$(grep -c 'cd ~/Desktop/working2/fxa &&' "$here/../skills/fxa-ai-fixme/SKILL.md")|$(grep -c 'cd "$($CTL repo-dir)"' "$here/../skills/fxa-ai-fixme/SKILL.md")|$( (eval "$(sed -n '/^cmd_repo_dir() /p' "$here/../fxa-sandbox-ctl")"; pipeline_ensure_clone() { :; }; PIPE_REPO=/w/fxa-private; cmd_repo_dir) )|$( (eval "$(sed -n '/^cmd_repo_dir() /p' "$here/../fxa-sandbox-ctl")"; pipeline_ensure_clone() { return 1; }; PIPE_REPO_SLUG=mozilla/x; cmd_repo_dir 2>&1) | grep -c 'could not clone mozilla/x')"
-check "the ticket-filing skill sends a security bug to the private team with ai-fixme and security" "0|1" \
+check "the ticket-filing skill sends a security bug to the fxa-private team with ai-fixme and security" "0|1" \
   "$(grep -c 'never gets the .ai-fixme' "$here/../skills/fxa-ai-fixme-create-issue/SKILL.md")|$(grep -c -- '-l ai-fixme,security' "$here/../skills/fxa-ai-fixme-create-issue/SKILL.md")"
 mkdir -p "$tmp/pt"; echo '{"teams":{"fxa-private":{"status":"active","secret":true,"jira":"FXA"}}}' > "$tmp/pt/index.json"
 check "--private names the secret team's command, or says to sync the index" \
@@ -115,7 +115,7 @@ check "no project: the reap says why under set -e and pipefail" "1|1" \
 _worktree_each_active_agent() { printf '%s\n' "fxa-9 /w/fxa-private-auto-2" "fxa-8 /w/fxa-auto-2" "fxa-6 /w/fxa-6" "fxa-5 /w/fxa-auto"; }
 jira_owning_keys() { echo "${OWNED:-}"; }
 : > "$tmp/stopped"; PIPE_POOL_NAME=fxa-auto _reap_stray_vms >/dev/null
-check "the FxA reap stops its own pool's strays and a hand run, and leaves a private team's slot" "fxa-8 fxa-6 fxa-5" "$(paste -sd' ' "$tmp/stopped")"
+check "the FxA reap stops its own pool's strays and a hand run, and leaves the slot of a team with a private repo" "fxa-8 fxa-6 fxa-5" "$(paste -sd' ' "$tmp/stopped")"
 : > "$tmp/stopped"; github_repo_confirmed_private() { :; }
 sreap() { ( PIPE_PROFILE=fxa-private PIPE_JIRA_PROJECT=FXA PIPE_SECRET_TICKETS=1 PIPE_POOL_NAME=fxa-private-auto
   PIPE_WORK_ROWS=("mozilla/fxa-private /home/agent/fxa"); _reap_stray_vms >/dev/null ); }

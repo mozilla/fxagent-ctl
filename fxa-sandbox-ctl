@@ -1877,7 +1877,7 @@ cmd_pass_report() {
   [ -z "$d" ] || { echo "✅ Ready to review:"; for k in $d; do printf '  %s  #%s\n' "$k" "$(gh_pr_state "$k" 2>/dev/null | awk '{print $2}')"; done; }
   [ -z "$i" ] || { echo "⏳ In flight:"; for k in $i; do printf '  %s  %s\n' "$k" "$(pipeline_progress "$k" 2>/dev/null | head -1)"; done; }
 }
-# repo-dir   The team's host clone: a pass greps there, not in FxA's clone (a private team's fork lives elsewhere).
+# repo-dir   The team's host clone: a pass greps there, not in FxA's clone (a team's fork in a private repo lives elsewhere).
 cmd_repo_dir() { pipeline_ensure_clone >/dev/null 2>&1 || { echo "ERROR: could not clone ${PIPE_REPO_SLUG:-?} on this host" >&2; return 1; }; printf '%s\n' "$PIPE_REPO"; }
 cmd_lock()      { pipeline_lock; }
 cmd_unlock()    { pipeline_unlock; }

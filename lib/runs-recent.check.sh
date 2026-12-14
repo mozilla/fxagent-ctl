@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of /api/runs/recent: order, outcomes, PR links, a secured ticket, a private team's runs.
+# Offline check of /api/runs/recent: order, outcomes, PR links, a secured ticket, the runs of a team with a private repo.
 set -u
 T=$(mktemp -d "${TMPDIR:-/tmp}/runs-recent.XXXXXX"); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/state" "$T/sess"; : > "$T/state/FXA-3.secured-noted"; printf 'Why does sync fail?\nmore\n' > "$T/sess/agent-aaaa11.prompt.md"
@@ -12,7 +12,7 @@ sys.path.insert(0, sys.argv[1]); import server
 from http.server import ThreadingHTTPServer
 t = sys.argv[2]
 server.ERRORS_FILE, server.SESSION_DIR = t + "/state/errors.jsonl", t + "/sess"
-server.team_private = lambda team: team == "secret-team"
+server.team_has_private_repo = lambda team: team == "secret-team"
 now = time.time(); iso = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago))
 rows = [
     {"at": iso(600), "src": "pipeline", "key": "FXA-1", "end": int(now - 100), "kind": "fix", "usd": 3.5, "min": 20, "pr": True, "profile": "fxa"},
@@ -43,7 +43,7 @@ try:
 except Exception as e:
     print(f"FAIL /api/runs/recent: {e}"); sys.exit(1)
 by = {r["key"]: r for r in b["runs"]}
-check("newest first, 7 days, a non-admin does not see the private team's run", ["", "agent-aaaa11", "FXA-3", "FXA-2", "FXA-1"], [r["key"] for r in b["runs"]])
+check("newest first, 7 days, a non-admin does not see the run of the team with a private repo", ["", "agent-aaaa11", "FXA-3", "FXA-2", "FXA-1"], [r["key"] for r in b["runs"]])
 check("a pipeline run with a merged PR", ("pr", 11, "merged", "https://github.com/mozilla/fxa/pull/11", "fix(auth): one"),
       tuple(by["FXA-1"][k] for k in ("outcome", "pr_number", "pr_state", "pr_url", "title")))
 check("a pipeline run with no PR, titled from the queue", ("no_pr", None, "Two"), tuple(by["FXA-2"][k] for k in ("outcome", "pr_url", "title")))
@@ -58,9 +58,9 @@ json.dump({"key": "agent-rout01", "routine_run": 7}, open(t + "/sess/agent-rout0
 check("a pass is left out: the system card shows passes", False, "pass" in by)
 check("limit", 2, len(get("/api/runs/recent?limit=2")["runs"]))
 check("days=30 takes the older run", "FXA-9", get("/api/runs/recent?days=30&limit=100")["runs"][-1]["key"])
-check("an admin sees the private team's run", True, any(r["key"] == "PRIV-1" for r in server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False)))
+check("an admin sees the run of the team with a private repo", True, any(r["key"] == "PRIV-1" for r in server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False)))
 e = get("/api/runs/recent?ended=1&limit=100")["runs"]
-check("ended=1: ended pipeline and Slack runs, newest end first, the private team's run still hidden", ["FXA-1", "agent-aaaa11"], [r["key"] for r in e])
+check("ended=1: ended pipeline and Slack runs, newest end first, the run of the team with a private repo still hidden", ["FXA-1", "agent-aaaa11"], [r["key"] for r in e])
 check("ended=1: the Slack run's where, boot, memory, stop and end", ("firecracker", 38, 6144, "idle", int(now - 200), False), tuple(e[1][k] for k in ("where", "boot_s", "mem_mb", "stop", "end", "routine")))
 check("a routine run in ended mode keeps its gate: no prompt, no key, routine true", ("Scheduled run", "", True), (lambda x: (x["title"], x["key"], x["routine"]))(server.recent_runs(rows + [dict(next(r for r in rows if r["key"] == "agent-rout01"), end=int(now - 10))], snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, False, True)[0]))
 check("a run with no end: end from at", int(now - 500), by["FXA-2"]["end"])

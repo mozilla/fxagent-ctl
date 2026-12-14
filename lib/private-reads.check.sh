@@ -44,12 +44,12 @@ def get(pq, user=None):
     if st >= 400: return st, None
     return st, json.loads(b) if hd.get("Content-Type", "").startswith("application/json") else b.decode()
 codes = lambda key, user=None: [get(p, user)[0] for p in (f"/api/history?key={key}", f"/api/tail?key={key}", f"/api/media?key={key}&name=a.png")]
-check("a non-admin gets 403 from history, tail and media of a private team's session", [403, 403, 403], codes("agent-priv01", "other@example.com"))
+check("a non-admin gets 403 from history, tail and media of the session of a team with a private repo", [403, 403, 403], codes("agent-priv01", "other@example.com"))
 check("an upper-case key reaches the same session: AGENT-PRIV01 is refused on tail", 403, get("/api/tail?key=AGENT-PRIV01", "other@example.com")[0])
 check("with no signed user too", [403, 403, 403], codes("agent-priv01"))
 check("a session whose record cannot be read counts as private", 403, get("/api/history?key=agent-none01")[0])
 check("a team admin reads them", [200, 200, 200], codes("agent-priv01", "admin@example.com"))
-check("a public team's session is open to any viewer", [200, 200, 200], codes("agent-pub001"))
+check("a session of a team whose repos are public is open to any viewer", [200, 200, 200], codes("agent-pub001"))
 s = {r["key"]: r for r in get("/api/sessions?since=1")[1]["rows"]}
 check("/api/sessions: a private session has no request, media or last text for a non-admin", [], [k for k in ("request", "media", "last_text") if k in s["agent-priv01"]])
 check("/api/sessions: a narrowed FxA session (a security review) has no request or wrap-up for a non-admin", [], [k for k in ("request", "wrap_reply") if k in s["agent-nar001"]])

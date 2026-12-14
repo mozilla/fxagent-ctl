@@ -180,7 +180,7 @@ try:
 except sp.TimeoutExpired:
     pr.kill()  # no TERM came: the check fails below, and the loop must not keep the run open
 check("test stop: a running test gets TERM, and its trap runs", (202, "stopped", 401), (st, open(f"{tmp}/stopped").read().strip() if os.path.exists(f"{tmp}/stopped") else "", call("POST", TS, {})[0]))
-server.team_private = lambda p: p == "secret"
+server.team_has_private_repo = lambda p: p == "secret"
 ME, MD = M + "/mem-0000aaaa", M + "/mem-0000aaaa/delete"
 E = {"scope": "team", "kind": "trap", "text": "t", "cites": []}
 check("memory write: unsigned 401, a non-admin 403, and no command runs", (401, 403, "profile options"),
@@ -200,7 +200,7 @@ st, _ = call("POST", MD, {"v": "0123456789ab", "scope": "example-org/example-rep
 check("memory delete: a repo fact's scope reaches the record, so memory_admin looks in that repo's folder", (200, "example-org/example-repo"),
       (st, json.load(open(f"{tmp}/record")).get("scope")))
 S, SD = "/api/teams/secret/memory", "/api/teams/secret/memory/mem-0000aaaa/delete"
-check("memory: a private team takes no new text, but a delete still runs", (403, 200, "memory delete secret mem-0000aaaa"),
+check("memory: a team with a private repo takes no new text, but a delete still runs", (403, 200, "memory delete secret mem-0000aaaa"),
       (call("POST", S, {"entry": E}, sig(A, "POST", S))[0], call("POST", SD, {"v": "0123456789ab"}, sig(A, "POST", SD))[0], args().rsplit(" ", 1)[0]))
 check("memory: text/plain is 415 and a bad id is not a memory route", (415, 404),
       (call("POST", M, raw=b"x", headers={**sig(A, "POST", M), "Content-Type": "text/plain"})[0], call("POST", M + "/mem-zz", {}, sig(A, "POST", M + "/mem-zz"))[0]))

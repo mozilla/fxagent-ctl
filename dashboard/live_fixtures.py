@@ -137,7 +137,7 @@ x.ev("snapshot", snapshot(sessions=[sess("agent-ex0001", last_activity=NOW + 50,
 x.ev("delta", {"tbl": "sessions", "rows": [sess("agent-ex0002", last_activity=NOW + 51)], "deleted": []})
 x.write("reset")
 
-# private-team: a viewer who is not a team admin. The private team "example" comes as counts only, the secret team
+# private-repo: a viewer who is not a team admin. The team "example" has a private repo, so it comes as counts only, the secret team
 # "example-secret" does not come, its sessions lose PRIVATE_FIELDS (also in agent), a fix session loses FIX_PRIVATE.
 PRIV = ("request", "media", "last_text", "last_tool")
 FIXP = ("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "review_pr", "branch", "pushed_branch", "trees")
@@ -157,7 +157,7 @@ p.ev("snapshot", snapshot(sessions=ps, ag=pag, extra={"snapshot:example": feed("
 p.ev("delta", {"tbl": "sessions", "rows": [private(sess("agent-ex0002", profile="example", last_activity=NOW + 4, turns=8))], "deleted": []})
 p.ev("feed", feed("snapshot:example", {"team": {"profile": "example", "name": "Example"}, "redacted": True, "counts": dict(counts, ready=3)}, 0, 300))
 p.ev("tail", {"key": "agent-ex0001", "start": 0, "lines": ["Reading the sample page."]})
-p.write("private-team")
+p.write("private-repo")
 
 # big-burst: many session deltas and tail batches, as after a restart of many runners.
 g = S("e5a17c0d", 1000)

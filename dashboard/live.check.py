@@ -94,10 +94,10 @@ PRIV = {"request": "a sample request", "media": [], "last_text": "sample text", 
 FIX = {"fix_pr": "123", "fix_trigger": "label", "fix_actor": "user@example.com", "pr_url": "https://github.com/example/repo/pull/123"}
 
 
-def raw_session(s, private_teams):
+def raw_session(s, private_repo_teams):
     if s.get("fix_run"):
         return dict({k: v for k, v in s.items() if k != "fix_run"}, **PRIV, **FIX)
-    if s.get("profile") in private_teams:
+    if s.get("profile") in private_repo_teams:
         out = dict(s, **PRIV)
         if isinstance(s.get("agent"), dict):
             out["agent"] = dict(s["agent"], last_text="sample text")
@@ -106,7 +106,7 @@ def raw_session(s, private_teams):
 
 
 def raw_team(counts):
-    """A team snapshot whose counts are these: a non-admin of a private team gets counts only."""
+    """A team snapshot whose counts are these: a non-admin of a team with a private repo gets counts only."""
     item = lambda n, i: {"key": f"EX-{n}{i}", "summary": "a sample ticket"}
     return {"team": {"profile": "example", "name": "Example"}, "queue": {k: [item(k, i) for i in range(counts[k])] for k in ("ready", "skipped")},
             **{k: [item(k, i) for i in range(counts[k])] for k in server.SNAP_LISTS}}
@@ -208,7 +208,7 @@ class Replay(unittest.TestCase):
         keep = server.session_for
         server.session_for = lambda s, admin: s
         try:
-            want, got = replay(next(f for f in FIXTURES if f.endswith("private-team.ndjson")))
+            want, got = replay(next(f for f in FIXTURES if f.endswith("private-repo.ndjson")))
             self.assertNotEqual(normal(got), normal(want))
         finally:
             server.session_for = keep

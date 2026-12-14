@@ -367,7 +367,7 @@ check "a team that turned private skips a routine whose channel it does not bind
 rd="$(mk fxa "daily 23:50")"
 check "a team that does not load skips the routine, with no claim" "the team does not load|0" \
   "$(_routine_profile() { return 1; }; tick $((T + 14 * 3600 + 3030)) | jq -r --argjson r "$rd" '.skips[] | select(.routine == $r) | .reason')|$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $rd AND state = 'claimed';")"
-check "run-now refuses a routine whose channel the private team does not bind" \
+check "run-now refuses a routine whose channel a team with a private repo does not bind" \
   "ERROR: routine ${rb} cannot run now: the routine no longer passes its checks: channel: A team with a private repo posts only to one of this team's channels|0" \
   "$(_routine_profile() { echo "$PRIV"; }; FXA_ROUTINE_NOW=$((T + 15 * 3600)) routine_runnow fxa "$rb" 2>&1)|$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $rb AND state = 'queued';")"
 

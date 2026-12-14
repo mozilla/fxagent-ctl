@@ -13,7 +13,7 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/ctl"
-# A public team's session: a private one's history is a team admin's.
+# A session of a team whose repos are public: one with a private repo has history for team admins only.
 echo '{"key":"agent-abcd12","profile":"fxa"}' > "$tmp/agent-abcd12.json"
 # A ticket of the public fxa team: a ticket that no team's state folder holds is private.
 mkdir -p "$tmp/state/fxa-ai-fixme" && echo '{}' > "$tmp/state/fxa-ai-fixme/FXA-1.jira.json"

@@ -99,7 +99,7 @@ ing '{"env":"live","at":1792400600,"channels":[{"id":"C0PRIV1","name":"fxa-priva
 check "a new live list replaces the old one; dev keeps its own" "1|1|null" \
   "$(sqlite3 "$tmp/fxa.db" "SELECT count(*) FROM slack_channels WHERE env = 'live';")|$(sqlite3 "$tmp/fxa.db" "SELECT count(*) FROM slack_channels WHERE env = 'dev';")|$(ctl routine list fxa 2>/dev/null | jq -r --argjson r "$r1" '.[] | select(.id == $r) | .channel_name')"
 check "routine channels refuses a bad env" "1" "$(ctl routine channels fxa prod >/dev/null 2>&1; echo $?)"
-# A repo GitHub hides (404) makes the team private: the real CLI keeps the run out of a channel it does not bind.
+# A repo GitHub hides (404) counts as private: the real CLI keeps the run out of a channel it does not bind.
 rp="$(mk "daily 10:00")"; touch "$tmp/private"; rm -f "$tmp"/fxa-github-vis.*   # the 200 answers above are cached
 out="$(NOW=$((T + 3600 + 30)) ctl routine tick --env live 2>"$tmp/err")"; rc=$?
 check "the CLI tick, a repo GitHub hides: exit 0 and the channel refusal, not posted" "0|channel|false" \
