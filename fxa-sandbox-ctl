@@ -90,7 +90,8 @@ COMMANDS:
   run [directory] -p <prompt>  Start a new agent (defaults to current directory)
   ios-devbox up|status|down    A Namespace Mac with Xcode and a simulator that you drive yourself.
                                up takes --minutes N (default 120, max 180), --stack (the Mac's
-                               localhost FxA ports reach this machine) and --egress (allowlist on)
+                               localhost FxA ports reach this machine) and --egress (allowlist on,
+                               and no sudo on the Mac)
   switch <name> <directory>    Switch an agent's workspace directory
   attach <name>                Attach to an agent's Claude Code TUI
   services <name> [options]    Start FxA app services in an agent's VM

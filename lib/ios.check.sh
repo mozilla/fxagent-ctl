@@ -70,4 +70,34 @@ check "the Mac's allowlist has the build hosts and ranges" "github.com registry.
 check "no model host on the Mac" 0 "$(_ios_mac_allow | grep -c anthropic)"
 mkdir -p "$tmp/macbin"; printf '#!/bin/bash\nexit 0\n' > "$tmp/macbin/sudo"; chmod +x "$tmp/macbin/sudo"
 check "mac-egress.sh refuses a bad entry" 1 "$(HOME="$tmp" PATH="$tmp/macbin:$PATH" bash "$here/../profiles/fxa-ios/mac-egress.sh" 'a;b' 2>&1 | grep -c 'bad allowlist entry')"
+
+# mac-egress.sh with a fake Mac: it takes sudo away last, and fails closed when a step does not take.
+cat > "$tmp/macbin/sudo" <<'EOF'
+#!/bin/bash
+# $MAC is the fake Mac's state folder: dropped = the sudo rule is in, pfoff and nodrop = the faults.
+[ -f "$MAC/dropped" ] && exit 1
+[ "$1" = -n ] && shift
+echo "$*" >> "$MAC/root"
+case "$1 $2" in
+  "pfctl -s") [ -f "$MAC/pfoff" ] && echo "Status: Disabled" || echo "Status: Enabled for 0 days"; exit 0 ;;
+  install*) [ -f "$MAC/nodrop" ] || cp "${@: -2:1}" "$MAC/dropped"; exit 0 ;;
+esac
+EOF
+printf '#!/bin/bash\necho "ip_address: 1.2.3.4"\n' > "$tmp/macbin/dscacheutil"
+printf '#!/bin/bash\necho "  nameserver[0] : 10.0.0.98"\n' > "$tmp/macbin/scutil"
+printf '#!/bin/bash\necho "    gateway: 10.0.0.1"\n' > "$tmp/macbin/route"
+printf '#!/bin/bash\n[[ "$*" != *example.com* ]]\n' > "$tmp/macbin/curl"
+printf '#!/bin/bash\n[ "$1" = -un ] && echo runner || echo 501\n' > "$tmp/macbin/id"
+chmod +x "$tmp"/macbin/*
+egress() { # [fault]
+  rm -rf "$tmp/mac"; mkdir "$tmp/mac"; [ -z "${1:-}" ] || touch "$tmp/mac/$1"
+  MAC="$tmp/mac" HOME="$tmp/mac" PATH="$tmp/macbin:$PATH" bash "$here/../profiles/fxa-ios/mac-egress.sh" 'github.com 10.0.0.0/8' 2>&1; echo "rc=$?"
+}
+check "the Mac's egress ends with no sudo" "IOS_MAC_EGRESS=allowlist rc=0" "$(egress | tr '\n' ' ' | sed 's/ $//')"
+check "the sudo rule denies the login user everything" "runner ALL=(ALL:ALL) !ALL" "$(cat "$tmp/mac/dropped")"
+check "the sudo rule goes in last, after pf is seen enabled" "pfctl -s info|visudo|install" \
+  "$(tail -3 "$tmp/mac/root" | sed -E 's/^(visudo|install) .*/\1/' | paste -sd'|' -)"
+check "sudo that still works is a failure" "FAILED: runner still has sudo rc=1" "$(egress nodrop | tr '\n' ' ' | sed 's/ $//')"
+check "pf that is not enabled is a failure" "FAILED: pf is not enabled rc=1" "$(egress pfoff | tr '\n' ' ' | sed 's/ $//')"
+check "no sudo in the helper or the verify script" 0 "$(cat "$here/../templates/ios/ios" "$here/../skills/ios-verify/verify.sh" | grep -cw sudo)"
 exit "$fail"

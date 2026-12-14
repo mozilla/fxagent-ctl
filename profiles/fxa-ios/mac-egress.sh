@@ -4,6 +4,7 @@
 # The agent has a shell on this Mac (ios run), so the Mac gets the runner's kind of egress allowlist:
 # outbound only to the listed hosts and ranges and the Mac's own resolvers. Inbound connections and their
 # replies still pass, so the run's ssh keeps working. Loopback is untouched (the FxA ports arrive there).
+# Its last step takes sudo from the login user, which the agent uses: with sudo it could unload pf.
 set -uo pipefail
 allow="${1:?the allowed hosts and CIDRs, space separated}"
 D="$HOME/.fxa-ios"; mkdir -p "$D"
@@ -42,4 +43,14 @@ sudo pfctl -e 2>/dev/null || true
 # Prove it both ways: an allowed host answers, another does not.
 curl -s -o /dev/null --max-time 10 https://github.com/ || { echo "FAILED: github.com unreachable after the allowlist" >&2; exit 1; }
 if curl -s -o /dev/null --max-time 5 https://example.com/; then echo "FAILED: example.com still reachable" >&2; exit 1; fi
+
+me="$(id -un)"
+[[ "$me" =~ ^[a-z_][a-z0-9_-]*$ ]] && [ "$me" != root ] || { echo "FAILED: cannot take sudo from user '$me'" >&2; exit 1; }
+info="$(sudo pfctl -s info 2>/dev/null)"
+[[ "$info" == *"Status: Enabled"* ]] || { echo "FAILED: pf is not enabled" >&2; exit 1; }
+# The last match in sudoers wins, so this file overrides every grant before it, with or without a password.
+echo "$me ALL=(ALL:ALL) !ALL" > "$D/sudoers"
+sudo visudo -cf "$D/sudoers" >/dev/null 2>&1 || { echo "FAILED: visudo refused the sudo rule" >&2; exit 1; }
+sudo install -m 440 -o root -g wheel "$D/sudoers" /etc/sudoers.d/zzzz-fxa-ios || { echo "FAILED: the sudo rule did not install" >&2; exit 1; }
+if sudo -n true 2>/dev/null; then echo "FAILED: $me still has sudo" >&2; exit 1; fi
 echo "IOS_MAC_EGRESS=allowlist"
