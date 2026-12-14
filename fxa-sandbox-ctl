@@ -1426,7 +1426,8 @@ cmd_reconcile() {
             elif url="$(gh_gate_stuck "$key" 0)"; then
               # Every push resets the gate and the launcher approves only its first push.
               finish_ci_gate "$url" 2>/dev/null
-              echo "$key pr #$pr gate approved"
+              if [ "${FXA_GATE_APPROVE:-0}" = 1 ]; then echo "$key pr #$pr gate approved"
+              else echo "$key pr #$pr waits for a maintainer to approve its functional-tests gate in CircleCI: $url"; fi
             elif [ "${fail#fail=}" -gt 0 ]; then
               if why="$(gh_red_infra "$key")"; then
                 # Every red check is repo infra, so green once nothing still runs.

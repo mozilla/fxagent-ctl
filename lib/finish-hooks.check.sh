@@ -50,6 +50,12 @@ g -C "$tmp/fz" add . && g -C "$tmp/fz" commit -qm one && g -C "$tmp/fz" update-r
 check "a copy by the frozen list on origin gets them too" "$(exp example/copy "$tmp/fz" | sed 's/|finish_approve.*//')" "$(all example/copy "$tmp/fz")"
 check "a repo in FXA_GATE_REPOS gets the gate hook" "finish_approve_functional_gate https://github.com/example/app/pull/7" "$(FXA_GATE_REPOS="mozilla/fxa example/app" all example/app "$tmp/plain" | tr '|' '\n' | grep gate)"
 
+# The gate itself: off by default, it never reads the token or calls CircleCI; with FXA_GATE_APPROVE=1 it goes on.
+gate() { ( eval "$(sed -n '/^finish_approve_functional_gate() {/,/^}/p' "$fxa")"; circleci_token() { echo asked >> "$tmp/tok"; }; curl() { echo called >> "$tmp/tok"; }
+  rm -f "$tmp/tok"; finish_approve_functional_gate https://github.com/mozilla/fxa/pull/7 2>&1 | grep -c 'waits for a maintainer'; [ -e "$tmp/tok" ] && echo token || echo none ) | paste -sd'|' -; }
+check "the gate waits for a maintainer by default, with no token read" "1|none" "$(unset FXA_GATE_APPROVE; gate)"
+check "FXA_GATE_APPROVE=1 lets the host go on" "0|token" "$(FXA_GATE_APPROVE=1 gate)"
+
 # The refusal names its check, for the fix run's end code.
 PIPE_REPO_SLUG=mozilla/fxa; _FINISH_CHECK_WHY=repo
 REFUSE=1 _finish_hook checks "$tmp/plain"; check "a frozen refusal fails the hook and names itself" "1|frozen" "$?|$_FINISH_CHECK_WHY"

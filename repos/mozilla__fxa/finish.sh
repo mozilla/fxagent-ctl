@@ -21,7 +21,7 @@ repo_finish_pr_body() { _finish_risk_section "$@"; }
 # repo_finish_pr_note <worktree> <base> <attached>   A line for the end of the PR body, or nothing.
 repo_finish_pr_note() { _finish_media_note "$@"; }
 
-# repo_finish_ci_gate <pr_url>   Approve the CI gate that holds the functional tests.
+# repo_finish_ci_gate <pr_url>   The CI gate that holds the functional tests: a maintainer approves it, or the host with FXA_GATE_APPROVE=1.
 repo_finish_ci_gate() { finish_approve_functional_gate "$@"; }
 
 # _finish_risk_section <worktree> <pr_body> <risk_notes>   The PR body with a ## Risk section after "This pull request",
@@ -133,6 +133,11 @@ _finish_media_note() {
 finish_approve_functional_gate() {
   local pr_url="${1:-}"
   [ -n "$pr_url" ] || return 0
+  # The gate runs agent code in CI beside CI's secrets, so a person approves it unless the operator says otherwise.
+  if [ "${FXA_GATE_APPROVE:-0}" != 1 ]; then
+    echo "The functional-tests gate waits for a maintainer: review the diff, then approve it in CircleCI: ${pr_url}" >&2
+    return 0
+  fi
 
   local token; token="$(circleci_token)"
   if [ -z "$token" ]; then

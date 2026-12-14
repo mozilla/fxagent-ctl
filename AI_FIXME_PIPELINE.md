@@ -418,8 +418,8 @@ a push.
    lose a PR that took 20 minutes to produce. Both failures are logged and ignored. `gh pr edit`
    is broken on this repo, because it queries a deprecated Projects-classic GraphQL field, so
    these use the REST endpoints.
-6. `finish_approve_functional_gate` polls CircleCI for up to 3 minutes, finds the on-hold
-   approval job matching `Functional`, and approves it.
+6. `finish_approve_functional_gate` leaves the on-hold functional-tests gate to a
+   maintainer. With `FXA_GATE_APPROVE=1` it finds the gate in CircleCI and approves it.
 7. `finish_watch_ci` waits for checks to attach, then polls until they settle.
 
 The launcher then exits. **On tart it does not stop the VM.** On gce it deletes the runner as
@@ -472,9 +472,9 @@ never reaches 15. On 2026-08-13 FXA-13034 sat at `ok=8 fail=2 running=0` because
 on a TS7030 error, and only 10 checks ever existed. Treat any `fail>0` with `running=0` as
 settled.
 
-**Every push resets the functional gate to `on_hold`.** The launcher approves it for the first
-PR. After any fix push, the pass must approve it again. `$CTL reconcile` approves a gate that it
-finds on hold.
+**Every push resets the functional gate to `on_hold`.** A maintainer approves it after a
+review, for the first push and for each later one. `$CTL reconcile` names a PR whose gate is on
+hold. `FXA_GATE_APPROVE=1` lets the host approve it.
 
 #### Stage 9: Human review
 

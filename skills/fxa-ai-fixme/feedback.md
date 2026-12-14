@@ -72,7 +72,7 @@ Procedure:
    `launched on`.** Never chain the records after `launch` with `;`. A refused launch (daily
    budget, disk floor, newtickets) records nothing: the comments stay unhandled for the next
    pass. Report the refusal under ⚠️. The same rule applies to `attempts KEY bump`.
-6. After the push, `deps.sh gate <pr>`. Every push resets the functional gate. The host
+6. Every push resets the functional gate. A maintainer approves it: never run `deps.sh gate`. The host
    re-requests Copilot's review on that push itself (`FXA_PR_COPILOT`, empty disables).
 7. `label KEY done` fires `thumbsup` on the recorded ids and clears them. A round whose handoff had no
    `feedback_summary` gets a "no summary" note on Jira that names its comments: report that ticket under ⚠️.

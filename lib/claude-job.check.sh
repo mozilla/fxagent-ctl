@@ -101,6 +101,7 @@ check "triage does not run precheck" "0" "$(wc -l < "$tmp/precheck-runs" | tr -d
 check "triage gets the prompt only" "Invoke /fxa-ai-fixme." "$(cat "$tmp/claude-in")"
 
 check "triage gets no MCP" "no" "$(grep -q -- --mcp-config "$tmp/claude-args" && echo yes || echo no)"
+check "a job may not approve a CI gate unless the host says so" "1|0" "$(grep -c 'disallowedTools Bash(\*deps.sh gate\*)' "$tmp/claude-args")|$(FXA_GATE_APPROVE=1 run 'reconcile: FXA-5 dead-runner' >/dev/null; grep -c disallowedTools "$tmp/claude-args")"
 
 # A pass reads Figma and Bugzilla through the gateway: a token for those two, expired when the run ends.
 rm -f "$tmp/claude-mcp"; run 'queue: FXA-2 new (run: ground FXA-2)' >/dev/null
