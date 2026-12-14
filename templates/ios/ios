@@ -55,6 +55,14 @@ q() { local a=""; for a in "$@"; do a="${a//$IOS_LOCAL_ROOT/$IOS_REMOTE_ROOT}"; 
 # pull <remote path> <local path>
 pull() { up >/dev/null && mkdir -p "$(dirname "$2")" && scp -q "${IN[@]}" "${IOS_MAC_USER}@127.0.0.1:$1" "$2"; }
 
+# pairing_scheme   Fennec's scheme with only the app and XCUITests in it: the full one also builds every unit test.
+pairing_scheme() {
+  perl -0pe 's{<BuildActionEntry.*?</BuildActionEntry>}{my $e=$&; $e =~ s/(buildForTesting\s*=\s*)"YES"/$1"NO"/ if $e =~ /buildForRunning\s*=\s*"NO"/; $e}gse;
+    s{<TestPlanReference.*?</TestPlanReference>}{my $e=$&; $e =~ /SyncIntegrationTestPlan/ ? $e : ""}gse;
+    s{<TestableReference.*?</TestableReference>}{my $e=$&; $e =~ /"XCUITests"/ ? $e : ""}gse' "$IOS_LOCAL_ROOT/$SCHEMES/Fennec.xcscheme"
+}
+SCHEMES=firefox-ios/Client.xcodeproj/xcshareddata/xcschemes
+
 case "$(basename "$0")" in
   xcrun)
     # simctl io <udid> screenshot <local path>: shoot on the Mac, then pull the file here.
@@ -76,10 +84,17 @@ case "$cmd" in
       "$IOS_LOCAL_ROOT/" "${IOS_MAC_USER}@127.0.0.1:${IOS_REMOTE_ROOT}/" ;;
   build)
     "$0" sync || exit 1
-    mac "sh ./bootstrap.sh >/tmp/fxa-ios-bootstrap.log 2>&1 || { tail -20 /tmp/fxa-ios-bootstrap.log; exit 1; }
-      xcodebuild build-for-testing -project firefox-ios/Client.xcodeproj -scheme Fennec -testPlan SyncIntegrationTestPlan \
-        -destination 'platform=iOS Simulator,id=$IOS_UDID' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -derivedDataPath build/dd \
-        > /tmp/fxa-ios-build.log 2>&1; rc=\$?; tail -25 /tmp/fxa-ios-build.log; exit \$rc" ;;
+    pairing_scheme | mac "cat > $SCHEMES/FennecPairing.xcscheme" || exit 1
+    # The simulator is off during the build: its first-boot work takes most of a new Mac's CPU.
+    mac "trap 'xcrun simctl bootstatus $IOS_UDID -b >/dev/null 2>&1 || echo \"the simulator did not boot again\"' EXIT
+      xcrun simctl shutdown '$IOS_UDID' 2>/dev/null
+      sh ./bootstrap.sh >/tmp/fxa-ios-bootstrap.log 2>&1 || { tail -20 /tmp/fxa-ios-bootstrap.log; exit 1; }
+      rm -f build/dd/Build/Products/*.xctestrun
+      for s in FennecPairing Fennec; do
+        xcodebuild build-for-testing -project firefox-ios/Client.xcodeproj -scheme \$s -testPlan SyncIntegrationTestPlan \
+          -destination 'platform=iOS Simulator,id=$IOS_UDID' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO -derivedDataPath build/dd \
+          > /tmp/fxa-ios-build.log 2>&1; rc=\$?; [ \$rc = 0 ] && break; echo \"scheme \$s: the build failed (\$rc)\"
+      done; tail -25 /tmp/fxa-ios-build.log; exit \$rc" ;;
   run) mac "$(q "$@")" ;;
   xctestrun)
     # IOSSupplicant checks the path with fs.existsSync on this side; every use of it goes to the Mac.

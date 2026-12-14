@@ -38,7 +38,7 @@ Print the verdict table it ends with.
     ios shot <png>             # screenshot the simulator to this runner
 
 Edit Firefox iOS in `~/firefox-ios` here, not on the Mac: `ios sync` overwrites the Mac's copy.
-A cold build takes about 4 minutes. The Mac is deleted when the run ends, so keep nothing there.
+A cold build takes about 3 minutes. The simulator is off during it. The Mac is deleted when the run ends, so keep nothing there.
 
 ## Record the flow
 

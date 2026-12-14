@@ -64,6 +64,32 @@ PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp" PlistBuddy -c 'Add :X string "a b"'
 check "PlistBuddy keeps its argument whole" 1 "$(tail -1 "$tmp/remote" | grep -c '/usr/libexec/PlistBuddy -c Add\\ :X\\ string\\ \\"a\\ b\\" /Users/runner/firefox-ios/x.xctestrun')"
 PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp" xcrun simctl terminate ABC-123 org.mozilla.ios.Fennec >/dev/null
 check "xcrun simctl passes through" 1 "$(tail -1 "$tmp/remote" | grep -c 'xcrun simctl terminate ABC-123 org.mozilla.ios.Fennec')"
+# ios build, with the Mac's tools faked: the simulator is off while Xcode builds, and on again after a pass or a fail.
+printf '#!/bin/bash\nexit 0\n' > "$tmp/bin/rsync"; chmod +x "$tmp/bin/rsync"
+sc="$tmp/tree/firefox-ios/Client.xcodeproj/xcshareddata/xcschemes"; mkdir -p "$sc"
+cat > "$sc/Fennec.xcscheme" <<'EOF'
+<BuildActionEntry buildForTesting = "YES" buildForRunning = "YES">Client</BuildActionEntry>
+<BuildActionEntry buildForTesting = "YES" buildForRunning = "NO">ClientTests</BuildActionEntry>
+<TestPlanReference reference = "UnitTest.xctestplan"></TestPlanReference>
+<TestPlanReference reference = "SyncIntegrationTestPlan.xctestplan"></TestPlanReference>
+<TestableReference><B BlueprintName = "ClientTests"></B></TestableReference>
+<TestableReference><B BlueprintName = "XCUITests"></B></TestableReference>
+EOF
+eval "$(sed -n '/^pairing_scheme() {/,/^}/p; /^SCHEMES=/p' "$here/../templates/ios/ios")"
+check "the pairing scheme keeps the app, the sync test plan and XCUITests only" \
+  'YES Client|NO ClientTests|SyncIntegrationTestPlan.xctestplan|XCUITests' \
+  "$(IOS_LOCAL_ROOT="$tmp/tree" pairing_scheme | sed -n 's/.*Testing = "\([A-Z]*\)".*>\(.*\)<\/Build.*/\1 \2/p; s/.*reference = "\(.*\)".*/\1/p; s/.*BlueprintName = "\(.*\)".*/\1/p' | paste -sd'|' -)"
+sed "s#^IOS_LOCAL_ROOT=.*#IOS_LOCAL_ROOT=$tmp/tree#" "$tmp/fxa-ios.env" > "$tmp/build.env"
+: > "$tmp/remote"; FXA_IOS_CONF="$tmp/build.env" PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp" ios build >/dev/null 2>&1
+mkdir -p "$tmp/fakemac"; printf '#!/bin/bash\necho "simulator $2" >> "%s"\n' "$tmp/order" > "$tmp/fakemac/xcrun"
+printf '#!/bin/bash\necho "build $5" >> "%s"\ncase " $GOOD " in *" $5 "*) exit 0 ;; esac; exit 65\n' "$tmp/order" > "$tmp/fakemac/xcodebuild"; chmod +x "$tmp/fakemac/"*
+b() { : > "$tmp/order"; printf 'exit %s\n' "$1" > "$tmp/fakemac/bootstrap.sh"
+  sed -n "/trap 'xcrun/,\$p" "$tmp/remote" | sed "s#.*&& trap#trap#; s#/tmp/fxa-ios#$tmp/fxa-ios#g" > "$tmp/build.sh"
+  ( cd "$tmp/fakemac" && GOOD="$2" PATH="$tmp/fakemac:$PATH" bash "$tmp/build.sh" >/dev/null 2>&1; echo "rc=$?" >> "$tmp/order" ); paste -sd'|' "$tmp/order"; }
+check "ios build turns the simulator off, builds, and boots it" "simulator shutdown|build FennecPairing|simulator bootstatus|rc=0" "$(b 0 'FennecPairing Fennec')"
+check "Fennec's own scheme is the fallback" "simulator shutdown|build FennecPairing|build Fennec|simulator bootstatus|rc=0" "$(b 0 Fennec)"
+check "a failed build boots the simulator too, and stays a failure" "simulator shutdown|build FennecPairing|build Fennec|simulator bootstatus|rc=65" "$(b 0 '')"
+check "so does a failed bootstrap" "simulator shutdown|simulator bootstatus|rc=1" "$(b 1 '')"
 # The Mac's allowlist: the package hosts and the CIDRs, no model host; mac-egress.sh refuses a bad entry.
 check "the Mac's allowlist has the build hosts and ranges" "github.com registry.npmjs.org 10.0.0.0/8" \
   "$(FXA_IOS_MAC_HOSTS='github.com registry.npmjs.org' FXA_EGRESS_CIDRS='10.0.0.0/8' _ios_mac_allow)"
