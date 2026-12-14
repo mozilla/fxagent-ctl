@@ -406,6 +406,8 @@ EOF2
           # FXA_NS_WORKSPACE=<tenant> vm.sh dev: the dev bot's iOS runs get a Mac in that Namespace workspace.
           [[ "${FXA_NS_WORKSPACE:-}" =~ ^tenant_[a-z0-9]+$ ]] && echo "echo FXA_NS_WORKSPACE=${FXA_NS_WORKSPACE} >> fxa-agent-bot/.env.devhost"
           [[ "${FXA_NS_MINUTES:-}" =~ ^[0-9]+$ ]] && echo "echo FXA_NS_MINUTES=${FXA_NS_MINUTES} >> fxa-agent-bot/.env.devhost"
+          # Live and dev run on one host, and each one's gc destroys the Macs with its own label that it does not know.
+          echo "echo FXA_NS_HOST_LABEL=fxa-dev >> fxa-agent-bot/.env.devhost"
           # FXA_DEV_TEAMS=1 vm.sh dev: the dev bot reads ~fxa/dev/teams and no bucket, so live never sees a team that only dev has.
           [ "${FXA_DEV_TEAMS:-}" = 1 ] && echo 'printf "FXA_TEAMS_DIR=%s\nFXA_TEAMS_URI=\n" "$D/teams" >> fxa-agent-bot/.env.devhost'
           # The dev controller's Jira calls go to the fake Jira, because the

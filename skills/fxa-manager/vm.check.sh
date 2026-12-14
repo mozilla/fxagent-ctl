@@ -55,6 +55,7 @@ rm "$P2/src/r/gone"; (cd "$P2/src" && tar -czf ../t2 r/keep)
 ( cd "$P2/dst" && tar -xzf ../t1 && dev_prune ../t1 && echo x > r/local && tar -xzf ../t2 && dev_prune ../t2 && : > ../bad && dev_prune ../bad )
 check "dev prune: removed file goes, kept and local files stay, a bad tarball changes nothing" "r/keep r/local|r/keep" \
   "$(cd "$P2/dst" && find r -type f | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')|$(cat "$P2/dst/.dev-files")"
+check "dev up gives the dev bot a Mac label of its own, so live's gc leaves dev's Macs alone" "1" "$(grep -c 'FXA_NS_HOST_LABEL=fxa-dev >> fxa-agent-bot/.env.devhost' "$(dirname "$0")/vm.sh")"
 # dev stop: every dev bot stops, also one that bot.pid does not name; the live bot (no .env.devhost) runs on.
 ( exec -a "node --env-file=.env.dev --env-file=.env.devhost src/app.js" sleep 30 ) & d1=$!
 ( exec -a "node --env-file=.env.dev --env-file=.env.devhost src/app.js" sleep 30 ) & d2=$!
