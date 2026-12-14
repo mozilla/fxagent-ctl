@@ -178,9 +178,9 @@ teams_validate() {
   local f="$1" name="${2:-}" builtin="" p
   [ -n "$name" ] || name="$(jq -r '.name // empty' "$f" 2>/dev/null)"
   _TEAMS_PY validate "$f" "$name" || return 1
-  # The built-in teams' Jira projects, so a record cannot take FxA's queue.
-  for p in "${SANDBOX_ROOT}"/profiles/*/profile.conf; do
-    p="$( ( pipeline_load "$(basename "$(dirname "$p")")" >/dev/null 2>&1 && printf '%s:%s' "${PIPE_JIRA_PROJECT:-$([ "$PIPE_PROFILE" = fxa ] && echo FXA)}" "$PIPE_PROFILE" ) )"
+  # The folder teams' Jira projects, so a record cannot take one's queue.
+  for p in $(pipeline_folder_teams); do
+    p="$( ( pipeline_load "$p" >/dev/null 2>&1 && printf '%s:%s' "${PIPE_JIRA_PROJECT:-}" "$PIPE_PROFILE" ) )"
     [[ "$p" =~ ^[A-Z][A-Z0-9]*: ]] && builtin="${builtin} ${p}"
   done
   FXA_BUILTIN_JIRA="$builtin" _TEAMS_PY unique "$f" "$FXA_TEAMS_DIR" || return 1

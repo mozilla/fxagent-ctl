@@ -14,6 +14,9 @@ export FXA_SESSION_DIR="${TMPDIR:-/tmp}/fxa-test-no-sessions-$$"  # a check that
 export FXA_SESSION_STORE_URI="" FXA_SESSION_BACKUP_URI="" FXA_DB_BACKUP_URI=""  # empty turns the bucket copies off
 unset ANTHROPIC_BASE_URL ANTHROPIC_API_KEY  # a Claude Code session sets them; the checks assert their own
 export FXA_TEAMS_DIR="${TMPDIR:-/tmp}/fxa-test-no-teams-$$"  # the real team records change what a check expects
+mkdir -p "$FXA_TEAMS_DIR" && cp lib/testdata/fxa-team.json "$FXA_TEAMS_DIR/fxa.json"  # FxA loads only from its record
+export FXA_VM_BACKEND=tart  # the record says gce, which needs a GCE project
+trap 'rm -rf "$FXA_TEAMS_DIR"' EXIT
 export FXA_NO_DOTENV=1  # the repo .env changes what a check expects
 
 # _tmo <cmd...>   FXA_CHECK_TIMEOUT=<s>: stop a command that hangs, with its whole process group (a child that

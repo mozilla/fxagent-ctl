@@ -142,6 +142,7 @@ def fixture(root, store):
     for p in ("fxa", "example", "quiet"):
         put(os.path.join(prof, p, "profile.conf"), "")
     put(os.path.join(st, "teams", "example-two.json"), "{}")
+    shutil.copy(os.path.join(os.path.dirname(CTL), "lib/testdata/fxa-team.json"), os.path.join(st, "teams", "fxa.json"))
     jsonl(os.path.join(st, "example", "agent-runs.jsonl"), [
         {"recorded_at": iso(NOW - 2 * D), "issue": "EX-1", "kind": "fix", "cost_usd": 2.5, "cost_source": "proxy", "wall_seconds": 300, "pr": PR + "103"}])
     # The team's own list: its repo's #102 is not FxA's, and FxA's #103 (its run's PR) is listed once.
@@ -160,7 +161,7 @@ def fixture(root, store):
     put(os.path.join(bin_, "gh"), "#!/bin/sh\nexit 1\n")
     os.chmod(os.path.join(bin_, "gh"), 0o755)
     # FXA_NO_DOTENV: a checkout's .env (a team record, FXA_DB) must not reach the fixture's ctl, as in CI.
-    env = {"PATH": bin_ + os.pathsep + os.environ.get("PATH", ""), "HOME": home, "LC_ALL": "C", "TMPDIR": root, "FXA_NO_DOTENV": "1",
+    env = {"PATH": bin_ + os.pathsep + os.environ.get("PATH", ""), "HOME": home, "LC_ALL": "C", "TMPDIR": root, "FXA_NO_DOTENV": "1", "FXA_VM_BACKEND": "tart",
            "FXA_FIXME_STATE": ps, "FXA_FIXME_RUNS": os.path.join(ps, "agent-runs.jsonl"), "FXA_SESSION_DIR": sd,
            "FXA_LLM_PROXY_DIR": proxy, "FXA_ERRORS_FILE": errs, "FXA_MEMORY_LOG": os.path.join(st, "memory.jsonl"),
            "FXA_PROFILES_DIR": prof, "FXA_TEAMS_DIR": os.path.join(st, "teams"), "FXA_DB": db, "FXA_SESSION_MAX": "3",

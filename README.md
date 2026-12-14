@@ -230,7 +230,7 @@ launch, and every read of the slot pulls the runner's tree back first, so
 and `alive` work unchanged.
 
 On GCE a pass may launch up to `PIPE_MAX_LAUNCHES_GCE` tickets (8 by default,
-in `pipelines/fxa-ai-fixme.conf`) and the worktree pool grows to match: `freeslots`
+from `caps.runners` in the team's record) and the worktree pool grows to match: `freeslots`
 lists slots that do not exist yet and `launch` creates them. A slot without
 `node_modules` is about 1.8 GB. On Tart the cap stays at one launch per pass.
 On GCE the runner is deleted as soon as the PR is open: the branch is on
@@ -390,7 +390,7 @@ macOS Host (32GB RAM)
 ### Pipeline Commands
 
 These drive an autonomous ticket-to-PR pipeline. Settings come from
-`pipelines/<name>.conf`; pick one with the global flag `--pipeline <name>` before the
+the team's record; pick one with the global flag `--pipeline <name>` before the
 command. They are read-only unless marked WRITE. Nothing here merges or approves a PR.
 
 See [AI_FIXME_PIPELINE.md](AI_FIXME_PIPELINE.md) for the lifecycle these commands drive.
@@ -758,8 +758,6 @@ fxa-sandbox-ctl/               # Repo root
 │   ├── agent-startup.sh         # VM entrypoint template
 │   ├── handoff.schema.json      # Schema of .fxa-auto-done.json
 │   └── inbox-viewer.html        # Email inbox viewer (served at /__inbox)
-├── pipelines/
-│   └── fxa-ai-fixme.conf        # Repo, label family, pool state, telemetry paths
 ├── dashboard/
 │   ├── server.py                # Serves the snapshot as a live status page
 ├── docs/                        # Architecture, flows and glossary (start at docs/README.md)

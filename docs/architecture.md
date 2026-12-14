@@ -189,7 +189,7 @@ All state is on the host that runs the controller. Nothing durable is on a runne
 The GCS state bucket also holds a mirror of the pipeline state (pushed at each `unlock`,
 `pipeline_state_push`), the pause marker (`PIPE_PAUSE_URI`), a backup of the store (`db_backup`)
 and a backup of the session folder (`session_backup`). The bucket name comes from the GCE project in
-`.env`; it is never written in the repo (`profiles/fxa/profile.conf`).
+`.env`; it is never written in the repo.
 
 State files have many writers. Before you change how code reads one, find every writer of it
 (rule 6 in `skills/fxa-ctl-dev/SKILL.md`).
@@ -199,9 +199,8 @@ State files have many writers. Before you change how code reads one, find every 
 - A **team record** is one JSON object in the state bucket. `lib/team_record.py` validates it and
   maps it to `KEY<TAB>VALUE` lines. `_pipeline_load_record` in `lib/pipeline.sh` sets each key from
   an allowlist. A record is never sourced as code.
-- A **folder team** has `profiles/<name>/profile.conf`. Only `profiles/fxa/` has one now.
-  `pipelines/fxa-ai-fixme.conf` is a symlink to it, so `--pipeline fxa-ai-fixme` still works.
-- FxA also has a record `fxa`. The conf decides unless the host sets `FXA_FXA_RECORD=1`
+- A **folder team** has `profiles/<name>/profile.conf`. No team has one now.
+- FxA loads from the record `fxa`, and `--pipeline fxa-ai-fixme` is an alias of it
   (`skills/fxa-ctl-dev/SKILL.md`, "FxA as a team record").
 - Each save of a record checks the team's saved routines against the new record (`routines_broken_by`). A change
   that stops a routine is refused, with the reason. `profile set ... --force` on the CLI saves it.

@@ -62,7 +62,7 @@ The system is four parts. Only one of them lives in this repository.
   ┌────────────────────────────▼────────────────────────────────────┐
   │ ORCHESTRATOR       this repository                              │
   │                      fxa-sandbox-ctl  CLI entry point           │
-  │                      pipelines/*.conf what is repo-specific     │
+  │                      lib/teams.sh     team records: repo facts  │
   │                      lib/pipeline.sh  pass state, lock, skips   │
   │                      lib/jira.sh      queue, labels, tickets    │
   │                      lib/github.sh    PR state, review comments │
@@ -938,9 +938,9 @@ slot holds only its last run's copy, and the Cloud Storage mirror leaves the arc
 
 A team adopting this pipeline must change or re-home each item below.
 
-### One file to edit
+### One record to edit
 
-Everything repo-specific is in `pipelines/fxa-ai-fixme.conf`. Copy it, change the values, and
+Everything repo-specific comes from the team's record. Create a record, set the values, and
 select it with `fxa-sandbox-ctl --pipeline <name>`.
 
 | Setting | Note |
@@ -981,7 +981,7 @@ go into a public PR. A profile with no Jira project has no queue.
 One thing then needs attention:
 
 **The repository.** `PIPE_REPO_SLUG` is fixed per pipeline. A project whose work lands in a
-different repo needs its own `pipelines/*.conf`, not just a label.
+different repo needs its own team record, not just a label.
 
 Branch naming used to be the other one. There were two generators: `worktree_branch_for` in this
 repo lowercased the key, and the skill's `branch_for` also prefixed `fxa-`. They agreed on FXA

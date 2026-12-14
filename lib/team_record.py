@@ -148,10 +148,7 @@ def check(rec, name=None):
     else:
         if name is not None and n != name:
             bad.append(f"name {n!r} does not match the record's file name {name!r}")
-        # pipeline_load reads pipelines/<name>.conf before a record, so an alias name would load that team.
-        aliases = {f[:-5] for f in os.listdir(os.path.join(REPO, "pipelines")) if f.endswith(".conf")} if os.path.isdir(os.path.join(REPO, "pipelines")) else set()
-        # The fxa folder and the fxa record are the same team.
-        reserved = RESERVED | aliases | (set(os.environ.get("FXA_RESERVED_TEAMS", "").split()) - {"fxa"})
+        reserved = RESERVED | set(os.environ.get("FXA_RESERVED_TEAMS", "").split())
         if n in reserved:
             bad.append(f"name {n!r} is reserved (a built-in team, or a folder the host keeps under ~/.claude/state)")
         # A non-active fxa record stops every FxA routine, and its admins replace the bot's env list.

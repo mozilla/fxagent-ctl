@@ -35,8 +35,9 @@ printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"; chmod +x "$tmp/bin/sleep"
 T=1792414800   # Monday 2026-10-19 09:00 in New York
 ctl() { ( cd "$root" && env PATH="$tmp/bin:$PATH" TMPDIR="$tmp" HOME="$tmp/home" FXA_DB="$tmp/fxa.db" FXA_DB_BACKUP_URI="" FXA_TEAMS_DIR="$tmp/teams" \
   FXA_SESSION_DIR="$tmp/sessions" FXA_LLM_PROXY_DIR="$tmp/proxy" FXA_FIXME_STATE="$tmp/state" FXA_BOT_ENV="$tmp/bot.env" \
-  FXA_ERRORS_FILE="$tmp/errors.jsonl" FXA_GCE_PROJECT="" FXA_SESSIONS_PAUSE_URI="" FXA_SESSION_STORE_URI="" FXA_SESSION_BACKUP_URI="" \
+  FXA_ERRORS_FILE="$tmp/errors.jsonl" FXA_GCE_PROJECT="" FXA_VM_BACKEND=tart FXA_SESSIONS_PAUSE_URI="" FXA_SESSION_STORE_URI="" FXA_SESSION_BACKUP_URI="" \
   FXA_TEAM_ACTOR=admin@example.com FXA_ROUTINE_NOW="${NOW:-$T}" ./fxa-sandbox-ctl "$@" ); }
+cp "$root/lib/testdata/fxa-team.json" "$tmp/teams/fxa.json"
 ctl db init >/dev/null 2>&1
 mk() { sqlite3 "$tmp/fxa.db" "INSERT INTO routines (team, data) VALUES ('fxa', json('$(jq -cn --arg s "$1" '{name: "Code review", template: "code-review",
   prompt: "x", schedule: $s, zone: "America/New_York", repos: ["mozilla/fxa"], channel: "C0OWN00", mode: "report", max_usd: 5, skip_no_commits: true, env: "live"}')')); SELECT last_insert_rowid();"; }

@@ -883,7 +883,7 @@ routines_broken_by() {
       printf '%s' "$row" > "$d/r.json"
       side=new why="$(FXA_TEAMS_DIR="$d/new"; _routine_recheck "$team" "$d/r.json")"
       [ -n "$why" ] || continue
-      side=old; [ "$why" = "$(_routine_recheck "$team" "$d/r.json")" ] || printf '%s: %s\n' "$(jq -r '.name // "?"' "$d/r.json")" "$why"
+      side=old; [ "$why" = "$(_routine_recheck "$team" "$d/r.json")" ] || printf '%s: %s\n' "$(jq -r '.name // "?"' "$d/r.json")" "${why#the routine no longer passes its checks: }"
     done < <(jq -r '.[].data | fromjson | tojson' <<< "$rows")
   ) || { rm -rf "$d"; echo "ERROR: could not check the routines of team ${team}" >&2; return 1; }
   rm -rf "$d"

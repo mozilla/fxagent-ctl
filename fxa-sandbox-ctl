@@ -147,7 +147,7 @@ SESSION COMMANDS (owner-steered, no Jira, no pool slot, gce only; pass --backend
                                thread text, transcripts, patches, media; prints the deleted keys
 
 PIPELINE COMMANDS:
-  Drive a ticket-to-PR pipeline. Settings come from pipelines/<name>.conf;
+  Drive a ticket-to-PR pipeline. Settings come from the team's record;
   pick one with the global flag `--pipeline <name>` before the command.
   Read-only unless marked WRITE. Nothing here merges or approves a PR.
 
@@ -3679,6 +3679,7 @@ main() {
                         done | jq -cs . ;;
                   # Every profile: only assignments, and no key that the code never reads (a typo).
                   lint) local f k rc=0; for f in "${SCRIPT_DIR}"/profiles/*/profile.conf; do
+                          [ -f "$f" ] || continue
                           pipeline_conf_lint "$f" || rc=1
                           # The team rules go in every runner's CLAUDE.md, which loads on every turn.
                           [ "$(_fsize "$(dirname "$f")/CLAUDE.md" 2>/dev/null || echo 0)" -le 8192 ] \

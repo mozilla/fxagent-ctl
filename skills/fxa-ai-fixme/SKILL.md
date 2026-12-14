@@ -4,7 +4,7 @@ One **pass** = reconcile the tickets in flight, then fill free pool slots from t
 never waits on a VM or on CI. **You never merge.** Idempotent, safe to run every 15 minutes.
 
 Toolkit: `fxa-sandbox-ctl`. Set `CTL=~/Desktop/working2/fxa-sandbox-ctl/fxa-sandbox-ctl`.
-Settings live in that repo's `pipelines/fxa-ai-fixme.conf`. This skill is a symlink to
+Settings live in the team record `fxa` (`$CTL profile get fxa`). This skill is a symlink to
 `skills/fxa-ai-fixme/` in that repo. `INCIDENTS.md` beside it records why each rule exists;
 read the matching section only when you hit that situation. Three parts sit in their own files:
 read `launch.md` before you ground or launch, `admission.md` before you launch or skip a queued
