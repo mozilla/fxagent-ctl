@@ -3609,12 +3609,20 @@ _profile_env() {
   } | LC_ALL=C sort
 }
 
-# _profile_from_args <args>   The profile named by the first session record in the
-# arguments that has one: a new session's own key has no record yet, and a resume
-# names the session it resumes. Empty for none or an old record.
+# _profile_from_args <command> <args>   The profile that the command's session record names; empty for none or
+# an old record. Only the places that hold a session key count: a name or a message can look like a key, and it
+# must not pick the team.
 _profile_from_args() {
-  local a p
-  for a in "$@"; do
+  local a="" p="" flag="" prev="" keys=()
+  case "${1:-}" in
+    task) flag=--resume-from ;; # a new session's own --id has no record yet
+    finish|routine) flag=--session ;;
+    session) keys=("${3:-}"); [ "${2:-} ${3:-}" != "interrupt --tool" ] || keys=("${4:-}"); [ "${2:-}" != jira-draft ] || flag=--as ;;
+    *) keys=("${2:-}") ;;
+  esac
+  # The value right after the flag. A name that is itself the flag's text has another flag after it, never a key.
+  [ -z "$flag" ] || for a in "$@"; do [ "$prev" != "$flag" ] || keys+=("$a"); prev="$a"; done
+  for a in ${keys[@]+"${keys[@]}"}; do
     [[ "$a" =~ ^agent-[a-z0-9]{4,12}$ ]] || continue
     p="$(jq -r '.profile // empty' "$(_session_file "$a")" 2>/dev/null || true)"
     [ -n "$p" ] && { echo "$p"; return 0; }

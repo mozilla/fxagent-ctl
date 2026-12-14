@@ -83,6 +83,17 @@ echo '{"key":"agent-old1"}' > "$SESSION_DIR/agent-old1.json"
 check "a session key's record sets the profile" "monitor" "$(_profile_from_args session-finish agent-mon1 --pr)"
 check "a resume takes the resumed session's profile" "monitor" "$(_profile_from_args task --source slack --id agent-new9 --resume-from agent-mon1)"
 check "an old record, or no key, keeps the default" "|" "$(_profile_from_args turn agent-old1)|$(_profile_from_args queue)"
+check "a steer, a finish, a routine result, a tool interrupt and a draft under the thread's key load the record's profile" "monitor monitor monitor monitor monitor" \
+  "$(echo $(_profile_from_args steer agent-mon1 --message-file /f) $(_profile_from_args finish --session agent-mon1 --no-pr) $(_profile_from_args routine done 7 --state ok --session agent-mon1) \
+    $(_profile_from_args session interrupt --tool agent-mon1) $(_profile_from_args session jira-draft agent-new9 --stdin --as agent-mon1))"
+# A Slack display name can look like another team's session key: it must not pick the team.
+echo '{"key":"agent-fxa1","profile":"fxa"}' > "$SESSION_DIR/agent-fxa1.json"
+check "a name shaped like a key does not set a new session's profile" "||" \
+  "$(_profile_from_args task --source slack --id agent-new9 --owner U1 --owner-name agent-mon1 --owner-image x)|$(_profile_from_args task --id agent-new9 --asker-name agent-mon1)|$(_profile_from_args task --id agent-new9 --owner-name --resume-from --asker-name agent-mon1)"
+check "a name shaped like a key does not beat the session's own record" "fxa fxa" \
+  "$(echo $(_profile_from_args task --id agent-new9 --resume-from agent-fxa1 --owner-name agent-mon1) $(_profile_from_args steer agent-fxa1 --from-name agent-mon1))"
+check "nor when the session has an old record or none" "|||" \
+  "$(_profile_from_args steer agent-old1 --from-name agent-mon1)|$(_profile_from_args session confirm agent-old1 n s allow agent-mon1)|$(_profile_from_args session jira-file agent-new9 s U1 agent-mon1)|$(_profile_from_args session jira-undo agent-new9 FXA-1 agent-mon1)"
 
 # A child must not take the repo its parent's load exported; a repo set by hand still wins.
 child_repo() { ( export HOME="$tmp/home" FXA_REPO="$1" _FXA_REPO_LOADED="$2"; SANDBOX_ROOT="$tmp/r"; _FXA_PIPELINE_LOADED=
