@@ -2694,8 +2694,8 @@ cmd_task() {
   [ -n "$resume_from" ] && session_set "$key" resume_from "$resume_from"
   # The resumed transcript holds what the earlier session read, so its taint carries over.
   [ -n "$resume_from" ] && [ "$(session_get "$resume_from" untrusted 2>/dev/null || true)" = 1 ] && session_set "$key" untrusted 1
-  # A team admin's own words for the boot turn (turn 0). A resume is a new key: it copies no earlier words.
-  words_add "$key" "$words" 0 || echo "WARN: ${key}: could not record the admin's words" >&2
+  # A team admin's own words for the boot turn. A resume is a new key: it copies no earlier words.
+  words_add "$key" "$words" "$(words_turn "$key")" || echo "WARN: ${key}: could not record the admin's words" >&2
   [ -z "$rround" ] || session_set "$key" cap_usd "$rround"
   if [ -n "$thread" ]; then
     session_set "$key" thread "$thread"

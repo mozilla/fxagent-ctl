@@ -24,7 +24,7 @@ words_queue() {
   esac
 }
 
-# words_turn <key>   The id of the turn that runs now (the boot turn is 0).
+# words_turn <key>   The id of the turn that runs now (the boot turn is 1).
 words_turn() { local n; n="$(session_get "$1" turns 2>/dev/null || true)"; [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo 0; }
 
 # words_match <key> <turn> <action> <token>...   Prints "<user> <clause hash>" and records the use when one
