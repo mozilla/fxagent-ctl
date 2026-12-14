@@ -50,6 +50,8 @@ _fc_owns() {
   [ -f "${LOG_DIR}/$1.zone" ] && return 1
   # An Android run needs KVM inside the runner, which a Firecracker guest does not have.
   [ "${FXA_GCE_NESTED:-}" = 1 ] && return 1
+  # An iOS run's content server starts with its own pairing settings; a slot's is already up without them.
+  [ "${FXA_IOS:-}" = 1 ] && return 1
   # A team with its own image: the slots are snapshots of the base image.
   [ "${FXA_TEAM_IMAGE:-}" = 1 ] && return 1
   # A team with no FxA stack: a slot has the FxA stack up, on ports the team's own services need.

@@ -79,7 +79,15 @@ _ios_mark() {
   vm_exec "$1" sudo bash -c "install -d -m 755 /run/fxa-ios; rm -f /run/fxa-ios/ready /run/fxa-ios/failed; echo '$t' | base64 -d > /run/fxa-ios/$2; chmod 644 /run/fxa-ios/$2" || true
 }
 
-ios_firewall_done() { [ "${FXA_IOS:-}" = 1 ] && touch "${LOG_DIR}/$1.fw-ok"; return 0; }
+# The content server's pairing settings go in before the stack starts (fxa-start inherits them): v2, and the
+# URL scheme of a local Firefox iOS build, whose version the server must not refuse.
+ios_firewall_done() {
+  [ "${FXA_IOS:-}" = 1 ] || return 0
+  vm_exec "$1" sudo bash -c "grep -q '^export PAIRING_VERSION=2 PAIRING_IOS' /etc/agent-env.sh \
+    || echo 'export PAIRING_VERSION=2 PAIRING_IOS_URL_SCHEME=fennec PAIRING_V2_MIN_VERSION_IOS=0' >> /etc/agent-env.sh" \
+    || echo "WARN: the pairing settings did not reach the runner; the iOS pairing spec will fail" >&2
+  touch "${LOG_DIR}/$1.fw-ok"
+}
 
 # ios_boot_bg <runner>   Detached: the Mac's create takes minutes, and the runner boots meanwhile.
 ios_boot_bg() {

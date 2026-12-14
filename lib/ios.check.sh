@@ -108,4 +108,10 @@ check "a root program that the user can replace is a failure" "FAILED: runner ca
 check "sudo that still works is a failure" "FAILED: runner still has sudo rc=1" "$(egress nodrop | tr '\n' ' ' | sed 's/ $//')"
 check "pf that is not enabled is a failure" "FAILED: pf is not enabled rc=1" "$(egress pfoff | tr '\n' ' ' | sed 's/ $//')"
 check "no sudo in the helper or the verify script" 0 "$(cat "$here/../templates/ios/ios" "$here/../skills/ios-verify/verify.sh" | grep -cw sudo)"
+
+# The stack's pairing settings reach the runner before the wiring may start, and only for an iOS run.
+vm_exec() { echo "$*" >> "$tmp/fwd"; }
+LOG_DIR="$tmp" FXA_IOS="" ios_firewall_done plain; check "another run gets no pairing settings" "no" "$([ -e "$tmp/fwd" ] && echo yes || echo no)"
+LOG_DIR="$tmp" FXA_IOS=1 ios_firewall_done r9; check "an iOS run gets the pairing settings" "1 yes" "$(grep -c 'PAIRING_IOS_URL_SCHEME=fennec' "$tmp/fwd") $([ -e "$tmp/r9.fw-ok" ] && echo yes)"
+check "an iOS run is not a Firecracker slot" "1 0" "$(pat='/^_fc_owns() {/,/^}/p'; eval "$(sed -n "$pat" "$here/vm-firecracker.sh")"; LOG_DIR="$tmp"; FXA_IOS=1 _fc_owns agent-x; a=$?; FXA_IOS="" _fc_owns agent-x; echo "$a $?")"
 exit "$fail"

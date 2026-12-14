@@ -1524,8 +1524,8 @@ session_media() {
 _session_wants_stack() {
   # A team with no FxA stack has nothing to start.
   [ "${PIPE_NO_STACK:-}" = 1 ] && return 1
-  # An Android run pairs against the stack, whatever the request says.
-  [ "${FXA_ANDROID:-}" = 1 ] && return 0
+  # An Android or iOS run pairs against the stack, whatever the request says.
+  [ "${FXA_ANDROID:-}${FXA_IOS:-}" = 1 ] && return 0
   # profile test: a team's stack must come up, though its prompt asks for nothing.
   [ "${FXA_SESSION_STACK:-}" = 1 ] && return 0
   grep -qiE 'screenshot|video|record|visual|look(s)? like|page|button|\bui\b|render|layout|style|css|storybook' \
