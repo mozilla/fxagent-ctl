@@ -4,7 +4,7 @@ import { pipeSnap, sessHeads, statsBounds } from '../../model';
 import { AGENTS, type J, LIVE_SESSION, memo, SS, STATS, TEAMS } from '../../model/base';
 import { pipe } from '../../model/pipeline';
 import {
-  ageOf, answerRows, bootFailed, chainOf, convTitle, fixGated, isFix, ownerName, SESS_STATES, sessDay, sessRoutine, sessStatus, sessUsd,
+  ageOf, answerRows, bootFailed, chainOf, convTitle, fixGated, ownerName, runLabel, SESS_STATES, sessDay, sessRoutine, sessStatus, sessUsd,
 } from '../../model/sessions';
 import { TEAM_RE } from '../../router';
 import type { Session, Store } from '../../store/types';
@@ -106,8 +106,8 @@ export const sideGroups = memo((s) => [s.sessions, s.feeds.agents, s.feeds.stats
   const items = tabList(s).map((x) => {
     const [st] = sessStatus(x), c = chainOf(x, all).reduce((n, y) => n + (sessUsd(s, y) || 0), 0), pr = convPr(s, x), gate = fixGated(s, x);
     return {
-      day: sessDay(x.created), id: x.key, d: isLive(x) ? 'live' : bootFailed(x) ? 'bad' : '', t: isFix(x) ? sessRoutine(s, x) : convTitle(s, x), tip: stamp(x.created),
-      m: [c && !gate ? usd(c) : '', isFix(x) ? '' : sessRoutine(s, x) || (o ? '' : ownerName(s, x)), ageOf(x.created), tab === 'live' ? st : bootFailed(x) ? 'boot failed' : '',
+      day: sessDay(x.created), id: x.key, d: isLive(x) ? 'live' : bootFailed(x) ? 'bad' : '', t: runLabel(x, false) ? sessRoutine(s, x) : convTitle(s, x), tip: stamp(x.created),
+      m: [c && !gate ? usd(c) : '', runLabel(x, false) ? '' : sessRoutine(s, x) || (o ? '' : ownerName(s, x)), ageOf(x.created), tab === 'live' ? st : bootFailed(x) ? 'boot failed' : '',
         pr && !gate ? `PR ${pr.state ? pr.state.toLowerCase() : '#' + pr.n}` : ''],
       // A gated fix is found by its key only: its request is a team admin's.
       find: gate ? x.key : `${x.key} ${ownerName(s, x)} ${chainOf(x, all).map((y) => y.request ?? '').join(' ')}`,

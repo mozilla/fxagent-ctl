@@ -74,6 +74,8 @@ class Session(_Session, total=False):
     fix_pr: Any
     fix_run: bool
     fix_trigger: Any
+    goal: Any
+    goal_run: bool
     handoff: Any
     idle_s: Any
     jira: Any

@@ -8,9 +8,9 @@ import { Overview } from './Overview';
 import { Settings } from './Settings';
 import { useTs } from './state';
 
-// Routines and Memory are admin tabs: they load in their own chunks when opened.
-const RoutinesTab = lazy(() => import('./routines')), MemoryTab = lazy(() => import('./memory'));
-const TABS = [['overview', 'Overview'], ['routines', 'Routines'], ['memory', 'Memory'], ['settings', 'Settings']] as const;
+// Goals, Routines and Memory are admin tabs: they load in their own chunks when opened.
+const RoutinesTab = lazy(() => import('./routines')), MemoryTab = lazy(() => import('./memory')), GoalsTab = lazy(() => import('./goals'));
+const TABS = [['overview', 'Overview'], ['goals', 'Goals'], ['routines', 'Routines'], ['memory', 'Memory'], ['settings', 'Settings']] as const;
 
 export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
   const ts = useApp((s) => TEAMS(s)?.teams), admin = useApp((s) => teamAdmin(s, p)), r = useApp((s) => rtSum(s, p));
@@ -26,9 +26,9 @@ export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
   }
   if (!t) return <div className="tpage"><h2 className="th" id="team-h" tabIndex={-1}>No team {p}</h2><p className="tsub">It may have been deleted. <a className="lnk" href="#teams">All teams</a></p></div>;
   const draft = teamDraftOf(t), rec = R?.rec ?? null, base = `#teams/${t.profile}`;
-  // A draft has no Overview and no Memory: nothing runs for it yet.
-  const tab = draft && (want === 'overview' || want === 'memory') ? 'settings' : want;
-  const tabs = draft ? [TABS[3], TABS[1]] : TABS;
+  // A draft has no Overview, Goals or Memory: nothing runs for it yet.
+  const tab = draft && want !== 'routines' ? 'settings' : want;
+  const tabs = draft ? [TABS[4], TABS[2]] : TABS;
   const st = rec?.status ?? t.access?.status;
   const stateTag = (running || feedRun) && admin ? <Tag label="testing" tone="info" run live />
     : !t.access?.record ? <Tag label={teamAccess(t)[0]} tone={teamLevel(t) || 'ok'} />
@@ -40,6 +40,7 @@ export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
   const gate = (text: string) => <Card><p>{text}</p></Card>;
   const body = t.load_error ? <Card><p>profile.conf did not load. Check it with <span className="mono">fxa-sandbox-ctl --pipeline {t.profile} profile show</span></p></Card>
     : tab === 'routines' ? (admin ? <>{draft && <Card flat><p className="hint">Routines run only when the team is active.</p></Card>}<RoutinesTab team={t} /></> : gate('Only a team admin can see and change routines.'))
+    : tab === 'goals' ? (admin ? <GoalsTab key={p} team={p} /> : gate('Only a team admin can see and change goals.'))
     : tab === 'memory' ? (admin ? <MemoryTab team={t} /> : gate('Only a team admin can see and change team memory.'))
     : tab === 'settings' ? <Settings t={t} />
     : <Overview t={t} />;
@@ -55,6 +56,7 @@ export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
           <a key={k} href={`${base}${k === 'overview' ? '' : `/${k}`}`} aria-current={tab === k ? 'page' : undefined}>
             {l}
             {k === 'settings' && draft && <span className="n">1 step left</span>}
+            {k === 'goals' && r?.goals && <>{!!r.goals.live && <span className="n">{r.goals.live} at work</span>}{!!r.goals.needs && <span className="n bad">{r.goals.needs} need{r.goals.needs === 1 ? 's' : ''} you</span>}</>}
             {k === 'routines' && r && <><span className="n">{r.routines}</span>{!!r.failed && <span className="n bad">{r.failed} failed</span>}</>}
           </a>
         ))}

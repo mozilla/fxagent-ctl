@@ -3,7 +3,7 @@ import type { Prefs, StatsFilter, Theme } from './types';
 
 export const SF_DEFAULT: StatsFilter = { range: '30d', from: '', to: '', src: 'all', kind: 'all', model: 'all', team: 'all', q: '' };
 const RANGES = ['today', 'yesterday', '7d', '30d', '90d', 'month', 'lastmonth', 'all', 'custom'];
-const SRCS = ['all', 'pipeline', 'slack', 'answer', 'pass', 'depfix'];
+const SRCS = ['all', 'pipeline', 'slack', 'goal', 'answer', 'pass', 'depfix'];
 const KINDS = ['all', 'fix', 'feedback', 'rebase', 'pass', 'triage', 'session', 'answered', 'upgraded', 'not recorded'];
 const TEAM = /^[a-z][a-z0-9-]{1,30}$/, DAY = /^\d{4}-\d{2}-\d{2}$/;
 

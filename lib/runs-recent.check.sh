@@ -77,6 +77,10 @@ check("a dependency fix for a team admin: its PR, trigger and actor", ("Dependen
 check("a dependency fix for a non-admin: only that it ran, with no PR, team, cost or fix fields", ("Dependency fix", "", None, "", None, None, "depfix", True),
       (lambda x: (x["title"], x["key"], x["pr_number"], x["team"], x["usd"], x.get("fix_pr"), x["src"], x["routine"]))(rr(False)[0]))
 check("a dependency fix is in Recently completed and on the routine filter", (1, 1), (len(rr(True, True)), len(rr(True, False, "routine"))))
+json.dump({"key": "agent-goal01", "routine_run": 8, "goal": "g-8", "pr_url": "https://github.com/example/app/pull/7"}, open(t + "/sess/agent-goal01.json", "w"))
+fx = [dict(fx[0], src="goal", key="agent-goal01")]
+check("a goal for a team admin: its id and its PR in its own repo", ("Goal g-8", "https://github.com/example/app/pull/7", "pr"), (lambda x: (x["title"], x["pr_url"], x["outcome"]))(rr(True, True)[0]))
+check("a goal for a non-admin: only that it ran", ("Goal", "", None, "", None, "goal"), (lambda x: (x["title"], x["key"], x["pr_url"], x["team"], x["usd"], x["src"]))(rr(False)[0]))
 # Another team's run: not in the FxA snapshot, so its own PR link and GitHub give the number, title and merged state.
 calls = []
 class Done: stdout = "fix(syncstorage): keep modified\tmerged\n"

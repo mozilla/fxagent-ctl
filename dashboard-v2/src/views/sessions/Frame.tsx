@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { mdHtml, short, stamp } from '../../format';
 import type { State } from '../../live/reducers';
 import { SS } from '../../model/base';
-import { chainOf, convTitle, fixGated, sessStatus } from '../../model/sessions';
+import { chainOf, convTitle, fixGated, runLabel, sessStatus } from '../../model/sessions';
 import { readHistory } from '../../store';
 import type { Session } from '../../store/types';
 import { Dot, EmptyBox, Tag } from '../../ui';
@@ -18,7 +18,7 @@ export function SessFrame({ s }: { s: State }) {
       <div className="sxbar" id="sx-bar">{x && <Bar s={s} x={x} gated={gated} />}</div>
       <div className="sxbody">
         <div className="convo">
-          {gated ? <EmptyBox>Dependency fix. Only a team admin can see its PR, trigger, cost and conversation.</EmptyBox>
+          {gated ? <EmptyBox>{runLabel(x!, false)}. Only a team admin can see its PR, trigger, cost and conversation.</EmptyBox>
             : x ? <><Outcome s={s} x={x} /><Thread s={s} x={x} /></>
             : <EmptyBox>No {tab} session.{tab !== 'stopped' && <> <a className="text-link" href="#sessions/stopped">See stopped sessions</a></>}</EmptyBox>}
         </div>
@@ -31,7 +31,7 @@ export function SessFrame({ s }: { s: State }) {
 function Bar({ s, x, gated }: { s: State; x: Session; gated: boolean }) {
   const now = useNow();
   const [st, tone] = sessStatus(x);
-  if (gated) return <><Dot tone={TONE_OF[tone]} label={st} /><h2 className="sxt">Dependency fix</h2><span className="sxm">{st}</span></>;
+  if (gated) return <><Dot tone={TONE_OF[tone]} label={st} /><h2 className="sxt">{runLabel(x, false)}</h2><span className="sxm">{st}</span></>;
   const title = convTitle(s, x), p = pauseIn(s, x, now), link = barLink(s, x);
   return (
     <>

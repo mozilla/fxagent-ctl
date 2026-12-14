@@ -91,9 +91,9 @@ export function BootSteps({ steps }: { steps: { step: string; s: number | null }
   );
 }
 
-const SRC_COLOR: Record<string, string> = { pipeline: 'fill-chart-1', slack: 'fill-chart-3', routine: 'fill-chart-2', depfix: 'fill-chart-5' };
-const SRC_WORD: Record<string, string> = { pipeline: 'pipeline', slack: 'Slack', routine: 'routine', depfix: 'dependency fix' };
-const srcOf = (r: J) => (r.src === 'pipeline' ? 'pipeline' : r.src === 'depfix' ? 'depfix' : r.routine ? 'routine' : 'slack');
+const SRC_COLOR: Record<string, string> = { pipeline: 'fill-chart-1', slack: 'fill-chart-3', routine: 'fill-chart-2', depfix: 'fill-chart-5', goal: 'fill-chart-muted' };
+const SRC_WORD: Record<string, string> = { pipeline: 'pipeline', slack: 'Slack', routine: 'routine', depfix: 'dependency fix', goal: 'goal' };
+const srcOf = (r: J) => (r.src === 'pipeline' ? 'pipeline' : r.src === 'depfix' || r.src === 'goal' ? r.src : r.routine ? 'routine' : 'slack');
 // Shape by outcome: a PR is a circle, a failure a triangle, no change a square, the rest a diamond.
 const shape = (o: string, x: number, y: number, r: number) =>
   o === 'pr' ? `M${x - r},${y}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0`

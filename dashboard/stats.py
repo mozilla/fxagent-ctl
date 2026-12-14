@@ -432,7 +432,9 @@ def _session_rows(recs, llm, f):
         if r.get("owner") == "U-DRYRUN" or r.get("env") == "dev":
             continue
         s, fp, key = fromjson_or(alt(r.get("summary"), "{}"), {}), alt(r.get("fix_pr"), ""), r.get("key")
-        fx = raw(fp) != ""
+        # A goal's row, as a fix's, has no PR or person: every viewer reads this feed.
+        src = "depfix" if raw(fp) != "" else "goal" if raw(alt(r.get("goal"), "")) != "" else "slack"
+        fx = src != "slack"
         pu = alt(r.get("pr_url"), "")
         m = None if fx else re.search(r"/pull/(?P<n>[0-9]+)$", pu)
         rr = None if fx else re.search(r"github.com/(?P<r>[^/]+/[^/]+)/pull/", pu)
@@ -440,7 +442,7 @@ def _session_rows(recs, llm, f):
         n = {k: tonum(r.get(k)) for k in ("runner_s", "busy_s", "idle_s", "boot_s", "compute_usd", "verify_runs", "verify_full", "verify_s",
                                          "verify_fail_runs", "stack_starts", "stack_s", "stack_fails", "queued_s")}
         t0 = tonum(r.get("created"))
-        out.append({"at": todate(math.floor(alt(r.get("created"), 0))), "src": "depfix" if fx else "slack", "key": key, "conv": root(key),
+        out.append({"at": todate(math.floor(alt(r.get("created"), 0))), "src": src, "key": key, "conv": root(key),
                     "kind": "session", "usd": alt(alt(g(llm, "runs", key), g(s, "cost")), 0), "min": alt(g(s, "minutes"), None),
                     "model": f["codex_model"] if r.get("runtime") == "codex" else f["agent_model"], "models": alt(rm, None),
                     "main_only": rm is None, "pr": (not fx) and pu != "", "who": None if fx else alt(r.get("owner_name"), None),
@@ -649,7 +651,7 @@ def _load(s, con, f):
     except Exception:  # noqa: BLE001
         drops = []
     now = int(time.time())
-    sl_rows = [r for r in s["rows"] if r.get("src") in ("slack", "depfix")]
+    sl_rows = [r for r in s["rows"] if r.get("src") in ("slack", "depfix", "goal")]
     live = [r for r in sl_rows if r.get("t0") is not None and (r.get("end") is not None or true(r.get("live")))]
     ev = sort_by([e for r in live for e in ({"t": r["t0"], "d": 1}, {"t": alt(r.get("end"), now), "d": -1})], lambda e: [e["t"], e["d"]])
     cur, peak = 0, {}

@@ -36,7 +36,7 @@ export type FeedFrame = {
 // The fields that /api/snapshot sends. Other fields can come too.
 const SESSION_ANY = [
   'base', 'boot_backend', 'boot_s', 'boot_steps', 'booted_at', 'branch', 'busy_s', 'compute_usd', 'finish_notes',
-  'fix_actor', 'fix_head_sha', 'fix_pr', 'fix_trigger', 'handoff', 'idle_s', 'jira', 'jira_drafts', 'last_text',
+  'fix_actor', 'fix_head_sha', 'fix_pr', 'fix_trigger', 'goal', 'handoff', 'idle_s', 'jira', 'jira_drafts', 'last_text',
   'last_tool', 'mcp', 'new', 'owner', 'owner_name', 'pr_url', 'pushed_branch', 'request', 'res_peak', 'resume_from',
   'routine_draft', 'routine_name', 'routine_run', 'runner_left', 'runner_s', 'runtime', 'slack_url', 'source',
   'stack_fails', 'stack_s', 'stack_starts', 'stop_reason', 'stopped_at', 'summary', 'thread', 'turn_open', 'turns',
@@ -48,6 +48,7 @@ export type Session = {
   agent_alive?: boolean;
   created?: number;
   fix_run?: boolean;
+  goal_run?: boolean;
   last_activity?: number;
   media?: unknown[];
   profile?: string;
@@ -101,7 +102,7 @@ const session: Spec = {
   required: { key: isStr },
   optional: {
     ...Object.fromEntries(SESSION_ANY.map((k) => [k, isAny])),
-    agent: or(isObj, isNull), agent_alive: isBool, created: isNum, fix_run: isBool, last_activity: isNum,
+    agent: or(isObj, isNull), agent_alive: isBool, created: isNum, fix_run: isBool, goal_run: isBool, last_activity: isNum,
     media: listOf(isAny), profile: isStr, state: isStr,
   },
 };

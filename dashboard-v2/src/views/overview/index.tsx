@@ -284,7 +284,7 @@ function Budget({ fs, note, now, team }: P) {
 const RUN_ICON: Record<string, [string, string]> = {
   pipeline: ['bg-chart-1/15 text-chart-1', 'M4 12l5 5L20 6'], slack: ['bg-chart-3/15 text-chart-3', 'M4 5h16v11H8l-4 4z'],
   answer: ['bg-chart-4/15 text-chart-4', 'M12 18v.5M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v1'], pass: ['bg-chart-2/15 text-chart-2', 'M12 4v16M4 12h16'],
-  depfix: ['bg-chart-5/15 text-chart-5', 'M14 7l3-3 3 3-3 3M17 4v6M4 20l9-9'],
+  depfix: ['bg-chart-5/15 text-chart-5', 'M14 7l3-3 3 3-3 3M17 4v6M4 20l9-9'], goal: ['bg-sunk text-dim', 'M6 21V4h11l-2 4 2 4H6'],
 };
 
 // A row that comes after the first paint slides in once. It reads only its own session, so a delta of another one skips it.

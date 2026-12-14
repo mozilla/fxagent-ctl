@@ -123,6 +123,7 @@ export function teamBanner(t: J, admin: boolean, r: J): { head: string; why: str
   else if (has(/nobody can start it/)) out.push(['Nobody can start this team', 'It has no users and no channel rules, and it is not open.', [`${base}/settings`, 'Add people']]);
   if (admin && r?.routines && has(/spend cannot be read/)) out.push(['Routines are skipped', "The team's spend cannot be read, so each run is refused (fail closed).", null]);
   if (admin && r?.failed) out.push([`${plural(r.failed, 'routine')} failed`, r.last_failed ? `${r.last_failed.name ?? ''}: ${r.last_failed.reason ?? 'no reason recorded'}` : '', [`${base}/routines`, 'Open Routines']]);
+  if (admin && r?.goals?.needs) out.push([`${plural(r.goals.needs, 'goal needs', 'goals need')} you`, 'The agent asks a question, or the goal used its rounds.', [`${base}/goals`, 'Open Goals']]);
   const f = out[0];
   return f ? { head: f[0], why: f[1], act: f[2], more: out.length - 1 } : null;
 }

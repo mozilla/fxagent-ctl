@@ -168,7 +168,7 @@ function Done({ s, tab }: { s: Store; tab: Tab }) {
   const rows = doneRows(d.runs, tab), na = <span title="not recorded for pipeline runs">—</span>;
   const note = d.err ? `Recently completed may be out of date: ${d.err}. These rows are from ${agoMs(d.at)} ago; the next poll tries again.` : '';
   // The server sends a non-admin only that a routine or a dependency fix ran.
-  const gated = (r: J) => (r.routine && !r.key ? (r.src === 'depfix' ? 'Dependency fix' : 'Routine · scheduled run') : '');
+  const gated = (r: J) => (r.routine && !r.key ? (r.src === 'depfix' ? 'Dependency fix' : r.src === 'goal' ? 'Goal' : 'Routine · scheduled run') : '');
   const name = (r: J) => gated(r) || `${r.key ? `${r.key} ` : ''}${plainMd(r.title || '')}`;
   const row = (r: J, i: number) => {
     const pipe = r.src === 'pipeline', href = pipe ? jiraHref(r.key, jiraSite(s, r.key)) : sessHref(r.key), b = runBadge(r);

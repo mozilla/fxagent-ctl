@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { modelName, short, stamp, tokn, usd } from '../../format';
 import type { Store as State } from '../../store/types';
 import { AGENTS, type J, SS } from '../../model/base';
-import { chainOf, fixGated, ownerName, sessRoutine, sessStatus, sessTabOf, sessUsd } from '../../model/sessions';
+import { chainOf, fixGated, ownerName, runLabel, sessRoutine, sessStatus, sessTabOf, sessUsd } from '../../model/sessions';
 import { readUsage } from '../../store';
 import { Kv, Meter } from '../../ui';
 import { endsIn, isLive, modelOf, num, pauseIn, pick } from './data';
@@ -19,7 +19,7 @@ export function Details({ s }: { s: State }) {
   const [st] = sessStatus(x);
   if (fixGated(s, x)) return (
     <Sec title="Session">
-      <Kv label="State" value={st} /><Kv label="Routine" value="Dependency fix" /><Kv label="Started" value={stamp(x.created)} />
+      <Kv label="State" value={st} /><Kv label="Routine" value={runLabel(x, false)} /><Kv label="Started" value={stamp(x.created)} />
       <p className="na">Only a team admin can see its PR, trigger and cost.</p>
     </Sec>
   );

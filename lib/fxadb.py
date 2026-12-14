@@ -53,12 +53,14 @@ def routine_summary(con, now):
     the routine failed (its newest ended run is failed or missed). A paused routine stays failed for
     itself, but is left out of its team's failed count and last failed run. No prompt, report or channel.
     Each routine also has its name, team, template, on (schedule or pr-label), paused and next run (epoch; null when paused or unreadable),
-    and the lowest and highest cost of one run in 30 days (null with no costed run), for the form's cost hint."""
+    and the lowest and highest cost of one run in 30 days (null with no costed run), for the form's cost hint.
+    A team with goals has goals: how many are live, need a person, and merged in 30 days. The built-in Goals routine is no routine here."""
     import routine  # the reader of a schedule; it loads from the folder of this file
     since = now - 30 * 86400
     rts = rows(con, """SELECT id, team, paused, json_extract(data, '$.name') AS name, coalesce(json_extract(data, '$.template'), 'blank') AS template,
         coalesce(json_extract(data, '$.on'), 'schedule') AS "on",
-        json_extract(data, '$.schedule') AS schedule, json_extract(data, '$.zone') AS zone FROM routines""")
+        json_extract(data, '$.schedule') AS schedule, json_extract(data, '$.zone') AS zone FROM routines
+        WHERE json_extract(data, '$.on') IS NOT 'cli'""")
     ended = rows(con, """SELECT r.routine_id AS rid, r.state, r.reason, r.session, coalesce(r.ended_at, r.started_at, 0) AS at, r.cost_usd
         FROM routine_runs r WHERE r.state NOT IN ('queued', 'claimed', 'started') ORDER BY at, r.id""")
     live = {r["routine_id"] for r in rows(con, "SELECT DISTINCT routine_id FROM routine_runs WHERE state IN ('queued', 'claimed', 'started')")}
@@ -99,6 +101,12 @@ def routine_summary(con, now):
             t["failed"] += 1
             if not t["last_failed"] or x["at"] > t["last_failed"]["at"]:
                 t["last_failed"] = {"id": r["id"], "name": r["name"], "at": x["at"], "reason": x["reason"], "session": x["session"]}
+    for g in routine.goal_list(con, None, 500):
+        t = teams.setdefault(g["team"], {"routines": 0, "paused": 0, "failed": 0, "live": 0, "last_failed": None, "runs_30d": 0, "cost_30d": 0.0})
+        n = t.setdefault("goals", {"live": 0, "needs": 0, "merged_30d": 0})
+        n["live"] += g["state"] in ("queued", "working", "round")
+        n["needs"] += g["state"] == "needs-you"
+        n["merged_30d"] += g["state"] == "merged" and (g["ended"] or 0) >= since
     return {"teams": teams, "routines": {str(k): v for k, v in per.items()}}
 
 

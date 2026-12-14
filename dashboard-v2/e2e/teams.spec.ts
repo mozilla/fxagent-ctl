@@ -212,3 +212,17 @@ test('a team that waits for its first approval: first in All teams for a platfor
   await expect(main(page)).toContainText('The test comes after the approval.');
   await expect(main(page).locator('[data-ttest]')).toHaveCount(0);
 });
+
+test('Goals: a team admin sees the goals of the team, the one that needs a person, and the All teams column', async ({ page }) => {
+  await mock(page, { summary: { teams: { example: { routines: 2, failed: 0, goals: { live: 1, needs: 1, merged_30d: 3 } } }, routines: {} } });
+  const goal = (id: string, state: string, x: J = {}) => ({ id, team: 'example', state, why: null, asker: 'user@example.com', text: `Text of ${id}`, repos: ['example/app'], pr_url: null, mode: 'pr',
+    round: null, rounds: { review: 1, admin: 0, rebase: 0 }, rounds_max: 2, session: null, cost_usd: 1.5, max_usd: 10, created: now() - 600, ended: null, ...x });
+  await page.route('**/api/goals?*', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ goals: [goal('g-2', 'working'), goal('g-1', 'needs-you', { why: 'the review rounds are used', pr_url: 'https://github.com/example/app/pull/7' })] }) }));
+  await go(page, '#teams/example/goals');
+  await expect(page.locator('#team-tabs a[aria-current="page"]')).toContainText('Goals');
+  await expect(main(page).locator('tr[data-goal]')).toHaveCount(2);
+  await expect(main(page).locator('tr[data-goal="g-1"]')).toContainText('the review rounds are used');
+  await page.goto('/v2/#teams/all');
+  await expect(main(page).getByRole('row', { name: /Example/ })).toContainText('1 at work · 3 merged');
+});

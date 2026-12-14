@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Spark } from '../../charts';
 import { ago, usd } from '../../format';
 import { getJson } from '../../live/api';
@@ -16,6 +16,7 @@ const COLS: Col[] = [
   { k: 'cost', label: 'Cost this month', key: (t) => { const b = budgetOf(t); return 'spent' in b ? b.spent : -1; } },
   { k: 'activity', label: 'Activity, 30 days', key: () => 0 },
   { k: 'test', label: 'Last test', key: (t) => teamTestState(t) },
+  { k: 'goals', label: 'Goals', key: (t) => t.goals?.needs ?? -1 },
   { k: 'problem', label: 'Problems', key: (t) => teamProblem(t)?.text ?? '' },
 ];
 
@@ -25,8 +26,14 @@ function status(t: J): [string, 'ok' | 'warn' | 'bad' | undefined] {
   return t.load_error ? ['did not load', 'bad'] : teamDraftOf(t) ? [t.access.status, t.access.status === 'disabled' ? 'warn' : undefined] : ['active', 'ok'];
 }
 
+// The goals of a team, from the admin's summary: at work, waiting for a person, and merged in 30 days.
+function GoalsCell({ g }: { g?: J }) {
+  if (!g || !(g.live || g.needs || g.merged_30d)) return <span className="na">none</span>;
+  return <>{!!g.needs && <><Tag label={`${g.needs} need${g.needs === 1 ? 's' : ''} you`} tone="warn" /> </>}<span className="na">{g.live} at work · {g.merged_30d} merged</span></>;
+}
+
 // memo: a stats frame repaints only the rows whose 30 days changed.
-const Row = memo(function Row({ t, n, known }: { t: J; n: number[]; known: boolean }) {
+const Row = memo(function Row({ t, n, known, admin }: { t: J; n: number[]; known: boolean; admin: boolean }) {
   const [st, tone] = status(t), total = n.reduce((x, y) => x + y, 0);
   return (
     <tr>
@@ -40,10 +47,11 @@ const Row = memo(function Row({ t, n, known }: { t: J; n: number[]; known: boole
       <td className="tbud">{t.load_error ? '—' : <BudgetCell t={t} />}</td>
       <td className="tspark">{known && total ? <Spark label={`${t.load_error ? t.profile : teamName(t)}: ${plural(total, 'session or run', 'sessions and runs')} in 30 days`} values={n} /> : <span className="na">{known ? 'none' : '—'}</span>}</td>
       <td>{t.load_error ? '—' : <TestCell t={t} />}</td>
+      {admin && <td><GoalsCell g={t.goals} /></td>}
       <td>{t.load_error ? <Tag label="did not load" tone="bad" /> : <ProblemCell t={t} />}</td>
     </tr>
   );
-}, (a, b) => a.t === b.t && a.known === b.known && a.n.join() === b.n.join());
+}, (a, b) => a.t === b.t && a.known === b.known && a.admin === b.admin && a.n.join() === b.n.join());
 
 export function AllTeams() {
   const a = useApp(allTeams), admin = useApp((s) => s.viewer.admin), user = useApp((s) => s.viewer.user), mine = useApp((s) => s.viewer.teams), rows = useApp((s) => STATS(s)?.rows ?? null);
@@ -54,10 +62,12 @@ export function AllTeams() {
     void getJson<J>('/api/teams').then((g) => 'data' in g && Array.isArray(g.data.issues) && setIssues(g.data.issues));
   }, []);
   const [sort, setSort] = useState<{ k: string; dir: 1 | -1 } | null>(null);
+  const sum = useApp((s) => (s.viewer.admin ? s.teamsUi.summary.data?.teams : undefined));
+  const all = useMemo(() => a.ts.map((t) => (sum?.[t.profile]?.goals ? { ...t, goals: sum[t.profile]!.goals } : t)), [a.ts, sum]);
   const col = COLS.find((c) => c.k === sort?.k);
   // With no sort picked, a platform admin sees first the teams that wait for an approval.
-  const ts = col && sort ? [...a.ts].sort((x, y) => (col.key(x) < col.key(y) ? -1 : col.key(x) > col.key(y) ? 1 : 0) * sort.dir)
-    : admin ? [...a.ts].sort((x, y) => Number(waiting(y)) - Number(waiting(x))) : a.ts;
+  const ts = col && sort ? [...all].sort((x, y) => (col.key(x) < col.key(y) ? -1 : col.key(x) > col.key(y) ? 1 : 0) * sort.dir)
+    : admin ? [...all].sort((x, y) => Number(waiting(y)) - Number(waiting(x))) : all;
   const days = teamDaysBy(rows);
   return (
     <div className="tpage">
@@ -88,7 +98,7 @@ export function AllTeams() {
           <table className="ttable" data-teams>
             <thead>
               <tr>
-                {COLS.map((c) => {
+                {COLS.filter((c) => admin || c.k !== 'goals').map((c) => {
                   const on = sort?.k === c.k;
                   return (
                     <th key={c.k} scope="col" aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
@@ -103,7 +113,7 @@ export function AllTeams() {
               </tr>
             </thead>
             <tbody>
-              {ts.map((t) => <Row key={t.profile} t={t} n={days(t.profile)} known={!!rows} />)}
+              {ts.map((t) => <Row key={t.profile} t={t} n={days(t.profile)} known={!!rows} admin={admin} />)}
             </tbody>
           </table>
         </div>

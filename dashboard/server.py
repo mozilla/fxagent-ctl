@@ -400,7 +400,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
             return None
     pick = (r for r in rows or [] if (r.get("at") or "") >= since)
     if ended:
-        pick = (r for r in pick if r.get("src") in ("pipeline", "slack", "depfix") and not r.get("live") and isinstance(r.get("end"), (int, float)) and r["end"] > 0)
+        pick = (r for r in pick if r.get("src") in ("pipeline", "slack", "depfix", "goal") and not r.get("live") and isinstance(r.get("end"), (int, float)) and r["end"] > 0)
     out, budget = [], [5]
     for r in sorted(pick, key=(lambda r: r["end"]) if ended else (lambda r: r["at"]), reverse=True):
         team = r.get("profile") or "fxa"
@@ -408,7 +408,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
         if hide(team) or r.get("src") == "pass":
             continue
         src, key, kind = r.get("src"), r.get("key") or "", r.get("kind") or ""
-        num = state = None
+        num = state = prr = None
         routine, fix = False, {}
         if src == "pipeline":
             # Another team's run: a run with no PR has no PR title, so its team's snapshot names it.
@@ -425,7 +425,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
             # Each team marks its own secured tickets in its own state folder.
             if os.path.exists(os.path.join(state_dir if team == "fxa" else os.path.join(STATE_ROOT, team), key + ".secured-noted")):
                 title, num, state = "Secured ticket", None, None
-        elif src in ("slack", "depfix"):
+        elif src in ("slack", "depfix", "goal"):
             try:
                 with open(os.path.join(sess_dir, key + ".prompt.md"), "rb") as f:
                     title = f.read(300).decode("utf-8", "ignore").strip().split("\n")[0][:120] or "Slack session"
@@ -436,14 +436,18 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
             try:
                 with open(os.path.join(sess_dir, key + ".json")) as f:
                     rec = json.load(f)
-                routine = bool(rec.get("routine_run")) or src == "depfix"
+                routine = bool(rec.get("routine_run")) or src in ("depfix", "goal")
             except (OSError, ValueError):
-                rec, routine = {}, src == "depfix"
+                rec, routine = {}, src in ("depfix", "goal")
             if src == "depfix":
                 # The stats row has no PR (every viewer reads it): the session record has it.
                 n = str(rec.get("fix_pr") or "")
                 title, num = fix_label(rec), int(n) if n.isdigit() else None
                 fix = {"fix_pr": num, "fix_trigger": rec.get("fix_trigger"), "fix_actor": rec.get("fix_actor")}
+            elif src == "goal":
+                # The stats row has no PR, as for a fix.
+                m = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)", str(rec.get("pr_url") or ""))
+                title, num, prr = f"Goal {rec.get('goal') or ''}".strip(), int(m.group(2)) if m else None, m and m.group(1)
             elif routine and rec.get("routine_name"):
                 # Its prompt starts with the schedule preamble, the same for every run: name the routine.
                 title = f"{rec['routine_name']} run"
@@ -459,12 +463,12 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
         usd_, min_, stop = r.get("usd"), r.get("min"), r.get("stop")
         if routine and not admin:
             # A routine run tells a non-admin only that it ran: no prompt, session, PR, team or cost.
-            title, key, num, team, usd_, min_, stop = "Dependency fix" if src == "depfix" else "Scheduled run", "", None, "", None, None, None
+            title, key, num, team, usd_, min_, stop = "Dependency fix" if src == "depfix" else "Goal" if src == "goal" else "Scheduled run", "", None, "", None, None, None
             fix = {}
-        url = num and f"https://github.com/{r.get('prr') or repo}/pull/{num}"
+        url = num and f"https://github.com/{r.get('prr') or prr or repo}/pull/{num}"
         out.append({"at": r["at"], "src": src, "kind": kind, "key": key, "title": title, "team": team, "outcome": outcome,
                     "pr_url": url or None, "pr_number": num, "pr_state": state, "usd": usd_, "min": min_,
-                    "end": end_of(r), "where": r.get("backend") if src in ("slack", "depfix") else None, "boot_s": r.get("boot_s"),
+                    "end": end_of(r), "where": r.get("backend") if src in ("slack", "depfix", "goal") else None, "boot_s": r.get("boot_s"),
                     "mem_mb": (r.get("peak") or {}).get("mem_mb") if isinstance(r.get("peak"), dict) else None, "stop": stop, "routine": routine, **fix})
         if len(out) >= limit:
             break
@@ -748,8 +752,9 @@ PRIVATE_FIELDS = ("request", "media", "last_text", "last_tool", "last_say", "las
 
 
 def row_private(s):
-    """True when a session row's team has a private repo, or the session is narrowed (a security review, D9)."""
-    return str(s.get("watch_narrow") or "") == "1" or team_private(s.get("profile") or "fxa")
+    """True when a session row's team has a private repo, the session is narrowed (a security review, D9), or it works on a
+    goal: an admin's words."""
+    return str(s.get("watch_narrow") or "") == "1" or bool(s.get("goal")) or team_private(s.get("profile") or "fxa")
 
 
 def session_private(key):
@@ -770,15 +775,15 @@ def redact_session(s):
 
 
 # What names a dependency fix session's PR and the person who asked: a team admin's, as in recent_runs.
-FIX_PRIVATE = frozenset(("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "review_pr", "branch", "pushed_branch", "trees"))
+FIX_PRIVATE = frozenset(("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "review_pr", "branch", "pushed_branch", "trees", "goal"))
 
 
 def redact_fix(s):
     """A non-admin's copy of a session row: a dependency fix session (fix_pr) without its PR, trigger, actor or prompt,
-    and fix_run true, so the page still names it 'Dependency fix'."""
-    if not isinstance(s, dict) or not s.get("fix_pr"):
+    and fix_run true, so the page still names it 'Dependency fix'. A goal's session likewise, with goal_run."""
+    if not isinstance(s, dict) or not (s.get("fix_pr") or s.get("goal")):
         return s
-    return dict({k: v for k, v in redact_session(s).items() if k not in FIX_PRIVATE}, fix_run=True)
+    return dict({k: v for k, v in redact_session(s).items() if k not in FIX_PRIVATE}, **({"fix_run": True} if s.get("fix_pr") else {"goal_run": True}))
 
 
 def session_for(s, admin):

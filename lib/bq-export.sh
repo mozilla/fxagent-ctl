@@ -24,14 +24,15 @@ _bq_routine_runs_sql() {
   # LEFT JOIN: a deleted routine keeps its runs and their cost.
   echo "SELECT rr.id, rr.routine_id, coalesce(r.team, 'unknown') AS team, json_extract(r.data, '\$.name') AS name,
     json_extract(r.data, '\$.mode') AS mode, coalesce(r.env, 'live') AS env,
-    rr.period, rr.trigger, rr.state, json_extract(rr.heads, '\$.fix') IS NOT NULL AS fix, rr.session, rr.pr_url, rr.cost_usd,
+    rr.period, rr.trigger, rr.state, json_extract(rr.heads, '\$.fix') IS NOT NULL AS fix, json_extract(rr.heads, '\$.goal') IS NOT NULL AS goal, rr.session, rr.pr_url, rr.cost_usd,
     $(_bq_ts rr.started_at) AS started_at, $(_bq_ts rr.ended_at) AS ended_at
     FROM routine_runs rr LEFT JOIN routines r ON r.id = rr.routine_id ORDER BY rr.id"
 }
 
 # One row per unit of work, from the Stats page's rows so both count the same way.
-# A routine's session moves to src routine (or depfix); a routine run with no session gets its own row.
+# A routine's session moves to src routine (or depfix, or goal); a routine run with no session gets its own row.
 _BQ_PRKEY='def prkey($r; $n): "\($r)#\($n)";
+  def rsrc: if .fix == 1 then "depfix" elif .goal == 1 then "goal" else "routine" end;
   def prurl: [strings | capture("github.com/(?<r>[^/]+/[^/]+)/pull/(?<n>[0-9]+)") | {r, n: (.n | tonumber)}] | first // null;'
 _BQ_WORK="$_BQ_PRKEY"'
   ($rr | map(select(.env == "live"))) as $live
@@ -39,19 +40,19 @@ _BQ_WORK="$_BQ_PRKEY"'
   | ((.prs // []) | map({key: prkey(.repo // $repo; .n), value: (.state | ascii_downcase)}) | from_entries) as $ps
   | ((.rows // [])[] | ($rm[.key] // null) as $r | ($r.pr_url | prurl) as $u
      | (if .prn != null then {r: .prr, n: .prn} else $u end) as $p
-     | { ts: .at, src: (if $r == null then .src elif $r.fix == 1 then "depfix" else "routine" end), team: (.profile // "unknown"),
+     | { ts: .at, src: (if $r == null then .src else ($r | rsrc) end), team: (.profile // "unknown"),
          key, kind: (if $r != null then $r.name else .kind end), pr_repo: $p.r, pr_number: $p.n, usd: (.usd // 0), minutes: .min, model: (.model // ""),
          outcome: (if $p != null then ($ps[prkey($p.r; $p.n)] // "pr") elif $r != null then $r.state
-                   elif .src == "pipeline" then "no_pr" elif .src == "slack" or .src == "depfix" then (.stop // "running") else .kind end) }),
+                   elif .src == "pipeline" then "no_pr" elif .src == "slack" or .src == "depfix" or .src == "goal" then (.stop // "running") else .kind end) }),
     ($live[] | select(.session == null) | (.pr_url | prurl) as $u
-     | { ts: .started_at, src: (if .fix == 1 then "depfix" else "routine" end), team, key: "routine-\(.id)", kind: .name,
+     | { ts: .started_at, src: rsrc, team, key: "routine-\(.id)", kind: .name,
          pr_repo: $u.r, pr_number: $u.n, usd: (.cost_usd // 0), minutes: null, model: "", outcome: .state })'
 
 # One row per PR of every team. The source is from the branch, so a session that continues a pipeline PR leaves it pipeline.
-# A PR that a live routine run opened is routine (or depfix), as in work.
+# A PR that a live routine run opened is routine (or depfix, or goal), as in work.
 _BQ_PRS="$_BQ_PRKEY"'
   ($rr | map(select(.env == "live") | (.pr_url | prurl) as $u | select($u != null)
-     | {key: prkey($u.r; $u.n), value: (if .fix == 1 then "depfix" else "routine" end)}) | from_entries) as $rs
+     | {key: prkey($u.r; $u.n), value: rsrc}) | from_entries) as $rs
   | (.tickets // {}) as $t
   | ((.rows // []) | map(select(.kind == "rebase")) | group_by(.key) | map({key: .[0].key, value: length}) | from_entries) as $rb
   | (.prs // [])[] | { repo: (.repo // $repo), number: .n, key, src: ($rs[prkey(.repo // $repo; .n)] // .src), team: (.team // $me), state: (.state | ascii_downcase),
@@ -78,7 +79,7 @@ _bq_rows() {
             CAST(json_extract(data, '\$.verify_fail_runs') AS INTEGER) AS verify_fail_runs, json_extract(data, '\$.pr_url') AS pr_url,
             CAST(json_extract(data, '\$.routine_run') AS TEXT) AS routine_run, json_extract(data, '\$.resume_from') AS resume_from FROM sessions ORDER BY key" \
             | jq -c '.dryrun = (.dryrun == 1)' ;;
-    routine_runs) _bq_db "$(_bq_routine_runs_sql)" | jq -c '.fix = (.fix == 1)' ;;
+    routine_runs) _bq_db "$(_bq_routine_runs_sql)" | jq -c '.fix = (.fix == 1) | del(.goal)' ;;
     job_costs) _bq_db "SELECT at AS ts, job, cost_usd, turns, duration_ms, is_error FROM job_costs ORDER BY id" | jq -c '.is_error = (.is_error == 1)' ;;
     answers) [ ! -s "$a" ] || jq -c '{ts: .at, env: (.env // "live"), cost_usd, secs, turns, error: ((.error // false) != false), upgraded: (.upgrade != null)}' "$a" ;;
     llm_daily) _bq_db "SELECT day, model, calls, usd, usd_cache_write FROM llm_daily ORDER BY day, model" ;;

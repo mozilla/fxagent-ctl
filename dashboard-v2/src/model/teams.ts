@@ -12,17 +12,18 @@ export const rtSum = (s: Store, p: string): J => (TEAM_ADMIN(s).admin ? RTSUM(s)
 export const teamAdmin = (s: Store, p: string) => !!TEAM_ADMIN(s).admin || (TEAM_ADMIN(s).teams ?? []).includes(p);
 // Routines are skipped when the team's spend cannot be read (fail closed): for an admin that needs attention.
 export const spendSkip = (s: Store, t: J) => !!(rtSum(s, t.profile)?.routines && (t.issues ?? []).some((i: J) => i.text === 'spend cannot be read'));
-// A team needs attention for a bad or warn issue, or (admins) a failed routine.
-export const teamNeeds = (s: Store, t: J) => !!(teamLevel(t) || rtSum(s, t.profile)?.failed || spendSkip(s, t));
-// The rail badge: bad for a bad issue, warn for a warn issue, a failed routine or a skipped spend read.
+// A team needs attention for a bad or warn issue, or (admins) a failed routine or a goal that waits for a person.
+export const teamNeeds = (s: Store, t: J) => !!(teamLevel(t) || rtSum(s, t.profile)?.failed || rtSum(s, t.profile)?.goals?.needs || spendSkip(s, t));
+// The rail badge: bad for a bad issue, warn for a warn issue, a failed routine, a goal that waits for a person or a skipped spend read.
 export const teamBadge = (s: Store, ts: J[]): '' | 'warn' | 'bad' => ts.some((t) => t.load_error || teamLevel(t) === 'bad') ? 'bad'
-  : ts.some((t) => teamLevel(t) === 'warn' || rtSum(s, t.profile)?.failed || spendSkip(s, t)) ? 'warn' : '';
+  : ts.some((t) => teamNeeds(s, t)) ? 'warn' : '';
 export function teamReason(s: Store, t: J): string {
   const i = (t.issues ?? []).find((x: J) => x.level === 'bad') ?? (t.issues ?? []).find((x: J) => x.level === 'warn'), r = rtSum(s, t.profile);
   // A record team that is not active leads with its status.
   const st = t.access?.record && t.access.status !== 'active' ? t.access.status : '';
   return [st || i?.text || (spendSkip(s, t) ? "routines are skipped: the team's spend cannot be read" : ''),
-    r?.routines ? `${r.routines} routine${r.routines === 1 ? '' : 's'}` : '', r?.failed ? `${r.failed} failed` : ''].filter(Boolean).join(' · ');
+    r?.routines ? `${r.routines} routine${r.routines === 1 ? '' : 's'}` : '', r?.failed ? `${r.failed} failed` : '',
+    r?.goals?.needs ? `${r.goals.needs} goal${r.goals.needs === 1 ? ' needs' : 's need'} you` : ''].filter(Boolean).join(' · ');
 }
 // [short for the table, full for its title].
 export const teamAccess = (t: J): [string, string] => t.access?.open === 'built-in' ? ['everyone', 'everyone (built into the bot)'] : !t.access ? ['unknown', 'access unknown (bot env not readable)']

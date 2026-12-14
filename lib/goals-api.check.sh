@@ -77,7 +77,12 @@ check("a bad body is refused before the ctl", ([400] * 8, 415, 413, 0),
         post("/api/goals/g-1/reply", {"text": " "})[0], post("/api/goals/g-1/reply", {"text": "a", "kind": "ci"})[0], post("/api/goals/g-1/round", {"kind": "x"})[0], post("/api/goals/g-1/stop", {"text": "a"})[0]],
        post(WRITES[0], {}, kind="text/plain")[0], post(WRITES[0], None, raw=b" " * 65537)[0], len(calls)))
 s = fxadb.routine_summary(fxadb.connect(readonly=True), 100)
-check("the routine rollup counts the Goals routine", ("cli", 2), (s["routines"]["1"]["on"], s["teams"]["fxa"]["routines"]))
+check("the routine rollup leaves the Goals routine out, and counts the goals", (False, 1, {"live": 1, "needs": 0, "merged_30d": 0}), ("1" in s["routines"], s["teams"]["fxa"]["routines"], s["teams"]["fxa"]["goals"]))
+con = fxadb.connect()
+con.execute("UPDATE routine_runs SET ended_at = 90, heads = json_set(heads, '$.goal.stage', CASE id WHEN 1 THEN 'needs-you' ELSE 'merged' END), state = 'ok' WHERE id IN (1, 2)"); con.commit()
+check("the rollup counts the goals that need a person, and the merged ones of 30 days", ((0, 1, 1), 0),
+      (tuple(fxadb.routine_summary(con, 100)["teams"]["fxa"]["goals"][k] for k in ("live", "needs", "merged_30d")), fxadb.routine_summary(con, 99 + 31 * 86400)["teams"]["fxa"]["goals"]["merged_30d"]))
+con.close()
 fxadb.PATH = f"{tmp}/missing/fxa.db"
 check("a store that cannot be read: 503 with a fixed text", ((503, "the goal store cannot be read"),) * 2, tuple((st, b["error"]) for st, b in (get("/api/goals", ADM), get("/api/goals/g-1", ADM))))
 sys.exit(fail)

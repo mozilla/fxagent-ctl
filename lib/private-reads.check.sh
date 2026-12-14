@@ -27,12 +27,13 @@ rows = [{"key": "agent-priv01", "profile": "privteam", "request": "fix the secre
         {"key": "agent-pub001", "profile": "fxa", "request": "fix the page", "media": [{"name": "a.png"}]}, {"key": "agent-gone01", "deleted": True},
         {"key": "agent-fix001", "profile": "fxa", "fix_pr": "90001", "fix_trigger": "label", "fix_actor": "example-writer", "fix_head_sha": "a" * 40,
          "pr_url": "https://github.com/mozilla/fxa/pull/90001", "branch": "dependabot/x", "request": "Fix the failing checks of #90001"},
+        {"key": "agent-goal01", "profile": "fxa", "routine_run": "8", "goal": "g-8", "pr_url": "https://github.com/mozilla/fxa/pull/90002", "branch": "agent-goal01", "request": "Fix the page for ann"},
         {"key": "agent-rtn001", "profile": "fxa", "routine_run": "7", "request": "review the code"},
         {"key": "agent-nar001", "profile": "fxa", "watch_narrow": "1", "request": "review the auth code", "wrap_reply": "found a hole"}]
 FIXK = ("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "branch", "request")
 server.fxadb.sessions_since = lambda con, since, d: {"cursor": 9, "rows": rows}
 server.FULL = server.Feed("snapshot", [], 60, 30); server.STATS = server.Feed("stats", [], 60, 30); server.AGENTS = server.Feed("agents", [], 15, 30)
-server.AGENTS.data, server.AGENTS.fetched_at = {"sessions": [dict(rows[0], agent={"last_text": "secret out", "last_tool": "cat key"}), rows[1], rows[3], rows[4]]}, time.time()
+server.AGENTS.data, server.AGENTS.fetched_at = {"sessions": [dict(rows[0], agent={"last_text": "secret out", "last_tool": "cat key"}), rows[1], *rows[3:6]]}, time.time()
 base = testkit.start(server.Handler)
 fail = 0
 def check(name, want, got):
@@ -67,5 +68,11 @@ check("/api/snapshot: an admin still has them", ("90001", "label", "example-writ
       tuple(ad["agent-fix001"].get(k) for k in ("fix_pr", "fix_trigger", "fix_actor", "request")))
 check("/api/sessions: the same for a non-admin, and an admin keeps them", ([], "example-writer"),
       ([k for k in FIXK if k in s["agent-fix001"]], {r["key"]: r for r in get("/api/sessions?since=1", "admin@example.com")[1]["rows"]}["agent-fix001"].get("fix_actor")))
+# A goal's session: the admin's words, its PR and its id are an admin's.
+GOALK = ("goal", "pr_url", "branch", "request")
+check("a goal's session: a non-admin gets only goal_run from both reads, and an admin has it all", ([], True, [], True, "g-8"),
+      ([k for k in GOALK if k in a["agent-goal01"]], a["agent-goal01"].get("goal_run"), [k for k in GOALK if k in s["agent-goal01"]], s["agent-goal01"].get("goal_run"), ad["agent-goal01"].get("goal")))
+(server.SESSION_DIR / "agent-goal01.json").write_text(json.dumps({"key": "agent-goal01", "profile": "fxa", "goal": "g-8"}))
+check("a goal's history and tail are refused to a non-admin", [403, 403], codes("agent-goal01", "other@example.com")[:2])
 sys.exit(fail)
 PY

@@ -3,7 +3,7 @@ import { Frame, NoData, useChartKeys, useWidth } from '../../charts/frame';
 import { usd } from '../../format';
 import { ERRS, type J, LIVE_SESSION, SS, STATS, TEAM_ADMIN } from '../../model/base';
 import { teamRepo } from '../../model/pipeline';
-import { convTitle, isFix, ownerName, sessHeads, sessHref, sessRoutine, sessTabOf } from '../../model/sessions';
+import { convTitle, ownerName, runLabel, sessHeads, sessHref, sessRoutine, sessTabOf } from '../../model/sessions';
 import { rtSum, teamAdmin, teamErrs, teamUse } from '../../model/teams';
 import { format, HOME } from '../../router';
 import { setPref, store, useApp } from '../../store';
@@ -108,7 +108,7 @@ const Recent = memo(function Recent({ p }: { p: string }) {
   return (
     <>
       {rows.map((r, i) => {
-        const x = by.get(r.key), name = r.src === 'pass' ? 'Pipeline pass' : x ? (x.routine_run ? (admin || isFix(x) ? sessRoutine(st, x) : ownerName(st, x) || 'scheduled run') : convTitle(st, x)) : r.key;
+        const x = by.get(r.key), name = r.src === 'pass' ? 'Pipeline pass' : x ? (x.routine_run ? (admin || runLabel(x, false) ? sessRoutine(st, x) : ownerName(st, x) || 'scheduled run') : convTitle(st, x)) : r.key;
         const h = sessHref(r.key), pr = runPr(r, teamRepo(st, ''));
         return (
           <div key={i} className="titem">

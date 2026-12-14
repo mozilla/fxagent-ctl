@@ -54,6 +54,8 @@ done
 check "work: one row per Stats row and per routine run with no session" 7 "$(printf '%s\n' "$out_work" | grep -c .)"
 check "work: the routine session is depfix with the routine name and its team PR's state" "depfix|sync-storage|RUSTSEC Patches|mozilla/syncstorage-rs|7|open" \
   "$(printf '%s\n' "$out_work" | jq -r 'select(.key == "agent-aaaaaa") | "\(.src)|\(.team)|\(.kind)|\(.pr_repo)|\(.pr_number)|\(.outcome)"')"
+check "work and prs: a goal's run and its PR are goal, and the routine_runs columns stay as they are" "goal goal false" \
+  "$(_db "UPDATE routine_runs SET heads = '{\"goal\":{}}' WHERE id = 1;"; for t in work prs; do _bq_rows $t "$tmp/stats.json" | jq -r 'select(.key == "agent-aaaaaa") | .src'; done | xargs) $(_bq_rows routine_runs "$tmp/stats.json" | jq -s 'any(has("goal"))')"
 check "work: a routine run with no session gets a row with its state" "routine|failed|0" \
   "$(printf '%s\n' "$out_work" | jq -r 'select(.key == "routine-2") | "\(.src)|\(.outcome)|\(.usd)"')"
 check "work: a deleted routine's run counts, as team unknown" "unknown|report" \

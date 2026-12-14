@@ -31,8 +31,8 @@ export function firstLine(t: unknown): string {
 // A short age for list meta; e is an epoch in seconds.
 export const ageOf = (e: unknown): string => (e ? age(Math.max(0, Math.round(Date.now() / 1000 - Number(e)))) : '');
 
-// The Stats cost of each Slack and dependency fix row, by key.
-const statUsd = memo((s) => [STATS(s)], (s) => new Map<string, J>((STATS(s)?.rows ?? []).filter((r: J) => r.src === 'slack' || r.src === 'depfix').map((r: J) => [r.key, r.usd])));
+// The Stats cost of each Slack, dependency fix and goal row, by key.
+const statUsd = memo((s) => [STATS(s)], (s) => new Map<string, J>((STATS(s)?.rows ?? []).filter((r: J) => r.src === 'slack' || r.src === 'depfix' || r.src === 'goal').map((r: J) => [r.key, r.usd])));
 // One cost per session on every view: the live runner's (the proxy's total so far), else the Stats row's.
 export function sessUsd(s: Store, x: Session): J {
   const a: J = x.agent || {};
@@ -64,12 +64,17 @@ export function fixLabel(x: J, admin: boolean): string {
   const by = t === 'blender' ? 'BLEnder' : t === 'label' ? (a ? `label by ${a}` : 'label') : t === 'manual' ? (a ? `Run now by ${a}` : 'Run now') : '';
   return admin && /^\d+$/.test(n) ? `Dependency fix: #${n}${by ? ` (${by})` : ''}` : 'Dependency fix';
 }
-export const fixGated = (s: Store, x: J) => isFix(x) && !TEAM_ADMIN(s).admin;
-export const sessRoutine = (s: Store, x: J): string => isFix(x) ? fixLabel(x, !!TEAM_ADMIN(s).admin)
-  : x.routine_run ? `Routine: ${x.routine_name || `run ${x.routine_run}`} (${teamLabel(s, x.profile || 'fxa')})` : '';
+// A goal of the fxa-agent CLI: an admin's feed has its id, others get only goal_run.
+export const isGoal = (x: J): boolean => !!(x?.goal || x?.goal_run);
+// What names a run that is not plainly a routine's: a dependency fix or a goal, or ''.
+export const runLabel = (x: J, admin: boolean): string => isFix(x) ? fixLabel(x, admin) : isGoal(x) ? (admin && x.goal ? `Goal ${x.goal}` : 'Goal') : '';
+export const fixGated = (s: Store, x: J) => !!runLabel(x, false) && !TEAM_ADMIN(s).admin;
+export const sessRoutine = (s: Store, x: J): string => runLabel(x, !!TEAM_ADMIN(s).admin)
+  || (x.routine_run ? `Routine: ${x.routine_name || `run ${x.routine_run}`} (${teamLabel(s, x.profile || 'fxa')})` : '');
 
 // A conversation's title: what the person first asked; a routine run's title is the routine's name.
 export const convTitle = (s: Store, x: J): string => {
+  if (isGoal(x)) return runLabel(x, !!TEAM_ADMIN(s).admin);
   if (x.routine_run && !isFix(x)) return `${x.routine_name || 'Routine'} run`;
   const ch = chainOf(x, SS(s));
   return firstLine(ch[ch.length - 1]?.request);

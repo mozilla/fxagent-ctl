@@ -81,6 +81,8 @@ SESSIONS = [
     {"key": "agent-aa03", "owner": "U2", "created": NOW - 600, "state": "active", "summary": "not json"},
     {"key": "agent-aa04", "owner": "U2", "owner_name": "Example User", "created": NOW - 4 * D, "stopped_at": NOW - 4 * D + 60,
      "fix_pr": 90001, "fix_actor": "octo-example", "pr_url": PR + "90001", "state": "stopped"},
+    {"key": "agent-aa05", "owner": "routine:example/3", "owner_name": "Example User", "created": NOW - 4 * D, "stopped_at": NOW - 4 * D + 90,
+     "goal": "g-5", "pr_url": PR + "90002", "state": "stopped"},
     {"key": "agent-dv01", "owner": "U1", "env": "dev", "created": NOW - 4 * D, "state": "stopped"},
     {"key": "agent-dr01", "owner": "U-DRYRUN", "created": NOW - 4 * D, "state": "stopped"},
 ]
@@ -199,7 +201,7 @@ def golden(store):
         check(f"golden ({name}): stats.diff finds no key", stats.diff(shell, port) == [], stats.diff(shell, port))
         # The fixture reaches each branch: else an equal answer proves little.
         rows = {(r["src"], r["key"]) for r in shell["rows"]}
-        check(f"golden ({name}): the fixture gives every row source", {"pipeline", "slack", "depfix", "pass", "answer"} <= {s for s, _ in rows}, rows)
+        check(f"golden ({name}): the fixture gives every row source", {"pipeline", "slack", "depfix", "goal", "pass", "answer"} <= {s for s, _ in rows}, rows)
         check(f"golden ({name}): the fixture gives llm, load, pipeline, memory, teams and PRs",
               bool(shell["llm"].get("days")) and bool(shell["load"]["days"]) and bool(shell["pipeline"]["waits"]) and bool(shell["memory"])
               and "example" in shell.get("team_passes", {}) and len(shell["prs"]) == 4, json.dumps(shell)[:300])

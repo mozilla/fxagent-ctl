@@ -6,8 +6,8 @@ import type { Tone } from '../../ui';
 
 export const OV_RANGES = [['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days']] as const;
 export const OV_METRICS = [['spend', 'Spend'], ['runs', 'Runs'], ['merged', 'Merged PRs, 7 days'], ['rate', 'Runs that made a PR'], ['median', 'Median run']] as const;
-export const OV_SRC: [string, ChartColor][] = [['pipeline', 'chart-1'], ['pass', 'chart-2'], ['slack', 'chart-3'], ['answer', 'chart-4'], ['depfix', 'chart-5']];
-export const SRC_NAME: Record<string, string> = { pipeline: 'Pipeline runs', slack: 'Slack sessions', answer: 'Quick answers', pass: 'Passes and triage', depfix: 'Dependency fixes' };
+export const OV_SRC: [string, ChartColor][] = [['pipeline', 'chart-1'], ['pass', 'chart-2'], ['slack', 'chart-3'], ['answer', 'chart-4'], ['depfix', 'chart-5'], ['goal', 'chart-muted']];
+export const SRC_NAME: Record<string, string> = { pipeline: 'Pipeline runs', slack: 'Slack sessions', answer: 'Quick answers', pass: 'Passes and triage', depfix: 'Dependency fixes', goal: 'Goals' };
 export type Range = (typeof OV_RANGES)[number][0];
 export type Metric = (typeof OV_METRICS)[number][0];
 
@@ -61,7 +61,7 @@ export function tileOf(t: J): Tile {
   return { ...common, id: `sess:${t.key}`, tone: t.alive ? 'info' : 'dim', word: t.alive ? 'working' : `waits on ${t.waits}`, name: t.key, kind, stage: t.turns != null ? plural(Number(t.turns), 'turn') : '' };
 }
 
-export const RUN_KIND: Record<string, string> = { pipeline: 'pipeline run', slack: 'Slack session', answer: 'quick answer', pass: 'pass', depfix: 'dependency fix' };
+export const RUN_KIND: Record<string, string> = { pipeline: 'pipeline run', slack: 'Slack session', answer: 'quick answer', pass: 'pass', depfix: 'dependency fix', goal: 'goal' };
 
 // Runs started per local hour over the last day; passes are the scheduler's, not counted.
 const HOUR_FMT = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });

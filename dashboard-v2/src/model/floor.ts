@@ -2,7 +2,7 @@ import { short } from '../format';
 
 import { AGENTS, type J, KEY_RE, LANE_ST, LIVE_SESSION, SS, STATE, TEAM_ADMIN, memo } from './base';
 import { SNAP, beltGroups, boardState, merged, pipe, stopName, strayRun, strays } from './pipeline';
-import { ageOf, convTitle, fixLabel, isFix, ownerName, sessHref, sessTabOf, sessUsd } from './sessions';
+import { ageOf, convTitle, ownerName, runLabel, sessHref, sessTabOf, sessUsd } from './sessions';
 
 const agentsStale = (st: J) => !!(st.agents_age_seconds != null && st.agents_interval && st.agents_age_seconds > 3 * st.agents_interval);
 
@@ -30,7 +30,7 @@ export const floorRows = memo((s) => [STATE(s), AGENTS(s), pipe(s), s.feeds.stat
   extra.forEach((f: J) => rows.push({ kind: 'free', slot: f, state: 'free' }));
   SS(s).filter((x) => LIVE_SESSION.includes(x.state as string)).forEach((x: J) => {
     const routine = !!x.routine_run, open = admin || !routine;
-    rows.push({ kind: routine ? 'routine' : 'slack', key: x.key, depfix: isFix(x) ? fixLabel(x, admin) : '', team: open ? x.profile || 'fxa' : '', title: open ? convTitle(s, x) : '', alive: !!x.agent_alive, waits: !x.agent_alive ? (open ? ownerName(s, x) : 'its owner') : '',
+    rows.push({ kind: routine ? 'routine' : 'slack', key: x.key, depfix: runLabel(x, admin), team: open ? x.profile || 'fxa' : '', title: open ? convTitle(s, x) : '', alive: !!x.agent_alive, waits: !x.agent_alive ? (open ? ownerName(s, x) : 'its owner') : '',
       turns: x.turns, time: ageOf(x.created), cost: open ? sessUsd(s, x) : null, href: open && sessHref(x.key) ? `#sessions/${sessTabOf(x)}/${x.key}` : '',
       where: x.boot_backend === 'gce' ? 'gce' : x.boot_backend === 'firecracker' ? 'firecracker' : null, boot_s: x.boot_s ?? null, boot_steps: x.boot_steps ?? null, res_peak: x.res_peak ?? null, started: x.created ?? null });
   });
@@ -105,7 +105,7 @@ export const sbRows = memo((s) => [floorRows(s), STATE(s), AGENTS(s), pipe(s), s
     const v = instBy.get(`agent-${x.key}`); if (!v || !(instUp(v) || instMoving(v))) return;
     known.add(v.name);
     const routine = !!x.routine_run, open = admin || !routine, since = x.stopped_at ? now - x.stopped_at : null;
-    const row: J = { ...base, src: routine ? 'routine' : 'slack', key: x.key, depfix: isFix(x) ? fixLabel(x, admin) : '', title: open ? convTitle(s, x) : '', team: open ? x.profile || 'fxa' : '',
+    const row: J = { ...base, src: routine ? 'routine' : 'slack', key: x.key, depfix: runLabel(x, admin), title: open ? convTitle(s, x) : '', team: open ? x.profile || 'fxa' : '',
       where: x.boot_backend === 'gce' ? 'gce' : x.boot_backend === 'firecracker' ? 'firecracker' : v.where === 'firecracker' ? 'firecracker' : 'gce',
       started: x.created ?? null, age: v.age_seconds ?? null, cap: v.max_seconds ?? null, cost: open ? sessUsd(s, x) : null, session: x.key, routine_run: x.routine_run ?? null, routine_name: open ? x.routine_name ?? null : null,
       boot_s: x.boot_s ?? null, boot_steps: x.boot_steps ?? null, res_peak: x.res_peak ?? null };

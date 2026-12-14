@@ -23,7 +23,7 @@ export type UsageRow = Record<string, unknown>;
 export type RoutineList = Record<string, unknown>;
 export type RoutineRun = Record<string, unknown>;
 export type Memory = Record<string, unknown>;
-// /api/routines/summary, read for an admin only: teams maps a team to its routine count and failed count.
+// /api/routines/summary, read for an admin only: teams maps a team to its routine count, its failed count and its goals ({live, needs, merged_30d}).
 export type RoutineSummary = { teams: Record<string, { routines?: number; failed?: number | boolean; [k: string]: unknown }>; routines?: Record<string, unknown> };
 
 export type TailState = 'connecting' | 'running' | 'waiting' | 'error';

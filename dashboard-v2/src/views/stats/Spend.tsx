@@ -11,7 +11,7 @@ import { buckets, byModel, conv, group, maxOf, med, plural, sum } from './comput
 import { KIND, SF_SRC, setFilter } from './filter';
 import { Box, isKey, JiraKey, Kpi, Row, Sub } from './parts';
 
-const COLORS: ChartColor[] = ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5'];
+const COLORS: ChartColor[] = ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-muted'];
 const SRCS = Object.keys(SF_SRC);
 const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const bucketLabel = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -113,7 +113,7 @@ const SpendCharts = memo(function SpendCharts({ rows, lo, hi, now }: { rows: J[]
   // The stack: one series per source, or the top models and the rest.
   const topModels = byModel(rows).list.slice(0, 5).map((x) => x.model);
   const stackSeries = stack === 'src'
-    ? SRCS.filter((k) => b.list.some((x) => x.src[k])).map((k, i) => ({ name: SF_SRC[k]!, color: COLORS[i % 5]!, values: b.list.map((x) => x.src[k] ?? 0) }))
+    ? SRCS.filter((k) => b.list.some((x) => x.src[k])).map((k, i) => ({ name: SF_SRC[k]!, color: COLORS[i]!, values: b.list.map((x) => x.src[k] ?? 0) }))
     : [...topModels.map((k, i) => ({ name: modelName(k), color: COLORS[i]!, values: b.list.map((x) => x.model[k] ?? 0) })),
       { name: 'Other models', color: 'chart-muted' as const, values: b.list.map((x) => Object.entries(x.model).filter(([k]) => !topModels.includes(k)).reduce((n, [, v]) => n + v, 0)) }]
       .filter((x) => x.values.some(Boolean));
