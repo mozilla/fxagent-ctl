@@ -1722,7 +1722,7 @@ session_create_jira() {
     { printf '%s\n' "$body" | awk '!p && /^#/ { next } NF { p = 1 } p && !NF { exit } p' | cut -c1-1500
       printf '\nPull request: %s\n' "$url"
       [ -n "$(session_get "$1" slack_url)" ] && printf 'Slack thread: %s\n' "$(session_get "$1" slack_url)"
-      printf '\nCreated by fxa-agent from %s.\n' "$from"; } > "$desc"
+      printf '\nCreated by FxAgent from %s.\n' "$from"; } > "$desc"
     key="$(_acli_once jira workitem create --project "$project" --type Task --summary "$title" \
              --description-file "$desc" --label "$label" --json 2>/dev/null | jq -r '.key // empty' 2>/dev/null)" || key=""
     rm -f "$desc"

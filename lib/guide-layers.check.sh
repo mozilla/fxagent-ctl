@@ -33,7 +33,7 @@ check "both get the handoff, the end notes and the generic review skills" "5|5" 
 check "FxA gets every subagent, and a team with no FxA stack only the explorer" "agents|agents/fxa-explore.md" "$(_vm_agent_files)|$(PIPE_NO_STACK=1 _vm_agent_files)"
 
 check "the voice: FxA's fox, and a neutral voice with no marker" "1|0|0" \
-  "$(voice | grep -c 'you are the FxA agent')|$(PIPE_NO_STACK=1 voice | grep -c 'FxA\|Mozilla\|fox\|Fluent')|$( { voice; PIPE_NO_STACK=1 voice; } | grep -c '<!--')"
+  "$(voice | grep -c 'you are FxAgent')|$(PIPE_NO_STACK=1 voice | grep -c 'FxA\|Mozilla\|fox\|Fluent')|$( { voice; PIPE_NO_STACK=1 voice; } | grep -c '<!--')"
 check "the neutral voice keeps the shared lines" "6" "$(PIPE_NO_STACK=1 voice | wc -l | tr -d ' ')"
 
 w="$(PIPE_NO_STACK=1 _session_wrapup_steps agent-x)"

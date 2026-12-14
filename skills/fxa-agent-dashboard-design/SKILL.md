@@ -1,11 +1,11 @@
 ---
 name: fxa-agent-dashboard-design
-description: Use when you audit, critique, redesign or polish a view of the FxA Agent dashboard v2 (dashboard-v2/, served at /v2), for example the Overview, Sandboxes, Pipeline or Stats pages, or when the owner asks for a UX audit, a design review, a gauntlet loop on a page, or "make this page better to use".
+description: Use when you audit, critique, redesign or polish a view of the FxAgent dashboard v2 (dashboard-v2/, served at /v2), for example the Overview, Sandboxes, Pipeline or Stats pages, or when the owner asks for a UX audit, a design review, a gauntlet loop on a page, or "make this page better to use".
 ---
 
-# Dashboard design for FxA Agent users
+# Dashboard design for FxAgent users
 
-The users are operators of FxA Agent. They open a view to answer one question in 5 seconds, then act. A view is good when that answer is first, true and legible at every width. Make the page better to navigate and use.
+The users are operators of FxAgent. They open a view to answer one question in 5 seconds, then act. A view is good when that answer is first, true and legible at every width. Make the page better to navigate and use.
 
 Read these first:
 - `guide/dashboard-design.md`: the design rules, the shared parts and the checks.

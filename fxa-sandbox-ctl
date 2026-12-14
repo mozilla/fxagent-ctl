@@ -74,7 +74,7 @@ source "${SCRIPT_DIR}/lib/devslot.sh"
 
 usage() {
   cat <<'USAGE'
-fxa-sandbox-ctl — FxA Agent Sandbox Manager
+fxa-sandbox-ctl — FxAgent Sandbox Manager
 
 USAGE:
   fxa-sandbox-ctl <command> [options]
@@ -1234,7 +1234,7 @@ cmd_image() {
 }
 
 cmd_status() {
-  echo "=== FxA Agent Sandbox Status ==="
+  echo "=== FxAgent Sandbox Status ==="
   echo ""
 
   local total_mem_bytes

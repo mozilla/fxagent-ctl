@@ -15,7 +15,7 @@ export function useTabTitle(title: string, level: string) {
   useEffect(() => {
     let link = document.getElementById('favicon') as HTMLLinkElement | null;
     if (!link) {
-      link = Object.assign(document.createElement('link'), { id: 'favicon', rel: 'icon', href: '/icon.png' });
+      link = Object.assign(document.createElement('link'), { id: 'favicon', rel: 'icon', href: '/favicon.svg' });
       document.head.append(link);
     }
     const img = new Image();
@@ -38,7 +38,7 @@ export function useTabTitle(title: string, level: string) {
       link.href = c.toDataURL('image/png');
       link.dataset.level = level;
     };
-    img.src = '/icon.png';
+    img.src = '/favicon.svg';
   }, [level]);
 }
 

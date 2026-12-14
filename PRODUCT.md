@@ -1,4 +1,4 @@
-# FxA Agent: product guide and goals
+# FxAgent: product guide and goals
 
 Read this before you make a product decision about fxa-sandbox-ctl or fxa-agent-bot. It says what the
 product is, who it is for, what it tries to achieve, and how the owner decides. When this guide and the
@@ -10,7 +10,7 @@ Owner: Vijay Budhram (the operator). Last checked against the code: 2026-10-17.
 
 ## 1. What the product is
 
-FxA Agent is an **AI engineer teammate**. A person asks it for work in Slack, or labels a Jira ticket, and
+FxAgent is an **AI engineer teammate**. A person asks it for work in Slack, or labels a Jira ticket, and
 it does the work the way an engineer on the team would. It reads the code, changes it in a sandbox, runs
 the team's stack and tests, and ships a reviewable result: a draft pull request, a diff, or an answer.
 
@@ -88,7 +88,7 @@ Design for the owner first, and for the teammate second. Every other role is a g
 
 ### Three ways in
 
-1. **Slack sessions** (most use). A person tags `@fxa-agent` in a thread.
+1. **Slack sessions** (most use). A person tags `@FxAgent` in a thread.
    - A **quick answer** comes first when the request reads like a question. A long-lived, read-only,
      firewalled runner answers in about 16 s. If it finds that real work is needed, it ends with
      `@@upgrade`, and a full session starts with what it found. The person sees one card either way.
