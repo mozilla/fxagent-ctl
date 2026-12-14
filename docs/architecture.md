@@ -273,6 +273,8 @@ the agent does not start.
 - Private ranges are dropped for every user, except the LLM proxy's and the MCP gateway's address
   and port.
 - Over IPv6 the `agent` user gets loopback only.
+- `FXA_EGRESS_BY_NAME=1` allows HTTPS by hostname, through `templates/egress-proxy.py` on the runner, and no
+  address. Off by default. Fastly lets an allowed name (`pypi.org`) reach its other customers.
 - `FXA_EGRESS_ALLOW_ALL=1` turns the allowlist off. Not verified: whether any host sets it.
 - At the network level, `infra/gce/firewall.sh` gives each ingress rule a target: the manager may
   ssh to the runners, and the runner subnets may reach only the proxy and gateway ports on the manager.

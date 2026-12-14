@@ -672,6 +672,8 @@ _setup_egress_firewall() {
 
   # GitHub serves github.com from more addresses than the fixed ranges, and DNS rotates among them.
   local cidrs="$FXA_EGRESS_CIDRS $(_github_meta_cidrs)"
+  # By name: no address is allowed. The firewall leaves the agent no way out, and the proxy opens the names after it.
+  local names="$hosts" by_name=""; [ "$FXA_EGRESS_ALLOW_ALL" != 1 ] && [ "${FXA_EGRESS_BY_NAME:-0}" = 1 ] && by_name=1 cidrs="" hosts=""
 
   # Keep the script's stderr: the launch log is the only record of which
   # check refused the run, and the VM is deleted right after.
@@ -683,7 +685,7 @@ _setup_egress_firewall() {
   local llm; llm="$(printf '%s' "${FXA_LLM_PROXY_URL:-}" | sed -nE 's#^https?://([0-9.]+):([0-9]+)/?$#\1:\2#p')"
   # The MCP gateway on the manager (FXA_MCP_GATEWAY_URL), likewise.
   local mcp; mcp="$(printf '%s' "${FXA_MCP_GATEWAY_URL:-}" | sed -nE 's#^https?://([0-9.]+):([0-9]+)/?$#\1:\2#p')"
-  err="$(vm_exec "$name" sudo env FXA_EGRESS_ALLOW_ALL="$FXA_EGRESS_ALLOW_ALL" FXA_EGRESS_CIDRS="$cidrs" FXA_EGRESS_HOSTS="$hosts" FXA_LLM="$llm" FXA_MCP="$mcp" bash -c '
+  err="$(vm_exec "$name" sudo env FXA_EGRESS_ALLOW_ALL="$FXA_EGRESS_ALLOW_ALL" FXA_EGRESS_BY_NAME="$by_name" FXA_EGRESS_CIDRS="$cidrs" FXA_EGRESS_HOSTS="$hosts" FXA_LLM="$llm" FXA_MCP="$mcp" bash -c '
     # Start from an empty OUTPUT chain, so a second run applies the same rules
     # instead of appending allows after the REJECT.
     iptables -F OUTPUT
@@ -769,8 +771,8 @@ _setup_egress_firewall() {
       if sudo -u agent timeout 3 bash -c "exec 3<>/dev/tcp/169.254.169.254/80" 2>/dev/null; then
         echo "egress: agent user reached the metadata server" >&2; exit 1
       fi
-      # Twice: a DNS change between the allow and the check is not a failure.
-      { sudo -u agent timeout 8 bash -c "exec 3<>/dev/tcp/github.com/443" 2>/dev/null || { sleep 2; sudo -u agent timeout 8 bash -c "exec 3<>/dev/tcp/github.com/443" 2>/dev/null; }; } \
+      # Twice: a DNS change between the allow and the check is not a failure. By name, the proxy step checks this.
+      [ "$FXA_EGRESS_BY_NAME" = 1 ] || { sudo -u agent timeout 8 bash -c "exec 3<>/dev/tcp/github.com/443" 2>/dev/null || { sleep 2; sudo -u agent timeout 8 bash -c "exec 3<>/dev/tcp/github.com/443" 2>/dev/null; }; } \
         || { ip=$(getent ahostsv4 github.com 2>/dev/null | awk "NR==1 {print \$1}")
              host=$(timeout 8 bash -c "exec 3<>/dev/tcp/github.com/443" 2>/dev/null && echo yes || echo no)
              echo "egress: agent user cannot reach github.com; allowlist too tight (github.com is ${ip:-unresolved}; root reaches it: ${host})" >&2; exit 1; }
@@ -785,7 +787,7 @@ _setup_egress_firewall() {
   else break; fi
   sleep 10
   done
-  [ "$rc" -eq 0 ] && { [ "$FXA_EGRESS_ALLOW_ALL" = 1 ] || _setup_agent_dns "$name" $hosts; return; }
+  [ "$rc" -eq 0 ] && { [ "$FXA_EGRESS_ALLOW_ALL" = 1 ] || { _setup_agent_dns "$name" $names && { [ -z "$by_name" ] || _setup_egress_proxy "$name" $names; }; }; return; }
   printf '%s\n' "${err:-egress: no reason given (exit $rc); ssh may have failed}" | tail -3 >&2
   return "$rc"
 }
@@ -807,8 +809,24 @@ _setup_agent_dns() {
   [ "$rc" -eq 0 ] || { printf '%s\n' "${err:-egress: the agent DNS step failed (exit $rc)}" | tail -2 >&2; return "$rc"; }
 }
 
+# _setup_egress_proxy <name> <host>...   Open HTTPS to the allowed names through templates/egress-proxy.py on the runner.
+_setup_egress_proxy() {
+  local name="$1" sh py h keep="" err rc=0; shift
+  for h in "$@" github.com githubusercontent.com githubassets.com; do
+    # Model calls go to the LLM proxy; a direct way to the API would take a file to another person's API key.
+    case "$h" in anthropic.com|*.anthropic.com) [ -n "${FXA_LLM_PROXY_URL:-}" ] && continue ;; esac
+    keep="${keep} ${h}"
+  done
+  # In argv, not stdin, as the DNS step.
+  sh="$(base64 < "${SANDBOX_ROOT}/templates/egress-proxy.sh" | tr -d '\n')"; py="$(base64 < "${SANDBOX_ROOT}/templates/egress-proxy.py" | tr -d '\n')"
+  err="$(vm_exec "$name" sudo bash -c 'f=$(mktemp) && echo "$1" | base64 -d > "$f" && shift && bash "$f" "$@"; rc=$?; rm -f "$f"; exit $rc' _ "$sh" "$py" $keep 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" -eq 0 ] || printf '%s\n' "${err:-egress: the hostname proxy step failed (exit $rc)}" | tail -2 >&2
+  return "$rc"
+}
+
 # Egress the agent user may reach: Anthropic's API range, GitHub's published ranges, and the hosts below, resolved inside the VM
 # at hardening time. No Cloudflare ranges on purpose: they admit a large share of the internet, and npm and yarn are covered by name.
+# FXA_EGRESS_BY_NAME=1 allows HTTPS by hostname through a proxy on the runner, and no address: a CDN address opens every customer of that CDN.
 # FXA_EGRESS_ALLOW_ALL=1 opens egress for a run that needs it.
 # channelserver.services.mozilla.com: the pairing channel (wss) that Firefox pairing tests use.
 FXA_EGRESS_ALLOW_ALL="${FXA_EGRESS_ALLOW_ALL:-0}"

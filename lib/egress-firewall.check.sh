@@ -141,4 +141,16 @@ check "the refused names: most asked first, none from the list, none that is not
   "$(sed -n '/^cat > \/usr\/local\/bin\/fxa-dns-refused/,/^H$/p' "$(dirname "$0")/../templates/agent-dns.sh" | sed '1d;$d' | sed "s|/run/fxa-agent-dns.conf|$d/conf|; s|/var/log/fxa-agent-dns.log|$d/log|" | sh | paste -sd' ' -)"
 rm -rf "$d"
 
+# By hostname (FXA_EGRESS_BY_NAME=1): the firewall allows no address, then the DNS filter, then the proxy with the names.
+eval "$(sed -n '/^_setup_egress_proxy() {/,/^}/p' "$SANDBOX_ROOT/lib/agent.sh")"
+: > "$log"; vm_exec() { if [ "$3" = env ]; then printf 'fw %s|%s\n' "$(printf '%s\n' "$@" | grep '^FXA_EGRESS_HOSTS=')" "$(printf '%s\n' "$@" | grep '^FXA_EGRESS_CIDRS=')" >> "$log"; elif [ "$#" -gt 8 ] && printf %s "$7" | base64 -d 2>/dev/null | grep -q '^# egress-proxy.sh'; then echo "proxy ${*:9}" >> "$log"; else echo "dns ${*:8}" >> "$log"; fi; }
+byname() { : > "$log"; FXA_EGRESS_BY_NAME=1 FXA_EGRESS_CIDRS="140.82.112.0/20" FXA_EGRESS_HOSTS="api.anthropic.com pypi.org" _setup_egress_firewall vm >/dev/null 2>&1; paste -sd'#' "$log"; }
+check "by name: no address in the firewall, then the DNS filter, then the proxy; no model host beside the LLM proxy" \
+  "fw FXA_EGRESS_HOSTS=|FXA_EGRESS_CIDRS=#dns api.anthropic.com pypi.org#proxy pypi.org github.com githubusercontent.com githubassets.com" "$(FXA_LLM_PROXY_URL=http://10.0.0.2:8788 byname)"
+check "by name, with no LLM proxy the model host stays" "1" "$(FXA_LLM_PROXY_URL="" byname | grep -c '#proxy api.anthropic.com ')"
+check "an allow-all run has no proxy" "0" "$(FXA_EGRESS_ALLOW_ALL=1 byname | grep -c proxy)"
+vm_exec() { [ "$3" = bash ] && [ "$#" -gt 8 ] && { echo "egress: agent user reached example.com at the address of pypi.org" >&2; return 1; }; return 0; }
+check "a proxy that leaks fails the launch, and says why" "1|egress: agent user reached example.com at the address of pypi.org" "$(out="$(FXA_EGRESS_BY_NAME=1 FXA_EGRESS_HOSTS=pypi.org _setup_egress_firewall vm 2>&1)"; echo "$?|$out")"
+out="$(python3 "$SANDBOX_ROOT/lib/egress-proxy.check.py" 2>&1)"; check "egress-proxy.check.py passes" "0" "$?"; grep '^FAIL' <<< "$out"
+
 exit "$fail"
