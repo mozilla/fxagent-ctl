@@ -77,6 +77,9 @@ check "gh failing refuses, it does not consent" "no" "$(c "$(printf 'ana\tpush o
 A=$(printf 'a%.0s' {1..40}); B=$(printf 'b%.0s' {1..40})
 printf 'fxa\tmozilla/fxa\t/home/agent/fxa\t%s\tmain\t%s\tagent-x1\npyfxa\tmozilla/PyFxA\t/home/agent/pyfxa\t%s\tmain\t%s\tagent-x1-pyfxa\n' "$A" "$B" "$B" "$A" > "$tmp/trees.tsv"
 vm_exec() { printf '%s\n' "$*" >> "$tmp/vm.log"; }
+printf 'firefox-ios\tmozilla-mobile/firefox-ios\t/home/agent/firefox-ios\t%s\tmain\t%s\tagent-x1\n' "$A" "$B" > "$tmp/dep.tsv"
+: > "$tmp/vm.log"; PIPE_STACK_DIR=/home/agent/fxa _trees_workspace run1 "$tmp/dep.tsv" >/dev/null
+check "a stack repo that is only a dep gets FXA_WORKSPACE, once" 1 "$(grep -o "echo 'export FXA_WORKSPACE=/home/agent/fxa" "$tmp/vm.log" | wc -l | tr -d ' ')"
 : > "$tmp/vm.log"; _trees_workspace run1 "$tmp/trees.tsv" >/dev/null
 w="$(cat "$tmp/vm.log")"
 check "the workspace step clones each repo the image lacks, into its own path" "1|1" \

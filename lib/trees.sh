@@ -116,6 +116,11 @@ _trees_workspace() {
     # The FxA stack's row: mozilla/fxa, or the record's private fork of it.
     { [ "$s" = mozilla/fxa ] || [ "$p" = "${PIPE_STACK_DIR:-}" ]; } && cmd="${cmd}; sudo -u agent ln -sfn ${TREES_ROOT}/.fxa-auto-media ${p}/.fxa-auto-media; grep -q '^export FXA_WORKSPACE=' /etc/agent-env.sh || echo 'export FXA_WORKSPACE=${p} FXA_ROOT=${p}' >> /etc/agent-env.sh; sed -i 's#/workspace#${p}#g' /usr/local/bin/fxa-start"
   done < "$2"
+  # A stack repo that is a dep has no tree line: the stack still runs from its path.
+  local sd="${PIPE_STACK_DIR:-}"
+  if [[ "$sd" =~ ^/home/agent/[a-z0-9-]+$ ]] && [[ " $want " != *" $sd "* ]]; then
+    cmd="${cmd}; sudo -u agent ln -sfn ${TREES_ROOT}/.fxa-auto-media ${sd}/.fxa-auto-media; grep -q '^export FXA_WORKSPACE=' /etc/agent-env.sh || echo 'export FXA_WORKSPACE=${sd} FXA_ROOT=${sd}' >> /etc/agent-env.sh; sed -i 's#/workspace#${sd}#g' /usr/local/bin/fxa-start"
+  fi
   echo "Setting up the stack's repos on the runner..."
   # A failed clone fails here and names the repo, not later at the pin wait.
   vm_exec "$name" sudo bash -c "${cmd}; ln -sfn ${TREES_ROOT} /workspace; m=''; for d in ${want}; do [ -d \$d/.git ] || m=\"\$m \$d\"; done; [ -z \"\$m\" ] || { echo \"ERROR: these repos did not clone:\$m\" >&2; exit 1; }"
