@@ -39,6 +39,11 @@ if [ -n "$build" ] || ! ios xctestrun > /dev/null 2>&1; then
 fi
 xctestrun="$(ios xctestrun)" || { echo "FAIL: no .xctestrun after the build"; exit 1; }
 
+# Approve the deep link ahead of time. Otherwise iOS asks "Open in Fennec?", and the XCUITest taps that prompt once at most.
+xcrun simctl spawn "$IOS_UDID" defaults write com.apple.launchservices.schemeapproval \
+  'com.apple.CoreSimulator.CoreSimulatorBridge-->fennec' -string org.mozilla.ios.Fennec < /dev/null \
+  || row WARN "the simulator may ask to open the link in Firefox"
+
 # _pw_passed <exit> <log>   Playwright passed: it exited 0, and its summary has a passed count and no failed or flaky one.
 _pw_passed() { [ "$1" = 0 ] && grep -qE '^ *[0-9]+ passed' "$2" && ! grep -qE '^ *[0-9]+ (failed|flaky)' "$2"; }
 
