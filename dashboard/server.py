@@ -1144,7 +1144,7 @@ class Handler(BaseHTTPRequestHandler):
             if record is not None:
                 fd, f = tempfile.mkstemp(suffix=".json")
                 with os.fdopen(fd, "w") as out:
-                    json.dump(record, out)
+                    out.write(record) if isinstance(record, str) else json.dump(record, out)
             proc = ctl_run([cmd, *[f if a is None else a for a in args]], timeout=120, env=actor_env(user))
         except Exception as exc:
             self._json(503, {"error": type(exc).__name__})
@@ -1392,6 +1392,111 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._team_ctl(user, ["set", name, None, "--id", rid, "--version", ver], rec, cmd="routine")
 
+    def _goal_of(self, method, path, gid):
+        """(user, goal) for an admin of the goal's team, or None once the refusal is sent. A goal of another team
+        reads as one that is not there."""
+        user = self._admin(method, path, team="*")
+        if not user:
+            return None
+        try:
+            con = fxadb.connect(readonly=True)
+            try:
+                g = routine.goal_show(con, gid)
+            finally:
+                con.close()
+        except Exception:  # noqa: BLE001  a fixed text: the error may name a path
+            self._json(503, {"error": "the goal store cannot be read"})
+            return None
+        if not g or (user not in team_admins() and user not in team_record_admins(g["team"])):
+            self._json(404, {"error": f"no goal {gid} in your teams"})
+            return None
+        return user, g
+
+    def _goals_read(self, path, arg):
+        """GET /api/goals[/g-<n>[/events|/diff]]: the goals of the signed admin's teams. Their text can name internal code."""
+        m = re.fullmatch(r"/api/goals/(g-[1-9][0-9]{0,8})(?:/(events|diff))?", path)
+        if m:
+            found = self._goal_of("GET", path, m.group(1))
+            if not found:
+                return
+            if not m.group(2):
+                self._json(200, found[1])
+                return
+            key = found[1].get("session") or ""
+            steps = (lambda d: {**d, "steps": agent_tail(key) if re.fullmatch(r"agent-[a-z0-9]{4,12}", key) else []}) if arg("steps") == "1" else None
+            self._team_ctl(found[0], [m.group(2), m.group(1)], read=True, cmd="goal", post=steps)
+            return
+        if path != "/api/goals":
+            self._json(404, {"error": "not found"})
+            return
+        user = self._admin("GET", path, team="*")
+        if not user:
+            return
+        team, states, limit = arg("team"), [s for s in arg("state").split(",") if s], arg("limit") or "50"
+        if (team and not re.fullmatch(TEAM_NAME, team)) or not re.fullmatch(r"[1-9][0-9]{0,2}", limit) or not all(re.fullmatch(r"[a-z-]{1,20}", s) for s in states):
+            self._json(400, {"error": "bad team, state or limit"})
+            return
+        if team and user not in team_admins() and user not in team_record_admins(team):
+            self._json(403, {"error": f"not a team admin of {team}"})
+            return
+        teams = [team] if team else None if user in team_admins() else admin_teams(user)
+        try:
+            con = fxadb.connect(readonly=True)
+            try:
+                out = routine.goal_list(con, teams, int(limit), user if arg("mine") == "1" else None, states)
+            finally:
+                con.close()
+        except Exception:  # noqa: BLE001  a fixed text: the error may name a path
+            self._json(503, {"error": "the goal store cannot be read"})
+            return
+        self._json(200, {"goals": out})
+
+    def _goal_write(self, path):
+        """POST /api/teams/<name>/goals, or /api/goals/g-<n>/<verb>: a signed admin of that team, JSON only, 64 KB at most. The
+        asker is the signed user: a body that names one is refused as an unknown field."""
+        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/goals", path)
+        g = re.fullmatch(r"/api/goals/(g-[1-9][0-9]{0,8})/(reply|interrupt|stop|resume|round|ready)", path)
+        if m:
+            user = self._admin("POST", path, team=m.group(1))
+        else:
+            found = self._goal_of("POST", path, g.group(1))
+            user = found and found[0]
+        if not user:
+            return
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            self._json(415, {"error": "send JSON"})
+            return
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        # A negative length would make read() wait for the end of the stream.
+        if n < 0 or n > 65536:
+            self._json(413 if n > 0 else 400, {"error": "send at most 64 KB"})
+            return
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            self._json(400, {"error": "send a JSON object"})
+            return
+        if m:
+            if not isinstance(body.get("goal"), dict) or set(body) - {"goal", "dry_run"} or not isinstance(body.get("dry_run", False), bool):
+                self._json(400, {"error": "send {\"goal\": {\"text\": \"...\"}}"})
+                return
+            self._team_ctl(user, ["create", m.group(1), None, *(["--dry-run"] if body.get("dry_run") else [])], body["goal"], read=True, cmd="goal")
+            return
+        text, kind = body.get("text"), body.get("kind")
+        if set(body) - {"text", "kind"} or (kind is not None and (g.group(2) != "round" or kind not in ("ci", "review", "rebase"))):
+            self._json(400, {"error": "send {\"text\": \"...\"}, and for a round a kind: ci, review or rebase"})
+            return
+        why = routine.goal_text(text) if text is not None or g.group(2) == "reply" else None
+        if why or (text is not None and g.group(2) not in ("reply", "resume", "round")):
+            self._json(400, {"error": why or f"{g.group(2)} takes no text"})
+            return
+        self._team_ctl(user, [g.group(2), g.group(1), *([None] if text is not None else []), *(["--kind", kind] if kind else [])], text, read=True, cmd="goal")
+
     def _team_write(self, path):
         """POST /api/teams[/validate|/<name>[/status|/delete]]: a signed admin's change, JSON only, 256 KB at most."""
         m = re.fullmatch(rf"/api/teams(?:/(validate)|/({TEAM_NAME})(?:/(status|delete|test|test/stop|secret|approve|restore))?)?", path)
@@ -1552,6 +1657,9 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             self._people("POST", path, m.group(1))
             return
+        if re.fullmatch(rf"/api/teams/{TEAM_NAME}/goals|/api/goals/g-[1-9][0-9]{{0,8}}/(reply|interrupt|stop|resume|round|ready)", path):
+            self._goal_write(path)
+            return
         if path.startswith("/api/teams"):
             self._team_write(path)
             return
@@ -1684,6 +1792,9 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(503, {"error": "the routine store cannot be read"})
                     return
                 self._json(200, out)
+            return
+        if path == "/api/goals" or path.startswith("/api/goals/"):
+            self._goals_read(path, arg)
             return
         # The people picker of a team's Settings: names, handles and emails from the live bot's Slack list. Admins
         # only. The query is in the path, because the gateway's signature covers the path and not the query string.
