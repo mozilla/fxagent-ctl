@@ -43,14 +43,14 @@ ns_create() {
   mkdir -p "$LOG_DIR"
   out="$(mktemp "${TMPDIR:-/tmp}/fxa-ns-XXXXXX")"; chmod 600 "$out"
   # Not retried: a create that timed out may still have made a Mac. ns_gc finds it by its label.
-  nsc create --machine_type "$FXA_NS_SHAPE" --selectors "$FXA_NS_SELECTORS" --ephemeral --duration "${FXA_NS_MINUTES}m" \
+  nsc create --machine_type "$FXA_NS_SHAPE" --selectors "$FXA_NS_SELECTORS" --ephemeral --duration "${FXA_NS_MINUTES}m" --wait_timeout 5m \
     --ssh_key "$pub" --label "fxa-run=${name}" --label "fxa-host=${FXA_NS_HOST_LABEL}" --purpose "fxa ios run ${name}" --output_json_to "$out" >/dev/null 2>&1 || true
   id="$(jq -r '.cluster_id // empty' "$out" 2>/dev/null)"
-  # ssh_proxy_endpoint names the Mac's region (ssh.<region>.namespace.so); it can carry a scheme or a port.
-  host="$(jq -r '.ssh_proxy_endpoint // empty' "$out" 2>/dev/null | sed -E 's#^[a-z]+://##; s#[:/].*$##')"
+  # ssh_proxy_endpoint is wss://gate.<region>.nscluster.cloud/<id>/22; plain ssh goes to ssh.<region>.namespace.so.
+  host="$(jq -r '.ssh_proxy_endpoint // empty' "$out" 2>/dev/null | sed -nE 's#^wss://gate\.([a-z0-9-]+)\.nscluster\.cloud(/.*)?$#ssh.\1.namespace.so#p')"
   rm -f "$out"
   [[ "$id" =~ ^[a-z0-9]{6,40}$ ]] || { echo "ERROR: Namespace did not start a Mac for ${name}" >&2; return 1; }
-  [[ "$host" =~ ^[a-z0-9.-]+\.namespace\.so$ ]] || host="ssh.${FXA_NS_REGION}.namespace.so"
+  [ -n "$host" ] || host="ssh.${FXA_NS_REGION}.namespace.so"
   printf '%s\n%s\n' "$id" "$host" > "$(_ns_id_file "$name")"
   printf '%s\n' "$id"
 }
@@ -85,9 +85,9 @@ _ns_gone() {
 _ns_live_ids() {
   # nsc list prints null, not [], when nothing runs; --all includes instances an API client made.
   nsc list --all -o json 2>/dev/null | jq -r --arg host "$FXA_NS_HOST_LABEL" --argjson min "$FXA_NS_GC_MINUTES" '
-    (. // [])[] | (.user_label // .labels // {}) as $l
+    (. // [])[] | (.labels // {}) as $l
     | select($host != "" and ($l | has("fxa-run")) and $l["fxa-host"] == $host)
-    | (try (.created | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $t
+    | (try (.created_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $t
     | select($t != null and now - $t >= $min * 60) | .cluster_id // empty' 2>/dev/null || true
 }
 

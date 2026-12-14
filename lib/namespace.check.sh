@@ -18,13 +18,13 @@ nsc() {
   case "$1" in
     auth) return 0 ;;
     create) local f="" a="" r=""; r="$(cat "$tmp/region" 2>/dev/null)"
-      for a in "$@"; do [ "$f" = 1 ] && { jq -n --arg id "macid$(wc -l < "$calls" | tr -d ' ')x" --arg ep "${r:+ssh.$r.namespace.so:22}" \
+      for a in "$@"; do [ "$f" = 1 ] && { jq -n --arg id "macid$(wc -l < "$calls" | tr -d ' ')x" --arg ep "${r:+wss://gate.$r.nscluster.cloud/macid/22}" \
         '{cluster_id: $id, ssh_proxy_endpoint: $ep, service_state: [{name: "vnc", credentials: {password: "SECRETPW"}}]}' > "$a"; f=""; }
         [ "$a" = --output_json_to ] && f=1; done
       return 0 ;;
     destroy) sed -i.bak "/^$2\$/d" "$tmp/live" 2>/dev/null; return 0 ;;
     list) [ -s "$tmp/live" ] || { echo null; return 0; }; jq -Rn '[inputs | split(" ") | {cluster_id: .[0],
-      created: (.[2] // "2020-01-01T00:00:00.123456789Z"), user_label: {"fxa-run": "x", "fxa-host": (.[1] // "host-a")}}]' < "$tmp/live" ;;
+      created_at: (.[2] // "2020-01-01T00:00:00.123456789Z"), labels: {"fxa-run": "x", "fxa-host": (.[1] // "host-a")}}]' < "$tmp/live" ;;
   esac
 }
 : > "$tmp/live"

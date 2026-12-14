@@ -19,7 +19,7 @@ nsc() {
   case "$1" in
     auth) [ ! -f "$tmp/loggedout" ] ;;
     create) local f="" a=""; for a in "$@"; do
-        [ "$f" = 1 ] && { echo '{"cluster_id":"macid1","ssh_proxy_endpoint":"ssh.r1.namespace.so","password":"SECRETPW"}' > "$a"; f=""; }
+        [ "$f" = 1 ] && { echo '{"cluster_id":"macid1","ssh_proxy_endpoint":"wss://gate.r1.nscluster.cloud/macid1/22","password":"SECRETPW"}' > "$a"; f=""; }
         [ "$a" = --output_json_to ] && f=1; done; echo macid1 > "$tmp/live" ;;
     destroy) [ -f "$tmp/stuck" ] && return 1; : > "$tmp/live" ;;
     list) [ -s "$tmp/live" ] || { echo null; return 0; }; jq -Rn '[inputs | {cluster_id: .}]' < "$tmp/live" ;;
