@@ -28,7 +28,7 @@ _ios_mac_up() {
   local name="$1" xc="$2" i="" out=""
   rm -f "${LOG_DIR}/${name}.ios-key" "${LOG_DIR}/${name}.ios-key.pub" "${LOG_DIR}/${name}.ios-known"
   ssh-keygen -q -t ed25519 -N '' -C "fxa-ios-${name}" -f "${LOG_DIR}/${name}.ios-key" || return 1
-  ns_create "$name" "${LOG_DIR}/${name}.ios-key.pub" >/dev/null || return 1
+  ns_create "$name" "${LOG_DIR}/${name}.ios-key.pub" >/dev/null && ns_endpoint "$name" >/dev/null || return 1
   for i in $(seq 1 30); do _ios_mac_ssh "$name" true 2>/dev/null && break; sleep 10; done
   _ios_mac_ssh "$name" true || { echo "the Mac did not answer ssh"; return 1; }
   out="$(_ios_mac_ssh "$name" bash -s -- "$xc" "'$(cat "${LOG_DIR}/${name}.ios-key.pub")'" < "${SANDBOX_ROOT}/profiles/fxa-ios/mac-boot.sh" 2>&1)" \
@@ -43,7 +43,7 @@ _ios_mac_up() {
 }
 
 # What the Mac may reach: the build's package hosts and GitHub's ranges, not the runner's model or Jira hosts.
-FXA_IOS_MAC_HOSTS="${FXA_IOS_MAC_HOSTS:-github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com registry.npmjs.org registry.yarnpkg.com}"
+FXA_IOS_MAC_HOSTS="${FXA_IOS_MAC_HOSTS:-github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com registry.npmjs.org registry.yarnpkg.com firefox-ci-tc.services.mozilla.com firefoxci.taskcluster-artifacts.net archive.mozilla.org pypi.org files.pythonhosted.org}"
 _ios_mac_allow() {
   local cidrs="${FXA_EGRESS_CIDRS:-}"
   declare -F _github_meta_cidrs >/dev/null && cidrs="$cidrs $(_github_meta_cidrs)"

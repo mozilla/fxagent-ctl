@@ -29,7 +29,7 @@ IOS_PORTS="${IOS_PORTS:-3030 3031 9000 9001 9010 9011 1111 8040 8085 5000 7100}"
 S="${XDG_RUNTIME_DIR:-/tmp}/fxa-ios-$(id -u)-${IOS_ENDPOINT%%@*}"; mkdir -p "$S"; chmod 700 "$S"
 KH="$S/known_hosts"
 O=(-i "$IOS_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KH" -o ServerAliveInterval=15 -o LogLevel=ERROR)
-IN=("${O[@]}" -p "$IOS_LOCAL_PORT" -o ControlPath="$S/inner.sock")
+IN=("${O[@]}" -o Port="$IOS_LOCAL_PORT" -o ControlPath="$S/inner.sock")
 
 _outer_up() { [ -S "$S/outer.sock" ] && ssh "${O[@]}" -o ControlPath="$S/outer.sock" -O check "$IOS_ENDPOINT" 2>/dev/null; }
 _inner_up() { [ -S "$S/inner.sock" ] && ssh "${IN[@]}" -O check "${IOS_MAC_USER}@127.0.0.1" 2>/dev/null; }
@@ -48,11 +48,12 @@ down() {
   return 0
 }
 # mac <command string>   Run on the Mac with the chosen Xcode, from the Firefox iOS tree.
-mac() { up >/dev/null || return 1; ssh "${IN[@]}" "${IOS_MAC_USER}@127.0.0.1" "export DEVELOPER_DIR='$IOS_DEVELOPER_DIR'; mkdir -p '$IOS_REMOTE_ROOT' && cd '$IOS_REMOTE_ROOT' && $1"; }
+# The inner sshd's PATH has no Homebrew, and npm and tmux are there.
+mac() { up >/dev/null || return 1; ssh "${IN[@]}" "${IOS_MAC_USER}@127.0.0.1" "export DEVELOPER_DIR='$IOS_DEVELOPER_DIR' PATH=/opt/homebrew/bin:\$PATH; mkdir -p '$IOS_REMOTE_ROOT' && cd '$IOS_REMOTE_ROOT' && $1"; }
 # q <arg>...   Quote words for the remote shell, with this runner's tree path mapped to the Mac's.
 q() { local a=""; for a in "$@"; do a="${a//$IOS_LOCAL_ROOT/$IOS_REMOTE_ROOT}"; printf '%q ' "$a"; done; }
 # pull <remote path> <local path>
-pull() { up >/dev/null && mkdir -p "$(dirname "$2")" && scp -q "${IN[@]/-p/-P}" "${IOS_MAC_USER}@127.0.0.1:$1" "$2"; }
+pull() { up >/dev/null && mkdir -p "$(dirname "$2")" && scp -q "${IN[@]}" "${IOS_MAC_USER}@127.0.0.1:$1" "$2"; }
 
 case "$(basename "$0")" in
   xcrun)

@@ -16,7 +16,7 @@ _devbox_help() {
 Mac ${id} (Namespace destroys it at the end of its time)
   Shell:   nsc ssh ${id}
            ssh -i '${LOG_DIR}/${name}.ios-key' -o IdentitiesOnly=yes -o UserKnownHostsFile='${LOG_DIR}/${name}.ios-known' ${ep}
-  Screen:  nsc vnc ${id}      (it opens the session and gives the password)
+  Screen:  nsc vnc ${id}
   Stack:   ${ios} up       (the Mac's localhost:3030, :9000 and the rest are this machine's)
   Build:   FXA_IOS_LOCAL_ROOT=<your firefox-ios> ${ios} build
   Stop:    fxa-sandbox-ctl ios-devbox down

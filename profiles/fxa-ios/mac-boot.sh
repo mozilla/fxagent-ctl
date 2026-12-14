@@ -20,7 +20,8 @@ for c in "/Applications/Xcode_${want}.app" "/Applications/Xcode-${want}.app" /Ap
 done
 [ -n "$x" ] || { echo "FAILED: no Xcode ${want} on this image: $(ls -d /Applications/Xcode* 2>/dev/null | tr '\n' ' ')" >&2; exit 1; }
 export DEVELOPER_DIR="$x"
-DEVELOPER_DIR="$x" xcodebuild -version 2>/dev/null | head -1 | grep -q "Xcode ${want}" || { echo "FAILED: $x is not Xcode ${want}" >&2; exit 1; }
+# No pipe into head: with pipefail, its early exit makes xcodebuild fail with SIGPIPE.
+v="$(xcodebuild -version 2>&1)"; [[ "$v" == "Xcode ${want}"* ]] || { echo "FAILED: $x is not Xcode ${want}: ${v%%$'\n'*}" >&2; exit 1; }
 
 # The loopback sshd: the runner's ssh reaches it through a local forward over Namespace's endpoint, and
 # its own -R puts the runner's FxA stack on this Mac's localhost. Only the run's key, only loopback.
@@ -39,6 +40,7 @@ AllowTcpForwarding yes
 GatewayPorts no
 X11Forwarding no
 StrictModes no
+Subsystem sftp internal-sftp
 EOF
 if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
   /usr/sbin/sshd -f "$D/sshd_config" -E "$D/sshd.log" || { echo "FAILED: the loopback sshd did not start: $(tail -3 "$D/sshd.log")" >&2; exit 1; }

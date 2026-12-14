@@ -18,6 +18,11 @@ done
 [ -n "${ips// /}" ] || { echo "FAILED: no allowlist address resolved" >&2; exit 1; }
 dns="$(scutil --dns 2>/dev/null | awk '/nameserver\[[0-9]+\]/ {print $3}' | grep -E '^[0-9.]+$' | sort -u | tr '\n' ' ')"
 
+# Namespace's guest agent serves the ssh sessions, and its links to the VM's gateway are open before the
+# rules load. So the gateway passes with no state: without this, the load cuts this very session.
+gw="$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}')"
+[[ "$gw" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "FAILED: no default gateway" >&2; exit 1; }
+
 {
   echo "table <fxa_allow> persist { $(printf '%s\n' $ips | sort -u | tr '\n' ' ') }"
   [ -n "$dns" ] && echo "table <fxa_dns> persist { $dns }"
@@ -25,6 +30,8 @@ dns="$(scutil --dns 2>/dev/null | awk '/nameserver\[[0-9]+\]/ {print $3}' | grep
   echo "block drop out all"
   echo "block drop out inet6 all"
   echo "pass in all keep state"
+  echo "pass in quick proto tcp from $gw to any flags any no state"
+  echo "pass out quick proto tcp from any to $gw flags any no state"
   [ -n "$dns" ] && echo "pass out proto { udp tcp } to <fxa_dns> port 53 keep state"
   echo "pass out proto tcp to <fxa_allow> keep state"
 } > "$D/pf.conf"
