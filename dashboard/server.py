@@ -721,13 +721,18 @@ def people_rows(rows, old):
     return (out, notes), None
 
 
-# What a narrowed session keeps from a viewer who is not a team admin: its words and its screen.
+# What a narrowed session or a secret team's session keeps from a viewer who is not a team admin: its words and its screen.
 PRIVATE_FIELDS = ("request", "media", "last_text", "last_tool", "last_say", "last_error", "wrap_reply", "summary")
 
 
+def team_secret(team):
+    """True when the team's record takes secret tickets (jira.secret)."""
+    return (read_records().get(team) or {}).get("secret") is True
+
+
 def row_private(s):
-    """True when the session is narrowed (a security review, D9)."""
-    return str(s.get("watch_narrow") or "") == "1"
+    """True when the session is narrowed (a security review, D9) or its team is secret."""
+    return str(s.get("watch_narrow") or "") == "1" or team_secret(s.get("profile") or "fxa")
 
 
 def session_private(key):
@@ -1533,6 +1538,10 @@ class Handler(BaseHTTPRequestHandler):
         found = watch_session(thread)
         if not found:
             self._json(404, {"error": "no session in this thread yet"})
+            return
+        # A secret team's session: team admins only, as on the dashboard.
+        if team_secret(found[2]) and signed_user(self.headers, "GET", "/api/watch/events", read_hmac_key(), int(time.time())) not in team_admins():
+            self._json(403, {"error": "this session is for team admins only"})
             return
         # A gated team or a gated channel: only a dashboard user (signed by the gateway) may watch it.
         access, _ = read_access()
