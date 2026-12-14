@@ -108,6 +108,10 @@ check "a root program that the user can replace is a failure" "FAILED: runner ca
   "$(egress rootprog | tr '\n' ' ' | sed 's/ $//')"
 check "sudo that still works is a failure" "FAILED: runner still has sudo rc=1" "$(egress nodrop | tr '\n' ' ' | sed 's/ $//')"
 check "pf that is not enabled is a failure" "FAILED: pf is not enabled rc=1" "$(egress pfoff | tr '\n' ' ' | sed 's/ $//')"
+eval "$(sed -n '/^_wait() {/p' "$here/../skills/ios-verify/verify.sh")"
+: > "$tmp/tries"; _late() { echo x >> "$tmp/tries"; [ "$(wc -l < "$tmp/tries")" -ge 3 ]; }
+check "ios-verify waits for a stack that still starts, and gives up in the end" "0 3 1" \
+  "$(sleep() { :; }; _wait _late; echo "$? $(wc -l < "$tmp/tries" | tr -d ' ')") $(sleep() { :; }; IOS_VERIFY_TRIES=2 _wait false; echo $?)"
 check "no sudo in the helper or the verify script" 0 "$(cat "$here/../templates/ios/ios" "$here/../skills/ios-verify/verify.sh" | grep -cw sudo)"
 
 # The stack's pairing settings reach the runner before the wiring may start, and only for an iOS run.

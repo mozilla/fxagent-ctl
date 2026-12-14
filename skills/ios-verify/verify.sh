@@ -20,11 +20,18 @@ rows=()
 row() { rows+=("$(printf '%-6s %s' "$1" "$2")"); }
 
 # Preconditions, each a row: a missing one is the reason, not a spec failure.
+# _wait <command...>   The Mac and the stack still start for a minute or two after the runner boots.
+_wait() { local i; for i in $(seq "${IOS_VERIFY_TRIES:-36}"); do "$@" && return 0; sleep 5; done; return 1; }
+_mac_settled() { [ -f /run/fxa-ios/ready ] || [ -f /run/fxa-ios/failed ]; }
+_wait _mac_settled
 [ -f /run/fxa-ios/ready ] || { echo "FAIL: the Mac is not ready: $(cat /run/fxa-ios/failed 2>/dev/null || echo "see the ios boot log on the manager")"; exit 1; }
 source /etc/fxa-ios.env
 ios up && row PASS "tunnel to the Mac" || { echo "FAIL: no tunnel to the Mac (ios status)"; exit 1; }
-curl -sf --max-time 10 -o /dev/null http://localhost:9000/__heartbeat__ && row PASS "auth server up" || { echo "FAIL: the auth server is down: run /fxa-stack"; exit 1; }
-[ "$(ios run curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:3030/ 2>/dev/null)" = 200 ] \
+_content_up() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:3030/)" = 200 ]; }
+_mac_sees_stack() { [ "$(ios run curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:3030/ 2>/dev/null)" = 200 ]; }
+_wait curl -sf --max-time 10 -o /dev/null http://localhost:9000/__heartbeat__ && row PASS "auth server up" || { echo "FAIL: the auth server is down: run /fxa-stack"; exit 1; }
+_wait _content_up && row PASS "content server up" || { echo "FAIL: the content server is down: run /fxa-stack"; exit 1; }
+IOS_VERIFY_TRIES=3 _wait _mac_sees_stack \
   && row PASS "the Mac reaches the stack on localhost:3030" || { echo "FAIL: the Mac cannot reach localhost:3030 through the tunnel (ios status)"; exit 1; }
 if [ -n "$build" ] || ! ios xctestrun > /dev/null 2>&1; then
   ios build > /tmp/ios-verify-build.log 2>&1 && row PASS "Firefox iOS built for testing" \
