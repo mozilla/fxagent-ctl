@@ -203,6 +203,8 @@ State files have many writers. Before you change how code reads one, find every 
   `pipelines/fxa-ai-fixme.conf` is a symlink to it, so `--pipeline fxa-ai-fixme` still works.
 - FxA also has a record `fxa`. The conf decides unless the host sets `FXA_FXA_RECORD=1`
   (`skills/fxa-ctl-dev/SKILL.md`, "FxA as a team record").
+- Each save of a record checks the team's saved routines against the new record (`routines_broken_by`). A change
+  that stops a routine is refused, with the reason. `profile set ... --force` on the CLI saves it.
 - A record cannot set a host key: state paths, locks, URIs or credentials (`PIPE_HOST_KEYS` in
   `lib/pipeline.sh`). `pipeline_load` derives those from the team's name.
 - The other folders under `profiles/` hold repo code that a record team uses: `boot.sh`, `image.sh`,

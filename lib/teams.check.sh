@@ -125,6 +125,28 @@ check "people-migrate moves admins into people roles, the index keeps them, and 
   'moved the admins and user lists of team fxa into people|null|admin2@example.com UADMINX2 true;admin1@example.com UADMINX1 true|["UADMINX2","UADMINX1"]|team fxa has no old people fields' \
   "$(teams_people_migrate fxa 2>&1 | tail -1)|$(jq -c .admins "$FXA_TEAMS_DIR/fxa.json")|$(jq -r '[.people[] | select(.admin) | "\(.email) \(.slack) \(.admin)"] | join(";")' "$FXA_TEAMS_DIR/fxa.json")|$(jq -c '.teams.fxa.admins' "$FXA_TEAMS_DIR/index.json")|$(teams_people_migrate fxa 2>&1 | tail -1)"
 
+# A record change that stops a saved routine is refused, with the routine and its reason; --force saves it.
+jq '.repos += [{slug: "example/docs", role: "work"}]' "$(rec rt Rt ', "access": { "channels": ["C0RTOWN01"] }')" > "$tmp/rt2.json"; teams_create "$tmp/rt2.json" >/dev/null 2>&1
+eval "$(sed -n '/^trees_allowed() {/,/^}/p' "$root/lib/trees.sh")"
+rtn() { jq -nc --arg n "$1" --arg r "$2" '{name: $n, template: "blank", prompt: "Read.", schedule: "daily 06:00", zone: "America/New_York", repos: [$r], mode: "report", channel: "C0RTOWN01"}' > "$tmp/rtn.json"
+  FXA_BOT_ENV="$tmp/bot.env" routine_set rt "$tmp/rtn.json" 2>&1; }
+check "two routines of the team save" "created created" "$(echo $(rtn "Docs sync" example/docs; rtn "Code read" example/rt) | sed 's/ routine [0-9]*//g')"
+norepo() { jq 'del(.repos[1])' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rt3.json"; echo "$tmp/rt3.json"; }
+out="$(FXA_BOT_ENV="$tmp/bot.env" teams_set rt "$(norepo)" 2>&1; echo "rc=$?")"
+check "a change that removes a routine's repo is refused and names only that routine, with the reason" "1|1|0|rc=1|2|1" \
+  "$(grep -c 'team rt is not saved' <<< "$out")|$(grep -c '^Docs sync: .*repos: Repo example/docs is not one of this team' <<< "$out")|$(grep -c '^Code read' <<< "$out")|$(tail -1 <<< "$out")|$(jq '.repos | length' "$FXA_TEAMS_DIR/rt.json")|$(gen rt)"
+check "the same change is refused from a restore and from an approval" "1|1" \
+  "$(old="$(norepo)"; (_teams_old() { cp "$old" "$3"; }; db_value() { echo 1; }; FXA_BOT_ENV="$tmp/bot.env" teams_restore rt 1 2>&1) | grep -c '^Docs sync: ')|$(jq '.pending = {repos: [.repos[0]]}' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rtp.json"; cp "$FXA_TEAMS_DIR/rt.json" "$tmp/rt.keep"; cp "$tmp/rtp.json" "$FXA_TEAMS_DIR/rt.json"; FXA_BOT_ENV="$tmp/bot.env" teams_approve rt 2>&1 | grep -c '^Docs sync: '; cp "$tmp/rt.keep" "$FXA_TEAMS_DIR/rt.json")"
+check "an unrelated change saves" "0|Rt Two" \
+  "$(jq '.label = "Rt Two"' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rt4.json"; FXA_BOT_ENV="$tmp/bot.env" teams_set rt "$tmp/rt4.json" >/dev/null 2>&1; echo $?)|$(jq -r .label "$FXA_TEAMS_DIR/rt.json")"
+rtcli() { ( cd "$root" && FXA_TEAMS_URI= FXA_TEAMS_DIR="$FXA_TEAMS_DIR" FXA_DB="$FXA_DB" FXA_BOT_ENV="$tmp/bot.env" ./fxa-sandbox-ctl profile "$@" >/dev/null 2>&1; echo $? ); }
+check "the CLI refuses the change too, and --force saves it" "1|0|1" \
+  "$(rtcli set rt "$(norepo)" --generation "$(gen rt)")|$(rtcli set rt "$(norepo)" --generation "$(gen rt)" --force)|$(jq '.repos | length' "$FXA_TEAMS_DIR/rt.json")"
+check "a routine that fails already does not stop an unrelated change, and a status change always saves" "0|0|disabled" \
+  "$(jq '.label = "Rt Three"' "$FXA_TEAMS_DIR/rt.json" > "$tmp/rt4.json"; FXA_BOT_ENV="$tmp/bot.env" teams_set rt "$tmp/rt4.json" >/dev/null 2>&1; echo $?)|$(teams_status rt disabled >/dev/null 2>&1; echo $?)|$(jq -r .status "$FXA_TEAMS_DIR/rt.json")"
+check "a store that does not answer refuses the save" "1" \
+  "$( (db_json() { return 1; }; teams_set rt "$tmp/rt4.json" 2>&1) | grep -c 'routine store did not answer')"
+
 # The live checks, with GitHub and Jira faked: a curl that answers by URL.
 curl() { local u="${@: -1}"
   # The App JWT must come on stdin (-K -), never in the args: else GitHub would answer 401.

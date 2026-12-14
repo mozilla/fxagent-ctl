@@ -334,6 +334,11 @@ _teams_set() {
     [ -z "$k" ] || { echo "ERROR: team ${name} is active, and a change to ${k} needs a new test: save it with status draft, run profile test ${name}, then enable it" >&2; return 1; }
   fi
   teams_validate "$f" "$name" || return 1
+  # A status change stops no routine's checks, and turning a team off must always work.
+  if [ "${FXA_TEAMS_FORCE:-}" != 1 ] && [ -z "${_TEAMS_ENABLING:-}" ]; then
+    local broken; broken="$(routines_broken_by "$name" "$f")" || return 1
+    [ -z "$broken" ] || { printf 'ERROR: team %s is not saved, because the change would stop these routines:\n%s\nChange or delete them first, or save from the CLI with --force.\n' "$name" "$broken" >&2; return 1; }
+  fi
   tmp="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")"
   _TEAMS_PY stamp "$f" "$(_teams_actor)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${FXA_TEAMS_DIR}/${name}.json" > "$tmp" || { rm -f "$tmp"; return 1; }
   local old; old="$(mktemp "${TMPDIR:-/tmp}/fxa-team.XXXXXX")"; cp "${FXA_TEAMS_DIR}/${name}.json" "$old"

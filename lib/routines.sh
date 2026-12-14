@@ -866,6 +866,29 @@ _routine_recheck() {
   [ "$rc" = 0 ] || echo "the routine no longer passes its checks: $(printf '%s\n' "$err" | grep -m1 '^channel:' || printf '%s\n' "$err" | head -1)"
 }
 
+# routines_broken_by <team> <new record>   Each saved routine that the record would stop, "<name>: <reason>" a line.
+# A routine that fails for the same reason now is not one of them, so an unrelated edit still saves.
+routines_broken_by() {
+  local team="$1" rows d
+  rows="$(db_json "SELECT data FROM routines WHERE team = $(db_q "$team") ORDER BY id;")" || { echo "$_ROUTINE_STORE" >&2; return 1; }
+  [ "$(jq length <<< "$rows")" != 0 ] || return 0
+  d="$(mktemp -d "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")" || return 1
+  (
+    mkdir "$d/new" && cp "$FXA_TEAMS_DIR"/*.json "$d/new/" && cp "$2" "$d/new/${team}.json" || exit 1
+    _routine_profile "$team" > "$d/old.prof" || true
+    ( FXA_TEAMS_DIR="$d/new"; teams_index && { _routine_profile "$team" > "$d/new.prof" || true; } ) || exit 1
+    # One load for each record, not one for each routine.
+    _routine_profile() { cat "$d/$side.prof"; }
+    while IFS= read -r row; do
+      printf '%s' "$row" > "$d/r.json"
+      side=new why="$(FXA_TEAMS_DIR="$d/new"; _routine_recheck "$team" "$d/r.json")"
+      [ -n "$why" ] || continue
+      side=old; [ "$why" = "$(_routine_recheck "$team" "$d/r.json")" ] || printf '%s: %s\n' "$(jq -r '.name // "?"' "$d/r.json")" "$why"
+    done < <(jq -r '.[].data | fromjson | tojson' <<< "$rows")
+  ) || { rm -rf "$d"; echo "ERROR: could not check the routines of team ${team}" >&2; return 1; }
+  rm -rf "$d"
+}
+
 # _routine_quiet <why>   True for a recheck refusal whose skip must not post: the channel itself, or a team that
 # does not load (its channels are unknown). Other refusals post once, as any skip.
 _routine_quiet() { case "$1" in "the team does not load"|*"passes its checks: channel:"*) return 0 ;; *) return 1 ;; esac; }
