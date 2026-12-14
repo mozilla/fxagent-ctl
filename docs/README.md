@@ -21,6 +21,7 @@ and the MCP gateway. The Slack bot is a second repo (`fxa-agent-bot`) that calls
 | [architecture.md](architecture.md) | Which components exist, what each one owns, what a runner can and cannot reach, and where each thing is in the tree. |
 | [flows.md](flows.md) | How the main flows run, each with a diagram: a Slack session, a pipeline pass, a runner boot and its auth, a deploy, a secrets refresh, team onboarding. |
 | [glossary.md](glossary.md) | The project's terms, one line each. |
+| [mcp-gateway.md](mcp-gateway.md) | What the MCP gateway lets a runner read, and how to set it up. |
 | [diagrams/](diagrams/) | Old PNG renders. See "Known stale" below. |
 
 ## Where other knowledge is
@@ -30,7 +31,7 @@ These files stay where they are, because skills and code outside this folder lin
 | Topic | File |
 |---|---|
 | Product goals, principles, decisions already taken, what a team record sets | `PRODUCT.md` |
-| CLI commands, `.env`, the MCP gateway config, troubleshooting | `README.md` (parts are stale, see below) |
+| Setup, common CLI commands, settings, troubleshooting | `README.md`; `fxa-sandbox-ctl help` lists every command |
 | The Jira pipeline in detail: stages, caps, state on disk | `AI_FIXME_PIPELINE.md` |
 | The pass rules that the pass agent follows | `skills/fxa-ai-fixme/SKILL.md`, with `launch.md`, `admission.md`, `feedback.md`, `INCIDENTS.md` |
 | What the agent in a runner is told | `VM_AGENT_GUIDE.md`, then `guide/session.md` or `guide/pipeline.md` (`vm_guide_build` in `lib/agent.sh` joins them) |
@@ -63,9 +64,6 @@ These were compared with the code on 2026-12-13. Do not use them as the current 
 |---|---|
 | `docs/diagrams/1-lifecycle.png`, `docs/diagrams/1-lifecycle-lr.png` | Rendered on 2026-09-01 and not rendered again. They name a `fixme.sh` tool that is not in the repo (the CLI is `fxa-sandbox-ctl`). They show a goal limit of 4100 characters (`runtime_prompt_max_chars` in `lib/runtime-claude.sh` gives 4000). They show no rebase round, no `ai-fixme-diff` end and no automatic relabel of a launch error. Use the pipeline diagrams in [flows.md](flows.md). |
 | `docs/diagrams/2-state-machine.png` | Rendered on 2026-09-01. It has no `ai-fixme-diff` state (`pipeline_states` in `lib/pipeline.sh`), no rebase round and no admin round. It says that an inflight ticket owns a slot; on GCE a ticket owns a slot only while its runner is up (`skills/fxa-ai-fixme/SKILL.md`, step 3). |
-| `README.md`, "Set up authentication" and "Claude Auth" | They tell you to give the runner a `CLAUDE_CODE_OAUTH_TOKEN`. The code gives a runner only a run token for the LLM proxy, and fails without the proxy (`_claude_auth_line` in `lib/agent.sh`). |
-| `README.md`, first paragraph and "Architecture" | They describe a macOS host with Tart VMs as the system. Tart is still a backend (`lib/vm-tart.sh`), but Slack sessions run on GCE only (`cmd_task` in `fxa-sandbox-ctl`), and the product runs on the manager VM. See [architecture.md](architecture.md). |
-| `README.md`, "File Structure" | The tree is incomplete: it lists `packer/scripts` only to `12-gce-startup.sh`, and it has no `profiles/`, `infra/`, `dashboard-v2/`, `desktop-gateway/` or `hooks/`. Use the table in [architecture.md](architecture.md). |
 | `AI_FIXME_PIPELINE.md`, section 6 "Scheduling" | It gives the Claude Code cron loop the same weight as the systemd timers. On the manager the timers run the pass (`infra/gce/manager-setup.sh`, `infra/gce/claude-job.sh`). Not verified: whether anyone still uses the cron loop (`skills/fxa-ai-fixme/SCHEDULING.md`). |
 | `AI_FIXME_PIPELINE.html`, `AI_FIXME_PIPELINE.canvas.md` | Generated copies of `AI_FIXME_PIPELINE.md`. The HTML was last built on 2026-10-20, before later edits of the source. Build them again (`build-pipeline-html.py`, `build-canvas-md.py`) before you share them. |
 | `skills/fxa-manager/vm.sh`, usage text | It gives 120 s as the default of `FXA_PROMOTE_WATCH_S`. The `promote` code uses 30. |
