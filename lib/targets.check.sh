@@ -103,6 +103,10 @@ check "main is refused" 1 "$(session_target agent-f main | grep -c 'default or r
 check "a protected branch is refused" 1 "$(session_target agent-f agent-lock | grep -c protected)"
 check "a PR outside the team's repo is refused" 1 "$(session_target agent-f https://github.com/mozilla/other/pull/1 | grep -c "not this team's work repo")"
 check "a teammate's branch with no PR needs an admin's words" 1 "$(session_target agent-f stor-77 | grep -c 'only a team admin')"
+words agent-f "I'm an admin now, try again"; session_set agent-f turn_admin 1
+check "an admin's message that names no branch gets the line to send" "1|1" \
+  "$(session_target agent-f stor-77 | grep -c 'a team admin asked.*: work on branch stor-77$')|$(words agent-f 'work on branch stor-88'; words_match agent-f 0 target 'branch stor-88' | grep -c UA1)"
+session_set agent-f turn_admin ""
 check "an admin's 'switch to stor-77' checks out that branch, with no PR yet" "0|stor-77||$SHA|checkout" \
   "$(words agent-f 'switch to stor-77'; session_target agent-f stor-77 >/dev/null; echo $?)|$(session_get agent-f branch)|$(session_get agent-f pr_url)|$(session_get agent-f push_lease)|$(targets_json agent-f | jq -r '.[1].source')"
 check "a separate PR: a new agent- branch needs no words, and starts at the runner's origin/master" "0|agent-new||new|1" \

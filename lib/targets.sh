@@ -270,7 +270,8 @@ session_target() {
   if [ "$new" = true ] && [[ "$head" == agent-* ]]; then who=session
   else
     who="$(words_match "$key" "$(words_turn "$key")" target "${toks[@]}")" \
-      || { echo "I did not switch to ${label}: only a team admin can move this session, in their own message that names it. Ask one to say it here."; return 1; }
+      || { if [ "$(session_get "$key" turn_admin)" = 1 ]; then echo "I did not switch to ${label}: a team admin asked, but I move only when the message names where to. Reply with this, and what to do there: work on ${label}"
+           else echo "I did not switch to ${label}: only a team admin can move this session, in their own message that names it. Ask one to say it here."; fi; return 1; }
     who="${who%% *}"
   fi
   if h="$(_target_never "$slug" "$head" "${url}$([ "$new" = true ] && echo new)")"; then echo "I did not switch to ${label}: ${h}."; return 1; fi
