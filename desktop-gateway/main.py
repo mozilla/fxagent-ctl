@@ -112,7 +112,7 @@ async def authorize(request):
     key = request.match_info["key"]
     if not KEY.fullmatch(key):
         raise web.HTTPNotFound()
-    email = await iap_email(request)
+    email = request["viewer"] = await iap_email(request)
     if not email:
         raise error(web.HTTPForbidden, "Not signed in through IAP.")
     rec = await record(request.app, key)
@@ -179,7 +179,7 @@ async def relay(request, rec, key, email):
 async def dashboard(request):
     if not MANAGER_URL:
         raise web.HTTPNotFound()
-    email = await iap_email(request)
+    email = request["viewer"] = await iap_email(request)
     if not may_view(email):
         raise web.HTTPForbidden(text="Not allowed to see the dashboard.")
     # The dashboard accepts only loopback Host names; the gateway is its proxy.
@@ -322,7 +322,7 @@ async def watch(request):
     thread = request.match_info["thread"]
     if not THREAD.fullmatch(thread):
         raise web.HTTPNotFound()
-    email = await iap_email(request)
+    email = request["viewer"] = await iap_email(request)
     if not email:
         raise error(web.HTTPForbidden, "Not signed in through IAP.")
     if not request.match_info.get("events"):
@@ -353,6 +353,19 @@ async def desktop_link(request):
     raise web.HTTPFound(f"/d/{request.match_info['key']}")
 
 
+STATIC = re.compile(r"/healthz|.*\.(js|css|map|svg|png|ico|woff2?)")
+
+
+async def log_view(request, resp):
+    """One JSON line for Cloud Logging per request, as its answer starts: who asked for what. Never a header, a body
+    or a query value, except the session or ticket key."""
+    if STATIC.fullmatch(request.path):
+        return
+    key = request.match_info.get("key") or request.query.get("key") or ""
+    print(json.dumps({"message": "view", "email": request.get("viewer"), "method": request.method, "path": request.path[:200], "status": resp.status,
+                      "key": key if re.fullmatch(r"[A-Za-z0-9-]{1,40}", key) else None, "params": sorted(set(request.query))[:10]}), flush=True)
+
+
 async def healthz(_):
     return web.Response(text="ok")
 
@@ -366,6 +379,7 @@ async def session(app):
 def main():
     app = web.Application()
     app.cleanup_ctx.append(session)
+    app.on_response_prepare.append(log_view)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/d/{key}", start)
     app.router.add_get("/d/{key}/", start)

@@ -1,5 +1,7 @@
 """Offline check: python check.py (needs the requirements). Fakes IAP, GCS and the runner."""
 import asyncio
+import contextlib
+import io
 import json
 import os
 import warnings
@@ -236,8 +238,44 @@ async def dashboard_check():
     await gr.cleanup(); await r.cleanup()
 
 
+async def log_check():
+    """main()'s own app: a view gives one line with the IAP email, and nothing secret from the request."""
+    async def fake_email(_):
+        return "viewer@example.com"
+    async def fake_record(_, key):
+        return {"owner_email": "owner@example.com", "ip": "127.0.0.1", "vnc_password": "pw123456", "expires": 4e9}
+    keep, apps = (main.iap_email, main.record, web.run_app, main.MANAGER_URL), []
+    main.iap_email, main.record, main.MANAGER_URL = fake_email, fake_record, "http://127.0.0.1:18769"
+    web.run_app = lambda app, **_: apps.append(app)
+    main.main()
+    async def dash(request):
+        return web.Response(text="ok") if request.path != "/api/live" else web.Response(text="data: x\n\n", content_type="text/event-stream")
+    up = web.Application(); up.router.add_route("*", "/{tail:.*}", dash)
+    ur = web.AppRunner(up); await ur.setup(); await web.TCPSite(ur, "127.0.0.1", 18769).start()
+    r = web.AppRunner(apps[0]); await r.setup(); await web.TCPSite(r, "127.0.0.1", 18770).start()
+    base, out = "http://127.0.0.1:18770", io.StringIO()
+    async with aiohttp.ClientSession(headers={"x-goog-iap-jwt-assertion": "TOPSECRET", "Cookie": "c=TOPSECRET"}) as c:
+        with contextlib.redirect_stdout(out):
+            for p in ("/api/history?key=agent-abcd12&q=TOPSECRET", "/api/live?since=TOPSECRET", "/w/C0AB12CD3:1791135361.015169", "/d/agent-abcd12/vnc.html",
+                      "/api/tail?key=TOPSECRET%0Aforged", "/v2/assets/app.js", "/healthz"):
+                async with c.get(base + p) as x:
+                    await x.read()
+            async with c.post(f"{base}/api/refresh", data="TOPSECRET") as x:
+                await x.read()
+    main.iap_email, main.record, web.run_app, main.MANAGER_URL = keep
+    await r.cleanup(); await ur.cleanup()
+    rows = [json.loads(l) for l in out.getvalue().splitlines() if l.startswith("{")]
+    check("each view is logged once with who, what, the status and the key; scripts and health checks are not",
+          [("GET", "/api/history", 200, "agent-abcd12"), ("GET", "/api/live", 200, None), ("GET", "/w/C0AB12CD3:1791135361.015169", 200, None),
+           ("GET", "/d/agent-abcd12/vnc.html", 403, "agent-abcd12"), ("GET", "/api/tail", 200, None), ("POST", "/api/refresh", 200, None)],
+          [(r["method"], r["path"], r["status"], r["key"]) for r in rows])
+    check("each line has the IAP email", {"viewer@example.com"}, {r["email"] for r in rows})
+    check("the log has no token, cookie, body or query value", False, "TOPSECRET" in out.getvalue())
+
+
 async def main_check():
     await jwt_check()
+    await log_check()
     await record_check()
     await dashboard_check()
     await runner()
