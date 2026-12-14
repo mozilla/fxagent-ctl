@@ -1,0 +1,10 @@
+{
+  "name": "fxa-agent",
+  "version": "0.1.0",
+  "description": "Give a goal to an FxA agent from the command line, as a team admin",
+  "private": true,
+  "type": "module",
+  "bin": { "fxa-agent": "bin/fxa-agent.js" },
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/*.test.js" }
+}
