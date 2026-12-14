@@ -55,6 +55,13 @@ echo '{"key":"agent-cd34"}' > "$tmp/agent-cd34.json"
 trees_carry "$k" agent-cd34
 check "a resume carries the repos, each on the new branch" "fxa:agent-cd34:pr pyfxa:agent-cd34:diff|" \
   "$(jq -r '[.trees[] | "\(.name):\(.branch):\(.out)"] | join(" ")' "$tmp/agent-cd34.json")|$(jq -r '.trees[1].pr_url // ""' "$tmp/agent-cd34.json")"
+# carry_out <setup>   The repos' outputs after a resume from $k, with the setup run first.
+carry_out() { ( eval "$1"; echo '{"key":"agent-ef56"}' > "$tmp/agent-ef56.json"; trees_carry "$k" agent-ef56; jq -r '[.trees[].out] | join(" ")' "$tmp/agent-ef56.json" ); }
+check "a resume sees that the App is on a repo now" "pr pr" "$(carry_out "_profile_app_repos() { printf 'mozilla/fxa\nmozilla/pyfxa\n'; }")"
+check "a resume keeps the outputs when the App lookup fails" "pr diff" "$(carry_out '_profile_app_repos() { return 1; }')"
+check "a read-only profile's resume gains no PR repo" "pr diff" "$(carry_out "PIPE_PR_OPEN=0; _profile_app_repos() { echo mozilla/PyFxA; }")"
+check "an untrusted session's resume gains no PR repo" "pr diff" \
+  "$(cp "$tmp/$k.json" "$tmp/keep"; carry_out "session_set $k untrusted 1; _profile_app_repos() { echo mozilla/PyFxA; }"; cp "$tmp/keep" "$tmp/$k.json")"
 # A one-repo session resumed as a stack keeps its fields at the top; only FxA's tree takes them.
 echo '{"key":"agent-one1","branch":"b-one","pr_url":"https://github.com/mozilla/fxa/pull/5","base_sha":"abc"}' > "$tmp/agent-one1.json"
 check "a one-repo resume gives its PR and base to FxA's tree only" "https://github.com/mozilla/fxa/pull/5|abc|" \

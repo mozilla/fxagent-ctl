@@ -70,10 +70,14 @@ trees_init() {
 }
 
 # trees_carry <from> <key>   A resumed session's repos, each on the new session's branch
-# until the carry gives it the earlier one.
+# until the carry gives it the earlier one. A diff repo becomes a PR repo when the App is on it
+# now; a failed lookup changes nothing. An untrusted session (a routine's chain) gains no write access.
 trees_carry() {
+  local app=""
+  [ "${PIPE_PR_OPEN:-1}" = 0 ] || [ "$(session_get "$1" untrusted 2>/dev/null || true)" = 1 ] || app="$(_profile_app_repos 2>/dev/null || true)"
   # A thread target's worktree is not on the new runner: the tree boots at its own path.
-  _session_write "$2" '.trees = $t' --argjson t "$(jq -c --arg b "$2" '[.trees[] | {name, slug, out, base, branch: $b,
+  _session_write "$2" '.trees = $t' --argjson t "$(jq -c --arg b "$2" --arg app "$app" '($app | ascii_downcase | split("\n")) as $on
+    | [.trees[] | {name, slug, base, branch: $b, out: (if .slug | ascii_downcase | IN($on[]) then "pr" else .out end),
     path: (if (.path // "") | startswith("/home/agent/targets/") then "/home/agent/\(.name)" else .path end)}]' "$(_session_file "$1")")"
 }
 
