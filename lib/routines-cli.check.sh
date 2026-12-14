@@ -109,6 +109,12 @@ rm -f "$tmp/private"
 mkdir -p "$tmp/shim"; real="$(command -v sqlite3)"
 printf '#!/bin/sh\nin="$(cat)"; case "$in" in *"PRAGMA user_version;"*) echo x >> "%s/inits" ;; esac\nprintf "%%s\\n" "$in" | "%s" "$@"\n' "$tmp" "$real" > "$tmp/shim/sqlite3"
 chmod +x "$tmp/shim/sqlite3"
+# A goal through the real CLI (set -e): created, shown, claimed by the tick, and refused for a team that is gone.
+echo '{"text": "Fix the flaky test"}' > "$tmp/goal.json"
+g="$(ctl goal create fxa "$tmp/goal.json" 2>"$tmp/err")"; gid="$(jq -r .id <<< "$g" 2>/dev/null)"
+check "the CLI creates a goal, shows it, and the tick hands it to the bot" "queued|admin@example.com|${gid}|cli|1" \
+  "$(jq -r .state <<< "$g" 2>/dev/null)|$(ctl goal show "$gid" 2>/dev/null | jq -r .asker)|$(NOW=$((T + 400)) ctl routine tick --env live 2>/dev/null | jq -r '.runs[] | select(.goal) | "\(.goal.id)|\(.trigger)"')|$(ctl goal events "$gid" 2>/dev/null | jq '.goal.state == "working" and .events == [] | if . then 1 else 0 end')"
+check "the CLI refuses a bad goal with its field, and an unknown team" "1:text|1" "$(echo '{}' > "$tmp/bad.json"; ctl goal create fxa "$tmp/bad.json" > "$tmp/err" 2>&1; echo "$?:$(cut -d: -f1 "$tmp/err" | head -1)")|$(ctl goal create gone "$tmp/goal.json" 2>&1 | grep -c 'no team gone')"
 inits() { rm -f "$tmp/inits"; PATH="$tmp/shim:$PATH" ctl routine "$@" >/dev/null 2>&1; wc -l < "$tmp/inits" 2>/dev/null | tr -d ' ' || echo 0; }
 check "routine list, history and channels: db_init runs once in the process" "1|1|1" "$(inits list fxa)|$(inits history fxa "$r1")|$(inits channels fxa)"
 exit "$fail"

@@ -69,6 +69,7 @@ source "${SCRIPT_DIR}/lib/targets.sh"
 source "${SCRIPT_DIR}/lib/asks.sh"
 source "${SCRIPT_DIR}/lib/teams.sh"
 source "${SCRIPT_DIR}/lib/routines.sh"
+source "${SCRIPT_DIR}/lib/goals.sh"
 source "${SCRIPT_DIR}/lib/answer.sh"
 source "${SCRIPT_DIR}/lib/devslot.sh"
 
@@ -126,6 +127,8 @@ SESSION COMMANDS (owner-steered, no Jira, no pool slot, gce only; pass --backend
   events <key> --since <n>     JSON {cursor, state, events, activity} from the runner transcript
   watch <key>                  Stream the running turn's steps as JSON lines until killed
   interrupt <key>              WRITE: stop the running turn, keep the session
+  goal create <team> <file> [--dry-run]   WRITE: queue an admin's goal (the fxa-agent CLI); also show, events,
+                               diff, reply, resume, round, interrupt, stop and ready with a goal's id
   session interrupt --tool <key>  WRITE: stop the agent's running Bash command, keep the turn (Claude only)
   session tail <key> [--lines N] [--by <user>]   The last tool output, the running command and the background test run, masked
   session log <key> --grep [--by <user>] < word  The tool output lines with the word (grep -F), live or from the saved transcript
@@ -2545,7 +2548,7 @@ cmd_task() {
     *) echo "ERROR: task needs --source slack" >&2; return 1 ;;
   esac
   [[ "$key" =~ ^agent-[a-z0-9]{4,12}$ ]] || { echo "ERROR: --id must look like agent-7f3a" >&2; return 1; }
-  local run_json="" run_text="" routine_cfg="" fix="" inv=""
+  local run_json="" run_text="" routine_cfg="" fix="" inv="" goal="" gwho="" gtext=""
   if [ "$source" = routine ]; then
     run_json="$(routine_run_read "$rrun" "${PIPE_PROFILE:-fxa}")" || return 1
     routine_cfg="$(jq -c .config <<< "$run_json")"
@@ -2570,6 +2573,22 @@ cmd_task() {
       [[ "$checkout" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]] && [[ "$(jq -r '.head_sha // ""' <<< "$fix")" =~ ^[0-9a-f]{40}$ ]] \
         || { echo "ERROR: routine run ${rrun} cannot start: its row is not valid" >&2; return 1; }
     fi
+    # A goal (heads.goal): an admin's request from the CLI. Its PR, its connectors and the session it goes on from come from the row.
+    goal="$(jq -c '.heads.goal // empty' <<< "$run_json")"
+    if [ -n "$goal" ]; then
+      gwho="$(jq -r '.actor // ""' <<< "$run_json")"
+      # Admin words for this turn only: the goal itself, or the reply that started the turn. A round has none.
+      gtext="$(jq -r 'if .next then .next.text else .text end // ""' <<< "$goal")"
+      [ -z "$(jq -r '.next.by // ""' <<< "$goal")" ] || gwho="$(jq -r .next.by <<< "$goal")"
+      gwho="${gwho%%@*}"
+      resume_from="$(jq -r '.next.from // ""' <<< "$goal")"
+      if [ -n "$resume_from" ] && session_exists "$resume_from" && [ "$(session_get "$resume_from" goal)" = "g-${rrun}" ]; then
+        # The last turn's work is in the PR, so this one starts at its head, with any push made since.
+        [ "$(jq -r '.next.clean // false' <<< "$goal")" != true ] || fresh_pr=1
+      else
+        resume_from=""; checkout="$(jq -r '.next.pr // .pr // ""' <<< "$goal")"
+      fi
+    fi
     owner="routine:${PIPE_PROFILE:-fxa}/$(jq -r .routine_id <<< "$run_json")"
     # Built now, so a bad row is refused before anything is written; kept in memory, so no return path
     # leaves a temp file. It goes to the session's prompt file under the cap lock below.
@@ -2579,6 +2598,8 @@ cmd_task() {
     # One repo that is the team's own work repo needs no stack; any other pick is a team stack.
     local rr; rr="$(jq -r '.repos + [.watch // empty] | join(",")' <<< "$routine_cfg")"
     [ "$(tr '[:upper:]' '[:lower:]' <<< "$rr")" = "$(tr '[:upper:]' '[:lower:]' <<< "${PIPE_REPO_SLUG:-}")" ] || repos="$rr"
+    # A goal's later session takes its trees from the one before it.
+    [ -z "$resume_from" ] || repos=""
   fi
   [ -n "$owner" ] && { [ -n "$run_text" ] || [ -s "$prompt_file" ]; } || { echo "ERROR: task needs --owner and a non-empty --prompt-file" >&2; return 1; }
   [ -z "$thread" ] || _thread_ok "$thread" || { echo "ERROR: --thread must look like C0123:1790000000.000100" >&2; return 1; }
@@ -2619,13 +2640,15 @@ cmd_task() {
       and (.watch_narrow // "") == "" and (.fix_pr // "") == "" and (.memory // "") != "off"' "$(_session_file "$resume_from")" >/dev/null 2>&1; then
     from_src=slack rround="$(session_get "$resume_from" cap_usd 2>/dev/null || echo 10)"
   fi
+  # A goal goes on from its own last session only (checked above), under the cap and the taint of its row.
+  [ -z "$goal" ] || { from_src=slack; rround=""; }
   case "${from_src:-slack}" in slack) ;; *)
     echo "ERROR: a routine run cannot be continued; tag me in a new thread with the PR link or the finding" >&2; return 1 ;; esac
   # --fresh: a new conversation on the earlier session's open PR, at its head.
   # With no open PR there is nothing to keep, so it starts from main.
   if [ -n "$fresh_pr" ] && [ -n "$resume_from" ]; then
     _session_key "$resume_from" || return 1
-    _task_open_pr "$resume_from" || { resume_from=""; fresh_pr=""; }
+    _task_open_pr "$resume_from" || { [ -z "$goal" ] || { echo "ERROR: the goal's PR is not open" >&2; return 1; }; resume_from=""; fresh_pr=""; }
   fi
   if [ -n "$resume_from" ]; then
     _session_key "$resume_from" || return 1
@@ -2667,7 +2690,7 @@ cmd_task() {
   # A routine run: its branch is the base, its text is untrusted (D18), and a security review is
   # narrowed: watch_narrow for the watch page, no team memory (D9).
   jq -n --arg key "$key" --arg owner "$owner" --arg env "${FXA_ENV:-}" --arg profile "${PIPE_PROFILE:-}" --arg base "${PIPE_BASE_BRANCH:-main}" \
-    --arg source "$source" --arg run "$rrun" --argjson cfg "${routine_cfg:-null}" --argjson fix "${fix:-null}" --argjson inv "${inv:-null}" \
+    --arg source "$source" --arg run "$rrun" --argjson cfg "${routine_cfg:-null}" --argjson fix "${fix:-null}" --argjson inv "${inv:-null}" --arg goal "${goal:+g-${rrun}}" \
     --arg run_trigger "$([ -z "$fix" ] || jq -r '.trigger // ""' <<< "$run_json")" --arg run_actor "$([ -z "$fix" ] || jq -r '.actor // ""' <<< "$run_json")" \
     '{key: $key, owner: $owner, source: $source, branch: $key, base: $base, profile: $profile,
       state: "starting", turns: "1", created: now, last_activity: now} + (if $env != "" then {env: $env} else {} end)
@@ -2676,6 +2699,7 @@ cmd_task() {
           + (if ($cfg.model // "") != "" then {agent_model: $cfg.model} else {} end) + (if ($cfg.effort // "") != "" then {agent_effort: $cfg.effort} else {} end) end)
      + (if $fix == null then {} else {watch_narrow: "1", memory: "off", fix_pr: ($fix.pr | tostring), fix_trigger: $run_trigger, fix_actor: $run_actor,
           fix_head_sha: $fix.head_sha} end)
+     + (if $goal == "" then {} else {goal: $goal} end)
      + (if $inv == null then {} else {memory: "off", investigate_key: $inv.key} end)' > "$(_session_file "$key")"
   _session_unlock .task-cap
   _session_db_sync "$key"
@@ -2683,7 +2707,9 @@ cmd_task() {
   # The resumed transcript holds what the earlier session read, so its taint carries over.
   [ -n "$resume_from" ] && [ "$(session_get "$resume_from" untrusted 2>/dev/null || true)" = 1 ] && session_set "$key" untrusted 1
   # A team admin's own words for the boot turn (turn 0). A resume is a new key: it copies no earlier words.
+  [ -z "$gtext" ] || { words="$(mktemp "${TMPDIR:-/tmp}/fxa-goal.XXXXXX")" && _goal_words "$gwho" "$gtext" > "$words"; }
   words_add "$key" "$words" 0 || echo "WARN: ${key}: could not record the admin's words" >&2
+  [ -z "$gtext" ] || rm -f "$words"
   [ -z "$rround" ] || session_set "$key" cap_usd "$rround"
   if [ -n "$thread" ]; then
     session_set "$key" thread "$thread"
@@ -2708,11 +2734,15 @@ cmd_task() {
     [ -n "$resume_from" ] && [ -z "$fresh_pr" ] && targets_carry "$key" "$resume_from"
   fi
   [ -n "$checkout" ] && { _task_checkout "$key" "$checkout" || { _task_abort "$key"; return 1; }; }
+  # The admin named this PR in the goal, which is the consent that a checkout of a person's PR needs.
+  [ -z "$goal" ] || [ -z "$(jq -r '.pr // ""' <<< "$goal")" ] || [ "$(session_get "$key" checkout)" != "$(jq -r .pr <<< "$goal")" ] \
+    || session_set "$key" checkout_admin "$(jq -r '.actor // "" | split("@")[0]' <<< "$run_json")"
   local person; person="$(_session_person "$owner_name" "$owner_image")"
   [ -n "${person%%$'\t'*}" ] && session_set "$key" owner_name "${person%%$'\t'*}"
   # A resume keeps the thread's owner; the turn's asker is the person who wrote (--asker-name).
   local asker="${person%%$'\t'*}"; [ -z "$asker_name" ] || { asker="$(_session_person "$asker_name" "")"; asker="${asker%%$'\t'*}"; }
-  asks_role "$key" "$([ -n "$words" ] && [ -s "$words" ] && echo 1 || echo 0)" "$asker"
+  if [ -n "$goal" ]; then asks_role "$key" "$([ -n "$gtext" ] && echo 1 || echo 0)" "$gwho"
+  else asks_role "$key" "$([ -n "$words" ] && [ -s "$words" ] && echo 1 || echo 0)" "$asker"; fi
   [ -n "${person#*$'\t'}" ] && session_set "$key" owner_image "${person#*$'\t'}"
   [[ "$link" =~ ^https://[a-z0-9.-]+\.slack\.com/archives/[A-Za-z0-9]+/p[0-9]+(\?[A-Za-z0-9_.=\&-]*)?$ ]] && session_set "$key" slack_url "$link"
   # How long the request waited at the session cap: the bot queues it and retries.
@@ -2732,6 +2762,9 @@ cmd_task() {
   [ -z "$resume_from" ] && [ -z "$fix" ] && [ -n "${PIPE_MCP+x}" ] && { mcp="$(pipeline_mcp "$mcp")"; mcp_set=1; }
   [ -z "$fix" ] || { mcp="$(mcp_ci_only "${PIPE_MCP:-}")"; mcp_set=1; }
   [ -z "$inv" ] || { mcp="$(mcp_investigate_only "${PIPE_MCP-jira,github,github-ci,circleci,sentry,bugzilla}")"; mcp_set=1; }
+  # A goal's own list, less any connector that the team turned off since.
+  [ -z "$goal" ] || [ "$(jq -r '.mcp | type' <<< "$goal")" != array ] \
+    || { mcp="$(jq -r --arg t "$(pipeline_mcp "")" '($t | split(",")) as $t | .mcp | map(select(IN($t[]))) | join(",")' <<< "$goal")"; mcp_set=1; }
   [ -z "$mcp_set" ] && [ -n "$resume_from" ] && mcp="$(session_get "$resume_from" mcp)"
   if [ -n "$mcp" ]; then
     [[ "$mcp" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || { echo "ERROR: --mcp must look like jira,github" >&2; _task_abort "$key"; return 1; }
@@ -3715,6 +3748,7 @@ main() {
                   *) echo "usage: fxa-sandbox-ctl [--pipeline <profile>] profile show | list | lint | get <name> | validate <file> | create <file> | set <name> <file> [--generation <g>] | enable|disable|draft <name> | delete <name> | sync" >&2; return 1 ;;
                 esac ;;
     routine)    cmd_routine "$@" ;;
+    goal)       cmd_goal "$@" ;;
     memory)     cmd_memory "$@" ;;
     list|ls)    cmd_list "$@" ;;
     logs|log)   cmd_logs "$@" ;;

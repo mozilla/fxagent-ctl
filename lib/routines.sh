@@ -24,6 +24,9 @@ _routine_of() {
 ' "$r"
 }
 
+_ROUTINE_GOALS="ERROR: the Goals routine belongs to the fxa-agent CLI, so it cannot be changed or run here; use a goal command"
+_routine_is_goals() { jq -e '.data | fromjson | .on == "cli"' <<< "$1" >/dev/null 2>&1; }
+
 # routine_list <team>   The team's routines with their run state, as JSON.
 routine_list() {
   [[ "${1:-}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "ERROR: bad team name" >&2; return 1; }
@@ -63,10 +66,12 @@ routine_set() {
     _routine_id "$id" && [[ "$ver" =~ $_ROUTINE_NUM ]] || { echo "ERROR: an edit needs --id and --version (a number)" >&2; return 1; }
     row="$(_routine_of "$team" "$id")" || return 1
   fi
+  # The Goals routine is the host's own: a person starts a goal, and never writes the routine.
+  if jq -e '.on == "cli"' "$file" >/dev/null 2>&1 || { [ -n "$id" ] && _routine_is_goals "$row"; }; then echo "$_ROUTINE_GOALS" >&2; return 1; fi
   prof="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")"
   _routine_profile "$team" > "$prof" && [ -s "$prof" ] || { rm -f "$prof"; echo "ERROR: team ${team} does not load" >&2; return 1; }
   # For the validator's field line only: the INSERT holds the cap itself.
-  n="$(db_value "SELECT count(*) FROM routines WHERE team = $(db_q "$team") AND id != ${id:-0};")" && [[ "$n" =~ ^[0-9]+$ ]] \
+  n="$(db_value "SELECT count(*) FROM routines WHERE team = $(db_q "$team") AND id != ${id:-0} AND json_extract(data, '\$.on') IS NOT 'cli';")" && [[ "$n" =~ ^[0-9]+$ ]] \
     || { rm -f "$prof"; echo "$_ROUTINE_STORE" >&2; return 1; }
   local rc=0; out="$(_ROUTINE_PY validate "$file" "$team" --profile "$prof" --index "${FXA_TEAMS_DIR:-/nonexistent}/index.json" \
     --bot-env "${FXA_BOT_ENV:-${SANDBOX_ROOT}/../fxa-agent-bot/.env}" --count "${n:-8}")" || rc=$?
@@ -78,7 +83,7 @@ routine_set() {
     id="$(db_value "INSERT INTO routines (id, team, data, env, created_by, updated_by, updated_at, saved_at)
       SELECT max(coalesce((SELECT max(id) FROM routines), 0), coalesce((SELECT max(routine_id) FROM routine_runs), 0)) + 1,
       $(db_q "$team"), json($(db_q "$out")), $(db_q "$env"), $(db_q "$who"), $(db_q "$who"), $(date +%s), $(_routine_now)
-      WHERE (SELECT count(*) FROM routines WHERE team = $(db_q "$team")) < 8; SELECT CASE WHEN changes() = 1 THEN last_insert_rowid() ELSE 0 END;")" || id=""
+      WHERE (SELECT count(*) FROM routines WHERE team = $(db_q "$team") AND json_extract(data, '\$.on') IS NOT 'cli') < 8; SELECT CASE WHEN changes() = 1 THEN last_insert_rowid() ELSE 0 END;")" || id=""
     case "$id" in ''|*[!0-9]*) echo "$_ROUTINE_STORE" >&2; return 1 ;; 0) echo "routine: A team has at most 8 routines" >&2; return 1 ;; esac
     _teams_audit_note routine-create "$team" "routine ${id}"
     echo "created routine ${id}"; return 0
@@ -93,8 +98,9 @@ routine_set() {
 
 # routine_state <team> <id> <pause|resume|delete>
 routine_state() {
-  local team="$1"; shift
-  _routine_of "$team" "$1" >/dev/null || return 1
+  local team="$1" row; shift
+  row="$(_routine_of "$team" "$1")" || return 1
+  ! _routine_is_goals "$row" || { echo "$_ROUTINE_GOALS" >&2; return 1; }
   case "$2" in
     pause|resume) db_exec "UPDATE routines SET paused = $([ "$2" = pause ] && echo 1 || echo 0), version = version + 1, updated_by = $(db_q "$(_teams_actor)"), updated_at = $(date +%s) WHERE id = $1;" || return 1 ;;
     delete)
@@ -820,6 +826,18 @@ _routine_team_state() {
     [ "$st" = active ] && echo active || echo "the team is not active"
   elif pipeline_folder_teams | grep -qx "$1"; then echo active; fi
 }
+# _routine_team_why <team> <now>   Why no run that a person asks for may start for this team now, or nothing.
+_routine_team_why() {
+  local why tp prc=0 d="${FXA_LLM_PROXY_DIR:-$HOME/.claude/state/llm-proxy}/teams"
+  why="$(_routine_team_state "$1")"; [ "$why" = active ] && why=""
+  [ -n "$why" ] || { why="$(_routine_sessions_paused)"; [ -z "$why" ] || why="agent sessions are paused: ${why}"; }
+  if [ -z "$why" ]; then
+    tp="$(_routine_team_paused "$1")" || prc=$?
+    case $prc in 0) why="the team is paused: ${tp}" ;; 2) why="the team does not load" ;; esac
+  fi
+  [ -n "$why" ] || why="$(_ROUTINE_PY budget "${d}/$1.json" "${d}/$1.spend.json" "$2")"
+  printf '%s' "$why"
+}
 # _routine_post <routine> <reason>   true unless the last posted skip of this routine had the same reason and no
 # result came after it.
 _routine_post() {
@@ -878,7 +896,8 @@ _routine_quiet() { case "$1" in "the team does not load"|*"passes its checks: ch
 _PRFIX_RUN_JQ='def fixrun($q; $x): {actor: $q.actor, fix: {pr: $x.pr, url: $x.url, actor: $q.actor, package: ($x.packages // [] | first),
   label: ($q.data | fromjson | .pr.label // "agent-help")}};
   def invrun($q): ($q.inv // "" | fromjson? // null) as $v | if $v then {trigger: "jira-label", investigate: ({key: $v.key, url: $v.url}
-    + if ($v.from // "" | test("^agent-[a-z0-9]+$")) then {from: $v.from} else {} end)} else {} end;'
+    + if ($v.from // "" | test("^agent-[a-z0-9]+$")) then {from: $v.from} else {} end)} else {} end;
+  def goalrun($q): ($q.goal // "" | fromjson? // null) as $g | if $g then {trigger: "cli", goal: {id: "g-\($q.id)", round: ($g.next.kind // null)}} else {} end;'
 
 # _routine_q_fields <run row json>   A queued or orphan run's fields in one jq, joined by \x1f for one read.
 _routine_q_fields() {
@@ -911,8 +930,9 @@ routine_tick() {
         template: $i.template, private: $i.private, reason: "it waited 24 h", next: null, post: ($d.channel != null)}
         + (if $q.fix == null then {} else ($q.fix | fromjson) as $x | {fix: {pr: $x.pr, url: $x.url, why: "expired", label: ($d.pr.label // "agent-help")}} end)]' <<< "$skips")"
   done
-  queued="$(db_json "SELECT r.id, r.routine_id, t.team, t.data, t.paused, coalesce(r.trigger, 'manual') AS trigger, coalesce(r.actor, '') AS actor, r.heads->'fix' AS fix,
-    r.heads->'investigate' AS inv
+  # A goal's config is its own row's: each goal of the Goals routine has its repos, limit and runtime.
+  queued="$(db_json "SELECT r.id, r.routine_id, t.team, CASE WHEN r.trigger = 'cli' THEN r.config ELSE t.data END AS data, t.paused, coalesce(r.trigger, 'manual') AS trigger,
+    coalesce(r.actor, '') AS actor, r.heads->'fix' AS fix, r.heads->'investigate' AS inv, r.heads->'goal' AS goal
     FROM routine_runs r JOIN routines t ON t.id = r.routine_id WHERE r.state = 'queued' AND t.env = $(db_q "$env") ORDER BY r.id;")" || { rm -f "$f"; echo "$_ROUTINE_STORE" >&2; return 1; }
   while IFS= read -r q; do
     [ -n "$q" ] || continue
@@ -943,6 +963,16 @@ routine_tick() {
         "${_PRFIX_RUN_JQ}"'. + [{run: $q.id, routine: $q.routine_id, team: $q.team, trigger: $q.trigger, channel: ($q.data | fromjson | .channel)} + $i + fixrun($q; $x)]' <<< "$runs")"
       continue
     fi
+    # A goal waits queued for its team (a pause, the budget) and for a runner, and says which. Goals run side by side.
+    local alone="AND NOT EXISTS (SELECT 1 FROM routine_runs o WHERE o.routine_id = $qrid AND o.id != $qid AND o.state IN ('claimed','started'))"
+    if [ "$qtrig" = cli ]; then
+      alone=""; qwhy="$(_routine_team_why "$qt" "$now")"; [ -n "$qwhy" ] || [ "$free" -ge 2 ] || qwhy="no runner is free"
+      if [ -n "$qwhy" ]; then
+        [ "$(jq -r '.goal | fromjson? | .wait // ""' <<< "$q")" = "$qwhy" ] \
+          || db_exec "UPDATE routine_runs SET heads = json_set(heads, '$.goal.wait', $(db_q "$qwhy")) WHERE id = $qid AND state = 'queued';" >/dev/null || true
+        continue
+      fi
+    fi
     # The slot gate as for a scheduled run: it waits queued.
     [ "$free" -ge 2 ] || continue
     printf '%s' "$qd" > "$f"; qwhy="$(_routine_recheck "$qt" "$f")"
@@ -954,18 +984,18 @@ routine_tick() {
         '. + [{run: $q.id, routine: $q.routine_id, team: $q.team, name: ($q.data | fromjson | .name), channel: ($q.data | fromjson | .channel), template: $i.template, private: $i.private, reason: $why, next: null, post: $post}]' <<< "$skips")"
       continue
     fi
-    [ "$(db_value "UPDATE routine_runs SET state = 'claimed', started_at = $now WHERE id = $qid AND state = 'queued'
-      AND NOT EXISTS (SELECT 1 FROM routine_runs o WHERE o.routine_id = $qrid AND o.id != $qid AND o.state IN ('claimed','started')); SELECT changes();")" = 1 ] || continue
+    [ "$(db_value "UPDATE routine_runs SET state = 'claimed', started_at = $now WHERE id = $qid AND state = 'queued' ${alone}; SELECT changes();")" = 1 ] || continue
     free=$((free - 1))
     runs="$(jq -c --argjson q "$q" --argjson i "$(_routine_run_info "$qrid" "$qt" "$qd")" \
-      "${_PRFIX_RUN_JQ}"'. + [{run: $q.id, routine: $q.routine_id, team: $q.team, trigger: "manual", channel: ($q.data | fromjson | .channel)} + $i + invrun($q)]' <<< "$runs")"
+      "${_PRFIX_RUN_JQ}"'. + [{run: $q.id, routine: $q.routine_id, team: $q.team, trigger: "manual", channel: ($q.data | fromjson | .channel)} + $i + invrun($q) + goalrun($q)]' <<< "$runs")"
   done < <(jq -c '.[]' <<< "$queued")
   # A claimed run with no session is in a bot's hands only in memory: after a restart it starts again, while
   # reconcile still gives it time. The claimed to started UPDATE in the task still lets one start take it.
   # A run this tick claimed above has started_at = now: it is in runs already.
   if [ -n "$resume" ]; then
     local orphans o
-    orphans="$(db_json "SELECT r.id, r.routine_id, r.trigger, coalesce(r.actor, '') AS actor, r.heads->'fix' AS fix, r.heads->'investigate' AS inv, t.team, t.data FROM routine_runs r JOIN routines t ON t.id = r.routine_id
+    orphans="$(db_json "SELECT r.id, r.routine_id, r.trigger, coalesce(r.actor, '') AS actor, r.heads->'fix' AS fix, r.heads->'investigate' AS inv, r.heads->'goal' AS goal, t.team,
+      CASE WHEN r.trigger = 'cli' THEN r.config ELSE t.data END AS data FROM routine_runs r JOIN routines t ON t.id = r.routine_id
       WHERE r.state = 'claimed' AND r.session IS NULL AND r.started_at > $((now - 600)) AND r.started_at < $now AND coalesce(json_extract(r.config, '$.env'), t.env) = $(db_q "$env");")" \
       || { rm -f "$f"; echo "$_ROUTINE_STORE" >&2; return 1; }
     while IFS= read -r o; do
@@ -974,7 +1004,7 @@ routine_tick() {
       IFS=$'\x1f' read -r qid qrid qt qpaused qtrig qd qfix qch < <(_routine_q_fields "$o")
       runs="$(jq -c --argjson q "$o" --argjson i "$(_routine_run_info "$qrid" "$qt" "$qd")" \
         "${_PRFIX_RUN_JQ}"'. + [{run: $q.id, routine: $q.routine_id, team: $q.team, trigger: $q.trigger, channel: ($q.data | fromjson | .channel)} + $i
-          + (($q.fix // "" | fromjson? // null) as $x | if $x then fixrun($q; $x) else {} end) + invrun($q)]' <<< "$runs")"
+          + (($q.fix // "" | fromjson? // null) as $x | if $x then fixrun($q; $x) else {} end) + invrun($q) + goalrun($q)]' <<< "$runs")"
     done < <(jq -c '.[]' <<< "$orphans")
   fi
   local spaused; spaused="$(_routine_sessions_paused)"
@@ -1050,6 +1080,7 @@ routine_tick() {
   # After the answer is built: the sweep queues new fix rows for a later tick, and its log goes to stderr.
   prfix_sweep "$env" "$now" >&2 || true
   inv_sweep "$env" "$now" >&2 || true
+  goal_sweep "$env" "$now" >&2 || true
   _prfix_repair "$env" "$now"
   jq -nc --argjson runs "$runs" --argjson skips "$skips" '{runs: $runs, skips: $skips}'
 }
@@ -1076,21 +1107,21 @@ _prfix_end() {
 # started, claimed or queued past its limit.
 # Each change is one UPDATE guarded on the state it read, so a done call or a second tick cannot be undone.
 routine_reconcile() {
-  local now="$1" env="$2" rows r id st sess since rec sst pr why free="" fix inv
+  local now="$1" env="$2" rows r id st sess since rec sst pr why free="" fix inv goal
   rows="$(db_json "SELECT r.id AS id, r.state AS state, coalesce(r.session, '') AS session, coalesce(r.started_at, 0) AS since, r.heads->'fix' AS fix,
-    r.heads->'investigate' AS inv, coalesce(t.team, '') AS team, coalesce(r.config, t.data, '{}') AS cfg FROM routine_runs r
+    r.heads->'investigate' AS inv, r.heads->'goal' AS goal, coalesce(t.team, '') AS team, coalesce(r.config, t.data, '{}') AS cfg FROM routine_runs r
     LEFT JOIN routines t ON t.id = r.routine_id WHERE r.state IN (${_ROUTINE_LIVE_STATES}) AND coalesce(json_extract(r.config, '$.env'), t.env, 'live') = $(db_q "$env");")" \
     || { echo "$_ROUTINE_STORE" >&2; return 1; }
   while IFS= read -r r; do
     [ -n "$r" ] || continue
     id="$(jq -r .id <<< "$r")"; st="$(jq -r .state <<< "$r")"; sess="$(jq -r .session <<< "$r")"; since="$(jq -r .since <<< "$r")"
     why=""; pr=""; sst=""
-    fix="$(jq -c '.fix // empty | fromjson? // empty' <<< "$r")"; inv="$(jq -r '.inv // empty' <<< "$r")"
+    fix="$(jq -c '.fix // empty | fromjson? // empty' <<< "$r")"; inv="$(jq -r '.inv // empty' <<< "$r")"; goal="$(jq -r '.goal // empty' <<< "$r")"
     if [ "$st" = started ] && [ -n "$fix" ]; then _prfix_reconcile "$now" "$id" "$sess" "$since" "$fix" || return 1; continue; fi
     # A queued fix row waits for its gates longer than other queued runs. Then it ends skipped (no operator error), and
     # its id goes to stdout, so the tick posts it once on its skips list. A queued investigation waits the same: the runs
-    # of one routine go one at a time, and its label is gone.
-    if [ "$st" = queued ] && { [ -n "$fix" ] || [ -n "$inv" ]; }; then
+    # of one routine go one at a time, and its label is gone. So does a goal: an admin waits for it.
+    if [ "$st" = queued ] && { [ -n "$fix" ] || [ -n "$inv" ] || [ -n "$goal" ]; }; then
       [ "$since" -gt 0 ] && [ $((now - since)) -gt 86400 ] || continue
       [ "$(db_value "UPDATE routine_runs SET state = 'skipped', reason = 'it waited 24 h', ended_at = $now$([ -z "$fix" ] || echo ", heads = json_set(heads, '\$.fix.why', 'expired')")
         WHERE id = $id AND state = 'queued'; SELECT changes();")" = 1 ] && echo "$id"
@@ -1108,6 +1139,9 @@ routine_reconcile() {
         elif ! sst="$(jq -r '"\(.state // "")\t\(.pr_url // "")"' "$rec" 2>/dev/null)"; then why="the run's session record cannot be read"
         else
           pr="${sst#*$'\t'}"; sst="${sst%%$'\t'*}"
+          # A goal's session on a PR has that PR from its boot: only a push that updated it is a result.
+          if [ -n "$goal" ] && jq -e '.pr or .next.pr' <<< "$goal" >/dev/null 2>&1 \
+            && [ "$(jq -r '.pr_updated // ""' "$rec")" != 1 ] && ! session_live "$sess"; then pr=""; [ "$sst" != pr_open ] || sst=stopped; fi
           # A session that ended keeps its run for a grace time from the record's last write, so the bot's
           # own done call, a little late, still lands on a live row.
           local ended=0; { [ -n "$pr" ] || [[ "$sst" =~ ^(stopped|failed|pr_open)$ ]]; } && ! session_live "$sess" && ended=1
@@ -1129,6 +1163,7 @@ routine_reconcile() {
         || { echo "$_ROUTINE_STORE" >&2; return 1; }
       # The bot missed the end, so the PR's ticket comes from here.
       [ "$ok" != 1 ] || [ -z "$pr" ] || _routine_pr_ticket "$id" "$sess" "$(jq -r .team <<< "$r")" "$(jq -r .cfg <<< "$r")" >/dev/null
+      [ "$ok" != 1 ] || [ -z "$pr" ] || [ -z "$goal" ] || _goal_in "$(jq -r .team <<< "$r")" _goal_reviewers "$id" "$sess" "$pr" </dev/null >/dev/null 2>&1 || true
     elif [ -n "$why" ]; then
       local n; n="$(db_value "UPDATE routine_runs SET state = 'failed', reason = $(db_q "$why"), ended_at = $now WHERE id = $id AND state = '$st'; SELECT changes();")" \
         || { echo "$_ROUTINE_STORE" >&2; return 1; }
@@ -1207,7 +1242,7 @@ routine_done() {
   [ -z "$pr" ] || [[ "$pr" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]] || { echo "ERROR: --pr must be a GitHub PR link" >&2; return 1; }
   [ ${#reason} -le 300 ] && [[ "$reason" != *$'\n'* ]] || { echo "ERROR: --reason is one line of at most 300 characters" >&2; return 1; }
   local j r fix=""; j="$(db_json "SELECT r.state, coalesce(r.session, '') AS session, t.data, t.team, coalesce(r.config, t.data) AS cfg, r.heads->'fix' AS fix,
-    r.heads->'investigate' AS inv FROM routine_runs r LEFT JOIN routines t ON t.id = r.routine_id WHERE r.id = ${run};")" \
+    r.heads->'investigate' AS inv, r.heads->'goal' AS goal FROM routine_runs r LEFT JOIN routines t ON t.id = r.routine_id WHERE r.id = ${run};")" \
     || { echo "$_ROUTINE_STORE" >&2; return 1; }
   r="$(jq -c '.[0] // empty' <<< "$j")"; [ -n "$r" ] || { echo "ERROR: no routine run ${run}" >&2; return 1; }
   [ "$(jq -r .session <<< "$r")" = "$sess" ] || { echo "ERROR: routine run ${run} is not session ${sess:-(none)}'s" >&2; return 1; }
@@ -1268,13 +1303,17 @@ routine_done() {
   fi
   [ -z "$nochan" ] || post=false
   rm -f "$f"
+  # A goal's cost is the sum of its sessions: goal.cost holds the sessions before this one.
+  local cost=""; [ -z "$sess" ] || cost="$(_routine_session_cost "$sess")"
+  [ -z "$cost" ] || ! jq -e '.goal // empty' <<< "$r" >/dev/null || cost="${cost} + coalesce(json_extract(heads, '$.goal.cost'), 0)"
   n="$(db_value "UPDATE routine_runs SET state = $(db_q "$state"), reason = $( [ -n "$reason" ] && db_q "$reason" || echo NULL ),
       pr_url = $( [ -n "$pr" ] && db_q "$pr" || echo pr_url ), report = $( [ -n "$rf" ] && db_q "$report" || echo report ),
-      cost_usd = $( { [ -n "$sess" ] && _routine_session_cost "$sess"; } | grep . || echo cost_usd), ended_at = $(_routine_now),
+      cost_usd = ${cost:-cost_usd}, ended_at = $(_routine_now),
       heads = $( [ -n "$ires" ] && echo "json_set(heads, '$.investigate.result', json($(db_q "$(jq -c .result <<< "$ires")")))" || echo heads )
       WHERE id = ${run} AND ${guard}; SELECT changes();")" || n=""
   [ "$n" != 1 ] || [ -n "$sess" ] || _inv_no_start "$run"
   [ "$n:$state" != 1:ok ] || [ -z "$pr" ] || _routine_pr_ticket "$run" "$sess" "$(jq -r '.team // ""' <<< "$r")" "$(jq -r '.cfg // "{}"' <<< "$r")" >/dev/null
+  [ "$n:$state" != 1:ok ] || [ -z "$pr" ] || ! jq -e '.goal // empty' <<< "$r" >/dev/null || _goal_in "$(jq -r '.team // ""' <<< "$r")" _goal_reviewers "$run" "$sess" "$pr" </dev/null >/dev/null 2>&1 || true
   # The PR comment follows the end at once; a failure is repaired by the next tick.
   [ -z "$fix" ] || prfix_report "$run" >/dev/null 2>&1 || true
   local add='{}'
@@ -1362,21 +1401,16 @@ routine_posted() {
 # A pr-label routine takes a PR instead: its run is 'pr-<n>-<head sha>', so UNIQUE is the guard (one run for each
 # head), and other live rows of the routine do not block it.
 routine_runnow() {
-  local team="$1" id="$2" pr="${3:-}" row cfg why tp now heads n
+  local team="$1" id="$2" pr="${3:-}" row cfg why now heads n
   row="$(_routine_of "$team" "$id")" || return 1
+  ! _routine_is_goals "$row" || { echo "$_ROUTINE_GOALS" >&2; return 1; }
   cfg="$(jq -c '.data | fromjson' <<< "$row")"; now="$(_routine_now)"
   [ "$(jq -r '.on // "schedule"' <<< "$cfg")" != jira-label ] \
     || { echo "ERROR: routine ${id} runs when a team admin adds its label to a Jira ticket; add the label to start it" >&2; return 1; }
   if [ "$(jq -r '.on // "schedule"' <<< "$cfg")" = pr-label ]; then
     [ -n "$pr" ] || { echo "ERROR: routine ${id} runs on a dependency PR: pass --pr <url>" >&2; return 1; }
   elif [ -n "$pr" ]; then echo "ERROR: routine ${id} is not a dependency PR routine, so it takes no --pr" >&2; return 1; fi
-  why="$(_routine_team_state "$team")"; [ "$why" = active ] && why=""
-  [ -n "$why" ] || { why="$(_routine_sessions_paused)"; [ -z "$why" ] || why="agent sessions are paused: ${why}"; }
-  if [ -z "$why" ]; then
-    local prc=0; tp="$(_routine_team_paused "$team")" || prc=$?
-    case $prc in 0) why="the team is paused: ${tp}" ;; 2) why="the team does not load" ;; esac
-  fi
-  [ -n "$why" ] || why="$(_ROUTINE_PY budget "${FXA_LLM_PROXY_DIR:-$HOME/.claude/state/llm-proxy}/teams/${team}.json" "${FXA_LLM_PROXY_DIR:-$HOME/.claude/state/llm-proxy}/teams/${team}.spend.json" "$now")"
+  why="$(_routine_team_why "$team" "$now")"
   if [ -z "$why" ]; then
     local f; f="$(mktemp "${TMPDIR:-/tmp}/fxa-routine.XXXXXX")" && printf '%s' "$cfg" > "$f" && why="$(_routine_recheck "$team" "$f")" || why="the routine cannot be checked"
     rm -f "$f"
