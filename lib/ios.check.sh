@@ -81,6 +81,8 @@ echo "$*" >> "$MAC/root"
 case "$1 $2" in
   "pfctl -s") [ -f "$MAC/pfoff" ] && echo "Status: Disabled" || echo "Status: Enabled for 0 days"; exit 0 ;;
   install*) [ -f "$MAC/nodrop" ] || cp "${@: -2:1}" "$MAC/dropped"; exit 0 ;;
+  umount*) [ -f "$MAC/busy" ] && exit 1; rm -f "$MAC/gd/guestdata.json"; exit 0 ;;
+  rmdir*|touch*) "$@" ;;
 esac
 EOF
 printf '#!/bin/bash\necho "ip_address: 1.2.3.4"\n' > "$tmp/macbin/dscacheutil"
@@ -91,14 +93,16 @@ printf '#!/bin/bash\n[ "$1" = -un ] && echo runner || echo 501\n' > "$tmp/macbin
 printf '#!/bin/bash\necho "root /sbin/launchd"; [ -f "$MAC/rootprog" ] && echo "root $MAC/rootprog"; echo "runner $MAC/mine"\n' > "$tmp/macbin/ps"
 chmod +x "$tmp"/macbin/*
 egress() { # [fault]
-  rm -rf "$tmp/mac"; mkdir "$tmp/mac"; [ -z "${1:-}" ] || touch "$tmp/mac/$1"
-  MAC="$tmp/mac" HOME="$tmp/mac" PATH="$tmp/macbin:$PATH" bash "$here/../profiles/fxa-ios/mac-egress.sh" 'github.com 10.0.0.0/8' 2>&1; echo "rc=$?"
+  rm -rf "$tmp/mac"; mkdir -p "$tmp/mac/gd"; touch "$tmp/mac/gd/guestdata.json"; [ -z "${1:-}" ] || touch "$tmp/mac/$1"
+  FXA_IOS_GUESTDATA="$tmp/mac/gd" MAC="$tmp/mac" HOME="$tmp/mac" PATH="$tmp/macbin:$PATH" bash "$here/../profiles/fxa-ios/mac-egress.sh" 'github.com 10.0.0.0/8' 2>&1; echo "rc=$?"
 }
 check "the Mac's egress ends with no sudo" "IOS_MAC_EGRESS=allowlist rc=0" "$(egress | tr '\n' ' ' | sed 's/ $//')"
+check "the guest data disk is gone, with a file in its place" file "$([ -f "$tmp/mac/gd" ] && echo file)"
+check "a guest data disk that stays is a failure" "FAILED: could not take away $tmp/mac/gd rc=1" "$(egress busy | tr '\n' ' ' | sed 's/ $//')"
+egress >/dev/null
 check "the sudo rule denies the login user everything" "runner ALL=(ALL:ALL) !ALL" "$(cat "$tmp/mac/dropped")"
-check "the sudo rule goes in last, after pf is seen enabled and /opt is root's" \
-  "pfctl -s info|chown -R root:wheel /opt/namespace|chmod -R go-w /opt/namespace|chown root:wheel /opt|chmod 755 /opt|visudo|install" \
-  "$(tail -7 "$tmp/mac/root" | sed -E 's/^(visudo|install) .*/\1/' | paste -sd'|' -)"
+check "the sudo rule goes in last, after pf is seen enabled" "pfctl -s info|umount|rmdir|touch|visudo|install" \
+  "$(tail -6 "$tmp/mac/root" | sed -E 's/^(umount|rmdir|touch|visudo|install) .*/\1/' | paste -sd'|' -)"
 check "a root program that the user can replace is a failure" "FAILED: runner can replace root's $tmp/mac/rootprog rc=1" \
   "$(egress rootprog | tr '\n' ' ' | sed 's/ $//')"
 check "sudo that still works is a failure" "FAILED: runner still has sudo rc=1" "$(egress nodrop | tr '\n' ' ' | sed 's/ $//')"
