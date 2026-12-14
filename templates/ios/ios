@@ -16,7 +16,7 @@
 # Namespace's ssh endpoint refuses remote forwarding (-R), so the tunnel is nested: an ssh to the endpoint
 # forwards a local port to an sshd the Mac's boot started on its loopback, and that inner ssh carries -R.
 set -uo pipefail
-CONF=/etc/fxa-ios.env
+CONF="${FXA_IOS_CONF:-/etc/fxa-ios.env}"
 [ -r "$CONF" ] || { echo "ios: no $CONF: this is not an iOS run" >&2; exit 1; }
 # shellcheck source=/dev/null
 source "$CONF"
@@ -25,7 +25,8 @@ IOS_INNER_PORT="${IOS_INNER_PORT:-2222}"
 IOS_LOCAL_PORT="${IOS_LOCAL_PORT:-22222}"
 # The ports the FxA stack serves on this runner that the simulator's app and pages reach.
 IOS_PORTS="${IOS_PORTS:-3030 3031 9000 9001 9010 9011 1111 8040 8085 5000 7100}"
-S="${XDG_RUNTIME_DIR:-/tmp}/fxa-ios-$(id -u)"; mkdir -p "$S"; chmod 700 "$S"
+# One folder per Mac: each new Mac has a new host key on the same local port.
+S="${XDG_RUNTIME_DIR:-/tmp}/fxa-ios-$(id -u)-${IOS_ENDPOINT%%@*}"; mkdir -p "$S"; chmod 700 "$S"
 KH="$S/known_hosts"
 O=(-i "$IOS_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KH" -o ServerAliveInterval=15 -o LogLevel=ERROR)
 IN=("${O[@]}" -p "$IOS_LOCAL_PORT" -o ControlPath="$S/inner.sock")

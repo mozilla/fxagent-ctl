@@ -110,5 +110,5 @@ ios_boot_bg() {
 ios_runner_gone() {
   [ -f "${LOG_DIR}/$1.ns" ] || return 0
   ns_destroy "$1" || true
-  rm -f "${LOG_DIR}/$1.ios-key" "${LOG_DIR}/$1.ios-key.pub" "${LOG_DIR}/$1.ios-known" "${LOG_DIR}/$1.ios-env" "${LOG_DIR}/$1.fw-ok"
+  rm -f "${LOG_DIR}/$1.ios-key" "${LOG_DIR}/$1.ios-key.pub" "${LOG_DIR}/$1.ios-known" "${LOG_DIR}/$1.ios-env" "${LOG_DIR}/$1.ios-conf" "${LOG_DIR}/$1.fw-ok"
 }

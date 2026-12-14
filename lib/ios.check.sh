@@ -53,7 +53,7 @@ IOS_REMOTE_ROOT=/Users/runner/firefox-ios
 IOS_UDID=ABC-123
 IOS_DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
 EOF
-sed "s#^CONF=/etc/fxa-ios.env#CONF=$tmp/fxa-ios.env#" "$here/../templates/ios/ios" > "$tmp/bin/ios"; chmod +x "$tmp/bin/ios"
+export FXA_IOS_CONF="$tmp/fxa-ios.env"; cp "$here/../templates/ios/ios" "$tmp/bin/ios"; chmod +x "$tmp/bin/ios"
 ln -s ios "$tmp/bin/xcodebuild"; ln -s ios "$tmp/bin/xcrun"; ln -s ios "$tmp/bin/PlistBuddy"
 : > "$tmp/remote"; touch "$tmp/sock"
 PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp" xcodebuild test-without-building -xctestrun /home/agent/firefox-ios/build/dd/Build/Products/a.xctestrun >/dev/null

@@ -99,6 +99,7 @@ ns_gc() {
     [ -f "$f" ] || continue
     name="$(basename "$f" .ns)"
     case "$live" in *" $name "*) continue ;; esac
+    case "$name" in devbox-*) continue ;; esac  # a person's Mac (lib/ios-devbox.sh) has no runner
     ns_destroy "$name" || true
   done
   # A Mac with no id file: a create that timed out after Namespace made it.

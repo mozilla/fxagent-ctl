@@ -46,6 +46,7 @@ fi
 source "${SCRIPT_DIR}/lib/config.sh"
 source "${SCRIPT_DIR}/lib/vm.sh"
 source "${SCRIPT_DIR}/lib/ios.sh"
+source "${SCRIPT_DIR}/lib/ios-devbox.sh"
 source "${SCRIPT_DIR}/lib/agent.sh"
 source "${SCRIPT_DIR}/lib/pipeline.sh"
 source "${SCRIPT_DIR}/lib/jira.sh"
@@ -87,6 +88,9 @@ COMMANDS:
   tail [<name>|<KEY>]          Print a snapshot of the agent's screen scrollback
                                (for live view, use `attach`)
   run [directory] -p <prompt>  Start a new agent (defaults to current directory)
+  ios-devbox up|status|down    A Namespace Mac with Xcode and a simulator that you drive yourself.
+                               up takes --minutes N (default 120, max 180), --stack (the Mac's
+                               localhost FxA ports reach this machine) and --egress (allowlist on)
   switch <name> <directory>    Switch an agent's workspace directory
   attach <name>                Attach to an agent's Claude Code TUI
   services <name> [options]    Start FxA app services in an agent's VM
@@ -3811,6 +3815,7 @@ main() {
     errors)     cmd_errors "$@" ;;
     alerts)     alerts_check ;;
     fc)         declare -F cmd_fc >/dev/null || { echo "ERROR: fc needs FXA_FC_HOST and the gce backend (FXA_VM_BACKEND=gce)" >&2; exit 1; }; cmd_fc "$@" ;;
+    ios-devbox) cmd_ios_devbox "$@" ;;
     db)         cmd_db "$@" ;;
     help|--help|-h)
       usage
