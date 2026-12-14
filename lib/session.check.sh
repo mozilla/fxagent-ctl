@@ -359,5 +359,13 @@ session_set agent-r1 branch agent-old1 review_pr https://github.com/mozilla/fxa/
 session_checkout agent-r1 "$tmp/co" 2>/dev/null
 check "checkout on the PR branch" "agent-old1" "$(git -C "$tmp/co" rev-parse --abbrev-ref HEAD)"
 check "lease is the PR head" "$head" "$(git -C "$repo" rev-parse refs/remotes/origin/agent-old1)"
+# A switch to a PR whose head the runner already has: this clone never fetched it.
+git clone -q "$repo" "$tmp/up"; g -C "$tmp/up" commit -q --allow-empty -m theirs; theirs="$(git -C "$tmp/up" rev-parse HEAD)"
+git -C "$repo" remote add origin "$tmp/up"; session_checkout_remove "$tmp/co"
+session_set agent-r1 branch pr-x push_lease "$theirs"
+session_checkout agent-r1 "$tmp/co" 2>/dev/null
+check "a PR head that only the runner has is fetched, so the change goes on top of it" "$theirs" "$(git -C "$repo" rev-parse -q --verify refs/remotes/origin/pr-x)"
+session_checkout_remove "$tmp/co"; session_set agent-r1 branch pr-y push_lease "$(printf 'd%.0s' {1..40})"
+check "a PR head that nobody has stops the checkout" "stopped" "$(_retry() { "$@"; }; session_checkout agent-r1 "$tmp/co" >/dev/null 2>&1 || echo stopped)"
 
 exit "$fail"

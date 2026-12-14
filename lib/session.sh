@@ -2458,8 +2458,12 @@ session_checkout() {
   # A review round starts at the PR's head: the push may replace only that
   # commit, so a push someone made to the PR meanwhile is refused, not lost.
   # push_lease: the PR head after this session pushed, which base_sha no longer is.
-  local lease; lease="$(session_get "$key" push_lease)"
-  [ -n "$(session_get "$key" review_pr)" ] && git -C "$root" update-ref "refs/remotes/origin/${branch}" "${lease:-$base}"
+  local lease; lease="$(session_get "$key" push_lease)"; lease="${lease:-$base}"
+  if [ -n "$(session_get "$key" review_pr)" ]; then
+    # The runner can have the PR head when this clone does not. With no tracking ref, finish would squash the PR from main.
+    git -C "$root" cat-file -e "${lease}^{commit}" 2>/dev/null || _retry git -C "$root" fetch -q origin "$lease" >&2 || true
+    git -C "$root" update-ref "refs/remotes/origin/${branch}" "$lease" || { echo "ERROR: could not fetch the PR's head ${lease:0:10}." >&2; return 1; }
+  fi
   [ -d "${root}/node_modules" ] && ln -s "${root}/node_modules" "${dir}/node_modules"
   vm_pull_tree "$name" "$at" "$dir"
 }
