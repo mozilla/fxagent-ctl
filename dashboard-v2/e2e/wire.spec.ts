@@ -14,7 +14,7 @@ test('a stream that says bye off falls back to the polls of the same fixture', a
 });
 
 test('the fixture cookie picks the live fixture for the stream and the reads', async ({ request }) => {
-  const r = await request.get('/api/team-admin', { headers: { Cookie: 'fixture=private-team' } });
+  const r = await request.get('/api/team-admin', { headers: { Cookie: 'fixture=viewer' } });
   expect((await r.json()).admin).toBe(false);
   // A resume goes on after since, with a hello first; this one ends at the fixture's bye.
   const live = await (await request.get('/api/live?fixture=basic&since=e5a17c0d-52')).text();

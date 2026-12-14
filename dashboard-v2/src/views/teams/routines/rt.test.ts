@@ -96,7 +96,7 @@ describe('the draft and the routine', () => {
     expect(rt.rtStarts(null).map((x) => x.template)).toContain('investigate');
   });
   it('the investigate refusals go to the label, repo and on fields', () => {
-    const { errs } = rt.rtErrs('ERROR: jira: label must be a Jira label\nrepos: An investigation needs exactly one of this team\'s work repos\non: Investigations are for public teams only in v1');
+    const { errs } = rt.rtErrs('ERROR: jira: label must be a Jira label\nrepos: An investigation needs exactly one of this team\'s work repos\non: A team that takes secret tickets runs no investigations');
     expect(Object.keys(errs).sort()).toEqual(['jira_label', 'on', 'repos']);
   });
   it('a Codex pick sends its runtime and has no Max effort; Claude sends no runtime', () => {

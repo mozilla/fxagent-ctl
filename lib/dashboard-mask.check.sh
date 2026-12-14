@@ -9,11 +9,9 @@ cat > "$tmp/ctl" <<'SH'
 case "$*" in
   *tail*) echo "curl -H 'Authorization: Bearer fxm_abcdefgh12345678' http://x" ;;
   *history*) echo '[{"text":"push with ghs_abcdefgh12345678 now"}]' ;;
-  *"profile show"*) echo '{"private":false}' ;;
 esac
 SH
 chmod +x "$tmp/ctl"
-# A public team's session: a private one's history is a team admin's.
 echo '{"key":"agent-abcd12","profile":"fxa"}' > "$tmp/agent-abcd12.json"
 # A ticket of the public fxa team: a ticket that no team's state folder holds is private.
 mkdir -p "$tmp/state/fxa-ai-fixme" && echo '{}' > "$tmp/state/fxa-ai-fixme/FXA-1.jira.json"

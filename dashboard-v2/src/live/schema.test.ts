@@ -17,7 +17,7 @@ test('the TS guards name the same fields as live_schema.py --dump', () => {
 });
 
 test('the TS guards parse every line of every fixture', () => {
-  expect(fixtures).toEqual(expect.arrayContaining(['basic', 'resume', 'reset', 'private-team', 'big-burst', 'stats-parts'].map((n) => `${n}.ndjson`)));
+  expect(fixtures).toEqual(expect.arrayContaining(['basic', 'resume', 'reset', 'viewer', 'big-burst', 'stats-parts'].map((n) => `${n}.ndjson`)));
   for (const f of fixtures) {
     const lines = readFileSync(new URL(f, dir), 'utf8').split('\n').filter(Boolean);
     for (const l of lines) expect(() => parseFrame(l), f).not.toThrow();

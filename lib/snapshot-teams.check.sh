@@ -20,7 +20,6 @@ check("pipeline teams: active, with a queue and a Jira project, fxa left to its 
 snap = lambda p: {"team": {"profile": p, "name": p.upper(), "repo": f"o/{p}"}, "queue": {"ready": [{"key": f"{p}-1", "summary": "s"}], "skipped": []},
                   "inflight": [{"key": f"{p}-2", "summary": "secret topic"}], "review": [], "blocked": [], "open_prs": [], "merged_prs": [{"key": f"{p}-3", "title": "t"}]}
 server.STATE_ROOT, server.read_records = t + "/state", lambda: recs
-server.team_private = lambda team: team == "priv"
 server.TEAM_FEEDS = {k: server.Feed(k, [], 300, 300) for k in ("pub", "priv", "sec")}
 for k, f in server.TEAM_FEEDS.items():
     f.data, f.fetched_at = snap(k.upper()), time.time()
@@ -33,10 +32,9 @@ def get(admin):
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read().decode())["teams"]
 v, a = get(False), get(True)
-check("a viewer sees the public and private teams, never the secret team", ["priv", "pub"], sorted(v))
-check("a viewer gets a private team as counts only: no summaries, titles or repo", (True, {"ready": 1, "skipped": 0, "inflight": 1, "review": 0, "blocked": 0, "open_prs": 0, "merged_prs": 1}, False),
-      (v["priv"]["snapshot"]["redacted"], v["priv"]["snapshot"]["counts"], "secret topic" in json.dumps(v["priv"])))
-check("a viewer does not see a public team's ticket that its own state folder marks secured", ["PUB-4"], [i["key"] for i in v["pub"]["snapshot"]["inflight"]])
+check("a viewer sees every team but the secret team", ["priv", "pub"], sorted(v))
+check("a viewer gets any other team in full", ("secret topic", "o/PRIV"), (v["priv"]["snapshot"]["inflight"][0]["summary"], v["priv"]["snapshot"]["team"]["repo"]))
+check("a viewer does not see a team's ticket that its own state folder marks secured", ["PUB-4"], [i["key"] for i in v["pub"]["snapshot"]["inflight"]])
 check("a team admin sees every team in full, the secret team included", (["priv", "pub", "sec"], "secret topic", 2),
       (sorted(a), a["sec"]["snapshot"]["inflight"][0]["summary"], len(a["pub"]["snapshot"]["inflight"])))
 server.TEAM_FEEDS["sec"].data = None

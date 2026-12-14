@@ -8,16 +8,14 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 here="$(cd "$(dirname "$0")" && pwd)"
 py() { python3 -I "$here/routine.py" "$@"; }
 echo '{"schema":1,"teams":{}}' > "$tmp/index.json"; : > "$tmp/bot.env"
-pub='{"profile":"fxa","read_only":false,"private":false,"secret":false,"repos":[{"slug":"mozilla/fxa","role":"work"},{"slug":"mozilla/dep","role":"dep"}]}'
+pub='{"profile":"fxa","read_only":false,"secret":false,"repos":[{"slug":"mozilla/fxa","role":"work"},{"slug":"mozilla/dep","role":"dep"}]}'
 val() { printf '%s' "$2" > "$tmp/p.json"; printf '%s' "$1" > "$tmp/r.json"
   py validate "$tmp/r.json" fxa --profile "$tmp/p.json" --index "$tmp/index.json" --bot-env "$tmp/bot.env" 2>&1; }
 good='{"name":"Investigate","on":"jira-label","template":"investigate","mode":"report","channel":"C0OWN00","repos":["mozilla/fxa"]}'
 
 check "a jira-label routine passes, with the jira defaults and no schedule" 'ai-investigate|5|10|null' \
   "$(val "$good" "$pub" | jq -r '"\(.jira.label)|\(.jira.sweep_min)|\(.max_usd)|\(.schedule)"')"
-check "a secret team, a private team and a team that does not say are refused" "1|1|1" \
-  "$(for p in "$(jq -c '.secret = true' <<< "$pub")" "$(jq -c '.private = true' <<< "$pub")" "$(jq -c 'del(.private)' <<< "$pub")"; do
-     val "$good" "$p" | grep -c 'public teams only'; done | paste -sd'|' -)"
+check "a team that takes secret tickets is refused" "1" "$(val "$good" "$(jq -c '.secret = true' <<< "$pub")" | grep -c 'takes secret tickets runs no investigations')"
 check "mode, channel, repo and template rules" "1|1|1|1|1" \
   "$(val "$(jq -c '.mode = "pr"' <<< "$good")" "$pub" | grep -c '^mode: An investigation')|$(val "$(jq -c 'del(.channel)' <<< "$good")" "$pub" | grep -c '^channel: A Jira label')|$(val "$(jq -c '.repos = ["mozilla/dep"]' <<< "$good")" "$pub" | grep -c '^repos: An investigation')|$(val "$(jq -c '.template = "blank" | .prompt = "x"' <<< "$good")" "$pub" | grep -c '^template: A Jira label')|$(val "$(jq -c 'del(.on) | .schedule = "daily 07:00" | .zone = "UTC"' <<< "$good")" "$pub" | grep -c '^template: The investigate template needs')"
 check "a bad jira block and a jira block on a schedule routine are refused" "1|1|1" \

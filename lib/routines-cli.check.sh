@@ -18,13 +18,13 @@ rm -f "$root/.env"
 mkdir -p "$tmp/bin" "$tmp/teams" "$tmp/sessions" "$tmp/proxy/teams" "$tmp/state" "$tmp/home"
 # GitHub: the branch head of any repo.
 printf '#!/bin/sh\necho 2222222222222222222222222222222222222222\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
-# The GitHub API, offline: each repo is public (or private while $tmp/private exists), and the App is installed.
+# The GitHub API, offline: each repo is public, and the App is installed.
 cat > "$tmp/bin/curl" <<EOF
 #!/bin/sh
 for a; do url="\$a"; done
 case "\$url" in
   */installation) printf 200 ;;   # teams.sh reads only the HTTP code
-  https://api.github.com/repos/*) if [ -e "$tmp/private" ]; then printf 404; else printf 200; fi ;;
+  https://api.github.com/repos/*) printf 200 ;;
   *) exit 7 ;;
 esac
 EOF
@@ -99,12 +99,6 @@ ing '{"env":"live","at":1792400600,"channels":[{"id":"C0PRIV1","name":"fxa-priva
 check "a new live list replaces the old one; dev keeps its own" "1|1|null" \
   "$(sqlite3 "$tmp/fxa.db" "SELECT count(*) FROM slack_channels WHERE env = 'live';")|$(sqlite3 "$tmp/fxa.db" "SELECT count(*) FROM slack_channels WHERE env = 'dev';")|$(ctl routine list fxa 2>/dev/null | jq -r --argjson r "$r1" '.[] | select(.id == $r) | .channel_name')"
 check "routine channels refuses a bad env" "1" "$(ctl routine channels fxa prod >/dev/null 2>&1; echo $?)"
-# A repo GitHub hides (404) makes the team private: the real CLI keeps the run out of a channel it does not bind.
-rp="$(mk "daily 10:00")"; touch "$tmp/private"; rm -f "$tmp"/fxa-github-vis.*   # the 200 answers above are cached
-out="$(NOW=$((T + 3600 + 30)) ctl routine tick --env live 2>"$tmp/err")"; rc=$?
-check "the CLI tick, a repo GitHub hides: exit 0 and the channel refusal, not posted" "0|channel|false" \
-  "$rc|$(jq -r --argjson r "$rp" '.skips[] | select(.routine == $r) | "\(.reason | ltrimstr("the routine no longer passes its checks: ") | split(":")[0])|\(.post)"' <<< "$out" 2>/dev/null)"
-rm -f "$tmp/private"
 # One migration read per process: each $(db_json ...) is a subshell, which must not run db_init again.
 mkdir -p "$tmp/shim"; real="$(command -v sqlite3)"
 printf '#!/bin/sh\nin="$(cat)"; case "$in" in *"PRAGMA user_version;"*) echo x >> "%s/inits" ;; esac\nprintf "%%s\\n" "$in" | "%s" "$@"\n' "$tmp" "$real" > "$tmp/shim/sqlite3"

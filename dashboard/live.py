@@ -204,7 +204,7 @@ class LiveHub:
     # What one viewer may see.
 
     def private_key(self, key):
-        """True when the session's or the ticket's team is private (server.ticket_private for a ticket key)."""
+        """True when the session is narrowed or the ticket is not for every viewer (server.ticket_private for a ticket key)."""
         if not key.startswith("agent-"):
             return self.srv.ticket_private(key)
         s = self.sessions.get(key)

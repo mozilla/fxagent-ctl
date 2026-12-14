@@ -33,7 +33,7 @@ export function Spend({ s, rows, lo, hi, now, unk, srcOn }: TabProps) {
   const m = med(rows.map((r) => r.min));
   const keyCell = (g: { name: string }) => {
     if (isKey(g.name)) return <JiraKey s={s} k={g.name} />;
-    // A session is named by its title for an admin (the title can hold a private team's request), else by its key.
+    // A session is named by its title for an admin (the title can hold the request of a team with a private repo), else by its key.
     const x = s.viewer.admin && s.sessions.byKey[g.name];
     const h = sessHref(g.name);
     return x && h ? <a href={h} title={g.name}>{convTitle(s, x)}</a> : <span className="mono">{g.name}</span>;

@@ -144,7 +144,7 @@ scheduled (routine) runs, on GCE or Firecracker.
 - The rail badge counts the rows that need a fix, with the label `3 sandboxes need a fix`; it shows `?` when
   the agents feed is stale or a slot is unknown.
 - Recently completed lists the last ended runs from the same server rules as Overview Recent runs: a
-  secured ticket, a private team and a routine stay gated.
+  secured ticket, a secret team and a routine stay gated.
 - Rows show no agent output line. A viewer who is not a team admin sees a routine run only as a scheduled
   run, with no team, cost or link.
 
@@ -221,7 +221,7 @@ read-only text. FxA always asks fxa-devs for review.
 |---|---|
 | `label`, `status` | The name people see. `draft`, `active` or `disabled`. A team turns active only through `profile enable`, after `profile test` passes at that generation. |
 | `admins` | The team admins, by Slack ID and email. They get the team's alerts, and in Slack they can use every control in the team's threads, as the owner can. Until FxA's record is in the store, the bot's `PROFILE_ADMINS` and `PROFILE_PR_USERS` (`fxa:U1+U2`) hold its lists. |
-| `access` | Who may start sessions: listed users, channels, Jira prefixes, or open to everyone allowed. A team with a private repo cannot be open. |
+| `access` | Who may start sessions: listed users, channels, Jira prefixes, or open to everyone allowed. This, not repo visibility, decides who sees a team's work. |
 | `repos` | Up to 8 repos, each with a role: `work` (writable, ships), `dep` (runs beside it), `data`, `ref` (read-only). Each has a path and a base branch. |
 | `stack` | `fxa` (the FxA stack runs in the runner) or `none`. A team without the FxA stack must bring its own goal. `stack.repo` names the row the stack runs from, for a private fork of FxA. |
 | `runner` | The backend (`gce` or `firecracker`), the Android emulator, a desktop URL. `runner.runtime` is the agent in the sandbox: `claude` (the default) or `codex`. |
@@ -249,7 +249,7 @@ runs only while its file matches the pinned hash.
 | Read-only investigation | `pr.open: false`, its stack started by a boot script | monitor |
 | A repo the App cannot write | The tree ships as a diff in the thread | Firefox in fxa-android |
 | A queue the agent works alone | `jira.project`, `jira.queue: true`, a `goal_md` | sync-storage (STOR) |
-| A private repo | The App installed on it; a full clone with a read-only token; code stays out of public channels, the watch page and shared memory | (live test pending) |
+| A private repo | The App installed on it; a full clone with a read-only token; code stays out of shared memory | (live test pending) |
 | Secret tickets against a private repo | `jira.secret: true`, private work repos only | fxa-private |
 
 A team that is not FxA and has a `setup` verifies with `/team-verify`, which runs the
@@ -363,7 +363,7 @@ that works. It shows no dollar amounts to people; cost is the operator's view.
 - Monitor's sign-in uses a local FxA stack in the runner, so no credential enters the runner.
 - Memory: agents propose, people approve, and memory is scoped by repo first. A run on a private repo
   saves nothing to shared memory.
-- Private repos: no agent fetch after start, a full clone, code only in private channels (while the Slack app lacks groups:read, the bot cannot tell, and allows any channel), no watch page.
+- Private repos: no agent fetch after start, and a full clone. Who sees a team's sessions, channels and watch page comes from the team record's access settings, never from repo visibility.
 - A team with the Jira connector and no Jira project of its own reads FxA's Jira project, as FxA does.
   Most teams that work beside FxA need its tickets. A team with a project reads only that project.
 - Team records are the norm for every team. FxA moves to its record behind `FXA_FXA_RECORD=1`, one host at

@@ -119,13 +119,12 @@ _teams_live() {
       *) echo "WARN: could not check the GitHub App on ${s} (HTTP ${code})" ;;
     esac
   done
-  # A private repo, of any role: only the App's read token clones it, and its code must not reach everyone.
+  # A private repo, of any role: only the App's read token clones it.
   for s in $(jq -r '.repos[]?.slug' "$f"); do
     github_repo_private "$s" || continue
     code="$(_gh_jwt_conf 2>/dev/null | curl -s -o /dev/null -w '%{http_code}' --max-time 20 -K - \
       -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${s}/installation" 2>/dev/null)" || code=000
     [ "$code" = 200 ] || { echo "ERROR: ${s} is private (or GitHub did not answer), and the agent's GitHub App is not installed on it (HTTP ${code}), so a runner cannot clone it" >&2; rc=1; }
-    [ "$(jq -r '.access.open // false' "$f")" != true ] || { echo "ERROR: ${s} is private, so the team cannot be open to everyone: set access.users instead of access.open" >&2; rc=1; }
   done
   # A team that takes secret tickets: GitHub must confirm each work repo private, now and at every read.
   if [ "$(jq -r '.jira.secret // false' "$f")" = true ]; then
@@ -292,7 +291,7 @@ teams_restore() {
 teams_waiting_json() {
   jq -ce 'select(.repos == null and (.pending.repos | type) == "array")
     | {profile: .name, label: (.label // .name), read_only: false, mcp: (.pending.mcp // []), defaults: [], waits: true,
-       android: false, secret: false, private: true,
+       android: false, secret: false,
        repos: [.pending.repos[] | {slug, role, write: false, why: "waits for a platform admin"}]}' "${FXA_TEAMS_DIR}/$1.json" 2>/dev/null
 }
 

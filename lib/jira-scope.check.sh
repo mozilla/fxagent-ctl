@@ -33,15 +33,15 @@ check "jira gates every launch on the scope" "1" "$(grep -c '^  if ! pipeline_ke
 # --private is gone: a secret team runs these tickets. The flag names the command, before any worktree.
 eval "$(sed -n '/^_jira_private_gone() {/,/^}/p' "$here/../fxa-sandbox-ctl")"
 check "the docs name private pipeline teams, not --private" "0|1|1|1" \
-  "$(grep -c 'FXA_PRIVATE_REPO\|Private mode' "$here/../README.md")|$(grep -c '^### Private pipeline teams$' "$here/../README.md")|$(grep -c 'jira.secret: true' "$here/../PRODUCT.md" | sed 's/[2-9]/1/')|$(grep -c 'ai-fixme-private-<state>' "$here/../skills/fxa-ai-fixme/SKILL.md")"
+  "$(grep -c 'FXA_PRIVATE_REPO\|Private mode' "$here/../README.md")|$(grep -c '^### Secret ticket teams$' "$here/../README.md")|$(grep -c 'jira.secret: true' "$here/../PRODUCT.md" | sed 's/[2-9]/1/')|$(grep -c 'ai-fixme-private-<state>' "$here/../skills/fxa-ai-fixme/SKILL.md")"
 check "the pass greps in the team's own clone (repo-dir), not FxA's" "0|1|/w/fxa-private|1" \
   "$(grep -c 'cd ~/Desktop/working2/fxa &&' "$here/../skills/fxa-ai-fixme/SKILL.md")|$(grep -c 'cd "$($CTL repo-dir)"' "$here/../skills/fxa-ai-fixme/SKILL.md")|$( (eval "$(sed -n '/^cmd_repo_dir() /p' "$here/../fxa-sandbox-ctl")"; pipeline_ensure_clone() { :; }; PIPE_REPO=/w/fxa-private; cmd_repo_dir) )|$( (eval "$(sed -n '/^cmd_repo_dir() /p' "$here/../fxa-sandbox-ctl")"; pipeline_ensure_clone() { return 1; }; PIPE_REPO_SLUG=mozilla/x; cmd_repo_dir 2>&1) | grep -c 'could not clone mozilla/x')"
-check "the ticket-filing skill sends a security bug to the private team with ai-fixme and security" "0|1" \
+check "the ticket-filing skill sends a security bug to the fxa-private team with ai-fixme and security" "0|1" \
   "$(grep -c 'never gets the .ai-fixme' "$here/../skills/fxa-ai-fixme-create-issue/SKILL.md")|$(grep -c -- '-l ai-fixme,security' "$here/../skills/fxa-ai-fixme-create-issue/SKILL.md")"
 mkdir -p "$tmp/pt"; echo '{"teams":{"fxa-private":{"status":"active","secret":true,"jira":"FXA"}}}' > "$tmp/pt/index.json"
 check "--private names the secret team's command, or says to sync the index" \
   "ERROR: --private is gone. Run: fxa-sandbox-ctl --pipeline fxa-private jira FXA-10|1|1" \
-  "$(FXA_TEAMS_DIR="$tmp/pt" _jira_private_gone FXA-10 2>&1)|$(FXA_TEAMS_DIR="$tmp/none" _jira_private_gone FXA-10 2>&1 | grep -c "No team in this host's teams index takes FXA's secret tickets. Run fxa-sandbox-ctl profile sync, then try again. If no team exists, create one (README: Private pipeline teams).")|$(FXA_TEAMS_DIR="$tmp/pt" _jira_private_gone FXA-10 >/dev/null 2>&1; echo $?)"
+  "$(FXA_TEAMS_DIR="$tmp/pt" _jira_private_gone FXA-10 2>&1)|$(FXA_TEAMS_DIR="$tmp/none" _jira_private_gone FXA-10 2>&1 | grep -c "No team in this host's teams index takes FXA's secret tickets. Run fxa-sandbox-ctl profile sync, then try again. If no team exists, create one (README: Secret ticket teams).")|$(FXA_TEAMS_DIR="$tmp/pt" _jira_private_gone FXA-10 >/dev/null 2>&1; echo $?)"
 check "cmd_jira stops on --private before it loads a runtime or clones, and nothing reads FXA_PRIVATE_REPO" "1|0" \
   "$(sed -n '/^cmd_jira() {/,/^}/p' "$here/../fxa-sandbox-ctl" | grep -c '\[ "\$private" = "true" \] && { _jira_private_gone "\$key"; return 1; }')|$(ls "$here"/*.sh | grep -v '\.check\.sh$' | xargs cat "$here/../fxa-sandbox-ctl" "$here/../.env.example" | grep -c 'FXA_PRIVATE_REPO\|fxa-auto-private')"
 _jira_keys_for_jql() { printf '%s\n' "$1"; }
@@ -115,7 +115,7 @@ check "no project: the reap says why under set -e and pipefail" "1|1" \
 _worktree_each_active_agent() { printf '%s\n' "fxa-9 /w/fxa-private-auto-2" "fxa-8 /w/fxa-auto-2" "fxa-6 /w/fxa-6" "fxa-5 /w/fxa-auto"; }
 jira_owning_keys() { echo "${OWNED:-}"; }
 : > "$tmp/stopped"; PIPE_POOL_NAME=fxa-auto _reap_stray_vms >/dev/null
-check "the FxA reap stops its own pool's strays and a hand run, and leaves a private team's slot" "fxa-8 fxa-6 fxa-5" "$(paste -sd' ' "$tmp/stopped")"
+check "the FxA reap stops its own pool's strays and a hand run, and leaves the slot of a team with a private repo" "fxa-8 fxa-6 fxa-5" "$(paste -sd' ' "$tmp/stopped")"
 : > "$tmp/stopped"; github_repo_confirmed_private() { :; }
 sreap() { ( PIPE_PROFILE=fxa-private PIPE_JIRA_PROJECT=FXA PIPE_SECRET_TICKETS=1 PIPE_POOL_NAME=fxa-private-auto
   PIPE_WORK_ROWS=("mozilla/fxa-private /home/agent/fxa"); _reap_stray_vms >/dev/null ); }

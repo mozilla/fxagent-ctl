@@ -70,10 +70,10 @@ test('reset: the snapshot after a reset wins over the deltas before it', () => {
   expect(st.sessions.order).toContain('agent-ex0004');
 });
 
-test('private-team: a viewer who is not an admin gets counts only, and the redacted fields stay out', () => {
-  const st = run(frames('private-team'));
+test('viewer: a viewer who is not an admin gets teams in full, and a narrowed session\'s fields stay out', () => {
+  const st = run(frames('viewer'));
   expect(st.viewer.admin).toBe(false);
-  expect(st.feeds['team:example']?.data).toMatchObject({ redacted: true, counts: { ready: 3 } });
+  expect((st.feeds['team:example']?.data as { queue: { ready: unknown[] } }).queue.ready).toHaveLength(3);
   expect(sess(st, 'agent-ex0002')).toMatchObject({ turns: 8, profile: 'example' });
   expect(sess(st, 'agent-ex0002')).not.toHaveProperty('request');
   expect(sess(st, 'agent-ex0003')).toMatchObject({ fix_run: true });

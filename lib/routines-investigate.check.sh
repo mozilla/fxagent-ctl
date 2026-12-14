@@ -11,7 +11,7 @@ _SESSIONS_PAUSE_URI=""
 pipeline_folder_teams() { echo fxa; }
 errors_record() { :; }; _teams_actor() { :; }; _teams_audit_note() { :; }
 _routine_team_paused() { return 1; }
-_routine_profile() { echo '{"private": false, "secret": false, "read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}]}'; }
+_routine_profile() { echo '{"secret": false, "read_only": false, "repos": [{"slug": "mozilla/fxa", "role": "work"}]}'; }
 _routine_free_slots() { echo 5; }
 github_app_enabled() { return 1; }
 pipeline_load() { PIPE_PROFILE="$1" PIPE_JIRA_SITE=https://jira.example.net; }

@@ -522,28 +522,6 @@ def watch_session(thread):
         return None
 
 
-_PRIVATE = {}  # profile -> (when, private)
-
-
-def team_private(profile):
-    """True when the team has a private repo, cached 10 minutes. No answer counts as private."""
-    # The teams feed's 'profile list' already holds each team's flag: a request never waits on 'profile show' for it.
-    teams = globals().get("TEAMS")
-    row = next((t for t in ((teams.read()[0] if teams else None) or []) if isinstance(t, dict) and t.get("profile") == profile), None)
-    if row is not None:
-        return row.get("private") is not False
-    hit = _PRIVATE.get(profile)
-    if hit and time.time() - hit[0] < 600:
-        return hit[1]
-    try:
-        out = subprocess.run([str(CTL), "--pipeline", profile, "profile", "show"], capture_output=True, text=True, timeout=60)
-        private = out.returncode != 0 or json.loads(out.stdout).get("private") is not False
-    except (OSError, ValueError, subprocess.SubprocessError):
-        private = True
-    _PRIVATE[profile] = (time.time(), private)
-    return private
-
-
 def watch_narrow(profile, channel, access, records, gates, narrow=False):
     """True when the session itself is narrowed (its record has watch_narrow 1), its team is not open (FxA
     always is), or its channel is in the bot's CHANNEL_GATES. gates None (the bot .env unreadable) counts as gated."""
@@ -743,13 +721,13 @@ def people_rows(rows, old):
     return (out, notes), None
 
 
-# What a private team's session keeps from a viewer who is not a team admin: its words and its screen.
+# What a narrowed session keeps from a viewer who is not a team admin: its words and its screen.
 PRIVATE_FIELDS = ("request", "media", "last_text", "last_tool", "last_say", "last_error", "wrap_reply", "summary")
 
 
 def row_private(s):
-    """True when a session row's team has a private repo, or the session is narrowed (a security review, D9)."""
-    return str(s.get("watch_narrow") or "") == "1" or team_private(s.get("profile") or "fxa")
+    """True when the session is narrowed (a security review, D9)."""
+    return str(s.get("watch_narrow") or "") == "1"
 
 
 def session_private(key):
@@ -799,14 +777,14 @@ SNAP_LISTS = ("inflight", "review", "blocked", "open_prs", "merged_prs")
 
 
 def ticket_private(key):
-    """True when a ticket's runner output is not for every viewer: its team is secret or has a private repo, the pass
+    """True when a ticket's runner output is not for every viewer: its team is secret, the pass
     marked it secured, or no team's state folder holds it (fail closed). A Jira key is easy to guess."""
     recs, k = read_records(), key.upper()
     for t in ["fxa-ai-fixme"] + pipeline_teams(recs):
         d = os.path.join(STATE_ROOT, t)
         if glob.glob(os.path.join(d, glob.escape(k) + ".*")):
             team = "fxa" if t == "fxa-ai-fixme" else t
-            return ((recs.get(team) or {}).get("secret") is True or team_private(team)
+            return ((recs.get(team) or {}).get("secret") is True
                     or os.path.exists(os.path.join(d, f"{k}.secured-noted")))
     return True
 
@@ -831,21 +809,13 @@ def sync_team_feeds():
 
 def team_snapshot(team, snap, record, admin, state_root):
     """One team's snapshot for this viewer, or None to leave the team out. A secret team (jira.secret) goes to team
-    admins only; a private team (unknown counts as private) is counts only for anyone else; a public team drops the
-    keys its own state folder marks secured (<KEY>.secured-noted)."""
+    admins only; any other team drops the keys its own state folder marks secured (<KEY>.secured-noted)."""
     if not isinstance(snap, dict):
         return snap
-    if record.get("secret") is True or (not admin and team_private(team)):
-        if admin:
-            return snap
-        if record.get("secret") is True:
-            return None
-        q = snap.get("queue") or {}
-        return {"team": {"profile": team, "name": (snap.get("team") or {}).get("name") or team}, "redacted": True,
-                "counts": {"ready": len(q.get("ready") or []), "skipped": len(q.get("skipped") or []),
-                           **{k: len(snap.get(k) or []) for k in SNAP_LISTS}}}
     if admin:
         return snap
+    if record.get("secret") is True:
+        return None
     gone = lambda i: isinstance(i, dict) and os.path.exists(os.path.join(state_root, team, f"{i.get('key')}.secured-noted"))
     out = dict(snap, **{k: [i for i in snap.get(k) or [] if not gone(i)] for k in SNAP_LISTS if isinstance(snap.get(k), list)})
     if isinstance(snap.get("queue"), dict):
@@ -854,17 +824,11 @@ def team_snapshot(team, snap, record, admin, state_root):
 
 
 def stats_for(data, admin):
-    """The stats for this viewer: a team admin gets all; anyone else gets no PR of a secret team, and a private
-    team's PRs as counts only (no title, branch key, Jira state or merger), as team_snapshot does."""
+    """The stats for this viewer: a team admin gets all; anyone else gets no PR of a secret team, as team_snapshot does."""
     if admin or not isinstance(data, dict) or not isinstance(data.get("prs"), list):
         return data
-    recs, prs = read_records(), []
-    for p in data["prs"]:
-        t = p.get("team") if isinstance(p, dict) else None
-        if (recs.get(t) or {}).get("secret") is True:
-            continue
-        prs.append(dict(p, title=None, key=None, jira=None, by=None) if team_private(t or "fxa") else p)
-    return dict(data, prs=prs)
+    recs = read_records()
+    return dict(data, prs=[p for p in data["prs"] if not (isinstance(p, dict) and (recs.get(p.get("team")) or {}).get("secret") is True)])
 
 
 def read_records():
@@ -1330,10 +1294,6 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict) or (mid and not re.fullmatch(r"[0-9a-f]{12}", str(body.get("v") or ""))):
             self._json(400, {"error": "send a JSON object, with the entry's version v for an edit or a delete"})
             return
-        # A private repo's code stays out of shared memory, and a person's text is no exception.
-        if not delete and team_private(name):
-            self._json(403, {"error": "this team has a private repo (or GitHub did not say), so its memory takes no new text"})
-            return
         # memory_admin checks the scope against the team's repos; a delete names one to find a repo fact.
         rec = {"v": body.get("v") or "", "scope": str(body.get("scope") or "team")} if delete else {"entry": body.get("entry"), "v": body.get("v") or ""}
         self._team_ctl(user, ["delete" if delete else "set", name, mid or "", None], record=rec, cmd="memory", refresh=False)
@@ -1527,7 +1487,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "no open stream of this user has that sid"})
             return
         if not s.viewer["admin"] and any(HUB.private_key(k) for k in keys):
-            self._json(403, {"error": "a private team's session: team admins only"})
+            self._json(403, {"error": "this session is for team admins only"})
             return
         HUB.subscribe(s, keys)
         self._json(200, {"ok": True, "keys": keys})
@@ -1573,10 +1533,6 @@ class Handler(BaseHTTPRequestHandler):
         found = watch_session(thread)
         if not found:
             self._json(404, {"error": "no session in this thread yet"})
-            return
-        # The watch page is open to anyone IAP admits, so a private repo's code never goes there.
-        if team_private(found[2]):
-            self._json(403, {"error": "this team has a private repo, so its sessions cannot be watched"})
             return
         # A gated team or a gated channel: only a dashboard user (signed by the gateway) may watch it.
         access, _ = read_access()
@@ -1786,7 +1742,7 @@ class Handler(BaseHTTPRequestHandler):
             if not TAIL_KEY.fullmatch(key):
                 self._json(400, {"error": "bad key"})
             elif (session_private(key) if key.startswith("agent-") else ticket_private(key)) and not self._team_admin(path):
-                self._json(403, {"error": "a private team's session or ticket: team admins only"})
+                self._json(403, {"error": "this session or ticket is for team admins only"})
             else:
                 self._json(200, {"key": key, "lines": agent_tail(key)})
         elif path == "/api/watch/events":
@@ -1799,7 +1755,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "not found"})
                 return
             if session_private(key) and not self._team_admin(path):
-                self._json(403, {"error": "a private team's session: team admins only"})
+                self._json(403, {"error": "this session is for team admins only"})
                 return
             kind = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
                     "mp4": "video/mp4", "webm": "video/webm"}[m.group(1).lower()]
@@ -1852,11 +1808,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/runs/recent":
             lim, days, ended, src = arg("limit"), arg("days"), arg("ended") == "1", arg("src")
             rows = (STATS.read()[0] or {}).get("rows")
-            # A private team's runs name its tickets: only a signed team admin sees them.
+            # A secret team's runs name its tickets: only a signed team admin sees them.
             admin = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time())) in team_admins()
             runs = recent_runs(rows, FULL.read()[0], int(time.time()), min(int(lim), 100) if lim.isdigit() and int(lim) else 20,
                                min(int(days), 90) if days.isdigit() and int(days) else 7, os.path.dirname(ERRORS_FILE), str(SESSION_DIR),
-                               lambda t: not admin and team_private(t), admin, ended, src if src in ("pipeline", "slack", "routine") else None,
+                               lambda t: not admin and (read_records().get(t) or {}).get("secret") is True, admin, ended, src if src in ("pipeline", "slack", "routine") else None,
                                {t: f.read()[0] for t, f in list(TEAM_FEEDS.items())})
             self._json(200, {"runs": runs, "error": None if rows is not None else "stats unavailable"})
         elif path == "/api/live":
@@ -1892,7 +1848,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"error": "bad key"})
                 return
             if session_private(key) and not self._team_admin(path):
-                self._json(403, {"error": "a private team's session: team admins only"})
+                self._json(403, {"error": "this session is for team admins only"})
                 return
             try:
                 proc = ctl_run(["session", "history", key], timeout=15)

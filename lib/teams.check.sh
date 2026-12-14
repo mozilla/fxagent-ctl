@@ -77,7 +77,7 @@ check "creating team ghost clears the old routines and the stale marker, with an
 printf 'PROFILE_OPEN=\n' > "$tmp/bot.env"
 jq -cn '{name: "Code review", template: "code-review", prompt: "Review.", schedule: "weekdays 09:00", zone: "America/New_York", repos: ["example/ghost"], channel: "C0GHOST1", mode: "report"}' > "$tmp/ghost-r.json"
 check "routine_set then works for the new team" "created routine" \
-  "$( (_routine_profile() { echo '{"profile":"ghost","read_only":false,"private":false,"repos":[{"slug":"example/ghost","role":"work"}]}'; }; FXA_BOT_ENV="$tmp/bot.env" routine_set ghost "$tmp/ghost-r.json" 2>&1) | sed 's/ [0-9]*$//')"
+  "$( (_routine_profile() { echo '{"profile":"ghost","read_only":false,"repos":[{"slug":"example/ghost","role":"work"}]}'; }; FXA_BOT_ENV="$tmp/bot.env" routine_set ghost "$tmp/ghost-r.json" 2>&1) | sed 's/ [0-9]*$//')"
 # Delete and sync refuse while one of the team's routines has a run in progress.
 db_exec "INSERT INTO routine_runs (routine_id, period, state) SELECT id, '2026-10-19', 'started' FROM routines WHERE team = 'ghost';"
 check "delete refuses while a routine run of the team is in progress, and keeps everything" "1|ERROR: team ghost has a routine run in progress; stop it first|yes|1|no" \
@@ -150,8 +150,8 @@ check "an active queue where the login cannot edit is refused; a draft or no que
 check "full rights and an active queue: valid, no warning" "0|0" \
   "$(FXA_TEAMS_LIVE=1 PIPE_JIRA_BASIC=u:t teams_validate "$(rec lv7 Live ', "status": "active", "jira": { "project": "OK", "queue": true }')" lv7 >/dev/null 2>&1; echo $?)|$(live lv7 ', "status": "active", "jira": { "project": "OK", "queue": true }' | grep -c WARN)"
 pv() { local o; o="$(live "$1" "$2"; echo "rc=$?")"; printf '%s/%s' "$(grep -c "$3" <<< "$o")" "${o##*rc=}"; }
-check "a private repo: refused without the App or with access.open; valid for listed users" "1/1|1/1|0/0" \
-  "$(pv pv2 '' 'pv2 is private (or GitHub did not answer), and the agent.s GitHub App is not installed')|$(pv pv1 ', "access": { "open": true }' 'cannot be open to everyone')|$(pv pv3 ', "access": { "users": ["U012345"] }' ERROR)"
+check "a private repo: refused without the App; valid with access.open or for listed users" "1/1|0/0|0/0" \
+  "$(pv pv2 '' 'pv2 is private (or GitHub did not answer), and the agent.s GitHub App is not installed')|$(pv pv1 ', "access": { "open": true }' ERROR)|$(pv pv3 ', "access": { "users": ["U012345"] }' ERROR)"
 # A secret team: each work repo must be confirmed private by an authenticated read (the gate is faked here).
 github_repo_confirmed_private() { case "$1" in example/sp1) return 0 ;; example/sp2) echo "example/sp2 is public" >&2; return 1 ;;
   *) echo "could not confirm that $1 is private (GitHub answered HTTP 500)" >&2; return 1 ;; esac; }

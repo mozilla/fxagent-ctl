@@ -132,9 +132,7 @@ check "a team works in its own clone, with FxA's stack beside it" "PIPE_STACK_DI
 
 # profile show: each repo's effective access, from the profile and the GitHub App.
 eval "$(sed -n '/^pipeline_profile_json() {/,/^}/p;/^_profile_app_repos() {/,/^}/p;/^pipeline_mcp() {/p' "$root/lib/pipeline.sh")"
-github_repo_private() { [ "$1" = mozilla/secret ]; }
-check "a team with a private repo of any role is marked private" "false|true|true" \
-  "$(PIPE_PROFILE=x PIPE_REPO_SLUG=mozilla/fxa PIPE_PR_OPEN=1 pipeline_profile_json | jq -c .private)|$(PIPE_PROFILE=x PIPE_REPO_SLUG=mozilla/fxa PIPE_DEP_REPOS=mozilla/secret PIPE_PR_OPEN=1 pipeline_profile_json | jq -c .private)|$(PIPE_REPOS=("mozilla/fxa /home/agent/fxa work" "mozilla/secret /home/agent/s ref"); PIPE_PROFILE=x PIPE_REPO_SLUG=mozilla/fxa PIPE_PR_OPEN=1 pipeline_profile_json | jq -c .private)"
+check "profile show says nothing about repo visibility" "null" "$(PIPE_PROFILE=x PIPE_REPO_SLUG=mozilla/fxa PIPE_PR_OPEN=1 pipeline_profile_json | jq -c .private)"
 _mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 PIPE_STATE_DIR="$tmp/ps"; mkdir -p "$PIPE_STATE_DIR"
 github_app_jwt() { echo jwt; }; eval "$(sed -n '/^_gh_jwt_conf() {/p' "$root/lib/github.sh")"
