@@ -124,6 +124,10 @@ FXA_ROUTINE_NOW=$((N + 9000)) routine_reconcile $((N + 9000)) live >/dev/null
 check "a round that pushed nothing is not a result only because its PR exists" "needs-you|failed" "$(ctl show "$g" | jq -r .state)|$(db_value "SELECT state FROM routine_runs WHERE id = $r;")"
 over "$r"; sweep $((N + 3000)) >/dev/null; over "$r"
 check "at the review cap a person is asked" "needs-you|reviewers commented, and the 2 automatic rounds are used" "$(sweep $((N + 4000)))$(ctl show "$g" | jq -r '"\(.state)|\(.why)"')"
+check "a goal that waits for a person gets no round, and a merge still ends it" "|needs-you|merged" \
+  "$(sweep $((N + 4400)))|$(ctl show "$g" | jq -r .state)|$(pr_st MERGED; sweep $((N + 4800)); ctl show "$g" | jq -r .state)"; pr_st
+over "$r" failed; check "a failed round with a PR waits for a person, and a close ends it" "|needs-you|closed" \
+  "$(sweep $((N + 4850)))|$(ctl show "$g" | jq -r .state)|$(pr_st CLOSED; sweep $((N + 4900 + 400)); ctl show "$g" | jq -r .state)"; pr_st
 echo '{"comments": [{"id": "6", "author": "adm", "admin": true, "body": "Do it"}]}' > "$tmp/fb"; over "$r"
 check "a team admin's comment is on the admin cap, not the review cap" "goal ${g}: admin round queued" "$(sweep $((N + 5000)))"
 echo '{"comments": []}' > "$tmp/fb"; pr_st OPEN CONFLICTING; over "$r"

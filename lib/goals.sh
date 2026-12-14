@@ -193,7 +193,9 @@ _goal_round_why() {
 _goal_follow() {
   local r="$1" now="$2" run g sess url slug branch st fb kind="" data="" ids="" why="" did="" counter
   run="$(jq -r .id <<< "$r")" g="$(jq -c '.goal | fromjson' <<< "$r")" sess="$(jq -r '.session // ""' <<< "$r")" url="$(jq -r .pr_url <<< "$r")"
-  session_exists "$sess" || { _goal_stage "$run" needs-you "the last session's record is gone, so I no longer follow the PR"; return 0; }
+  # A goal that waits for a person gets no round, but a merge or a close still ends it.
+  local waits; waits="$(jq -r 'select(.goal | fromjson | .stage == "needs-you") // select(.state != "ok" and .state != "nochange") | 1' <<< "$r")"
+  session_exists "$sess" || { [ -n "$waits" ] || _goal_stage "$run" needs-you "the last session's record is gone, so I no longer follow the PR"; return 0; }
   [ $((now - $(jq -r '.created // 0' <<< "$g"))) -lt "$_GOAL_FOLLOW_S" ] || { _goal_stage "$run" needs-you "I followed the PR for 14 days"; return 0; }
   st="$(session_pr_status "$sess" "$url" 2>/dev/null)" && [ -n "$st" ] && [ "$st" != null ] || return 0
   case "$(jq -r .state <<< "$st")" in
@@ -202,6 +204,7 @@ _goal_follow() {
     OPEN) ;;
     *) return 0 ;;
   esac
+  [ -z "$waits" ] || return 0
   slug="$(cut -d/ -f4-5 <<< "$url")"; branch="$(trees_from_get "$sess" branch)"; branch="${branch:-$sess}"
   fb="$(_goal_feedback "$run" "$slug" "$branch" 2>/dev/null)" && [ -n "$fb" ] || return 0
   if [ "$(jq '.comments | length' <<< "$fb")" -gt 0 ]; then
@@ -235,8 +238,10 @@ _goal_follow() {
 # goal_sweep <live|dev> <now>   Follow the PR of each goal that ended with one. The goal that waited longest goes first.
 goal_sweep() {
   local rows r t0=$SECONDS run
-  rows="$(db_json "SELECT r.id, t.team, r.session, r.pr_url, r.heads->'goal' AS goal FROM routine_runs r JOIN routines t ON t.id = r.routine_id
-    WHERE t.env = $(db_q "$1") AND r.trigger = 'cli' AND r.state IN ('ok', 'nochange') AND r.pr_url IS NOT NULL AND json_extract(r.heads, '\$.goal.stage') IS NULL
+  rows="$(db_json "SELECT r.id, t.team, r.state, r.session, r.pr_url, r.heads->'goal' AS goal FROM routine_runs r JOIN routines t ON t.id = r.routine_id
+    WHERE t.env = $(db_q "$1") AND r.trigger = 'cli' AND r.state IN ('ok', 'nochange', 'report', 'failed') AND r.pr_url IS NOT NULL
+      AND (json_extract(r.heads, '\$.goal.stage') IS NULL OR json_extract(r.heads, '\$.goal.stage') = 'needs-you')
+      AND ((json_extract(r.heads, '\$.goal.stage') IS NULL AND r.state IN ('ok', 'nochange')) OR json_extract(r.heads, '\$.goal.created') > $(($2 - _GOAL_FOLLOW_S)))
       AND json_extract(r.heads, '\$.goal.until') != 'pr' AND coalesce(json_extract(r.heads, '\$.goal.swept'), 0) <= $(($2 - _GOAL_EVERY_S))
     ORDER BY coalesce(json_extract(r.heads, '\$.goal.swept'), 0), r.id;")" || return 1
   while IFS= read -r r; do
