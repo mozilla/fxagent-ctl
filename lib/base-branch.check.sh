@@ -8,11 +8,12 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 here="$(cd "$(dirname "$0")" && pwd)"
 # Out of the repo: a mounted checkout reads as dubious ownership to git in the Linux test run.
 cd "$tmp"
-eval "$(sed -n '/^_gce_pin_runner_tree() {/,/^}/p' "$here/agent.sh")"
+eval "$(sed -n '/^_gce_pin_runner_tree() {/,/^}/p;/^_gce_pin_build() {/,/^}/p' "$here/agent.sh")"
 eval "$(sed -n "/^_PIN_FETCH_SH='/p" "$here/agent.sh")"
 # The runner: the pin's one command goes to a file, and the runner answers with the pinned sha.
-vm_exec() { shift; case "$1" in test) return 0 ;; esac; printf '%s\n' "$*" >> "$tmp/pin.cmd"; echo "$FXA_PIN_SHA"; }
+vm_exec() { shift; case "$1" in test) return 0 ;; esac; printf '%s\n' "$*" >> "$tmp/pin.cmd"; echo "${FXA_PIN_SHA:-}"; }
 LOG_DIR="$tmp"; SANDBOX_ROOT="$here/.."; S=1111111111111111111111111111111111111111 B=2222222222222222222222222222222222222222
+build() { : > "$tmp/pin.cmd"; _gce_pin_build r1 /workspace >/dev/null; }
 pin() { : > "$tmp/pin.cmd"; FXA_WORKTREE_BASE="$1" FXA_PIN_SHA="$S" FXA_PIN_BASE_SHA="$B" FXA_PIN_BRANCH=agent-x _gce_pin_runner_tree r1 "$tmp" >/dev/null; }
 pin master
 check "a master base moves origin/master, and makes origin/main its alias when the repo has none" "1|1" \
@@ -35,12 +36,12 @@ check "the session fetches the profile's base, not main" "1|0" \
   "$(grep -c 'fetch --quiet origin "\$base"' "$here/../fxa-sandbox-ctl")|$(grep -c 'fetch --quiet origin main &&' "$here/../fxa-sandbox-ctl")"
 # A private fork at the image's FxA path: the fetch goes to the fork, not the image clone's public origin.
 PIPE_REPO_SLUG=mozilla/fxa-private pin main
-check "the pin points origin at the tree's repo before it fetches" "1" "$(grep -c 'cd /workspace && old=\$(git rev-parse HEAD) && git remote set-url origin https://github.com/mozilla/fxa-private.git && { git cat-file' "$tmp/pin.cmd")"
+check "the pin points origin at the tree's repo before it fetches" "1" "$(grep -c 'cd /workspace && .* && git remote set-url origin https://github.com/mozilla/fxa-private.git && { git cat-file' "$tmp/pin.cmd")"
 FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH='a;id' _gce_pin_runner_tree r1 "$tmp" >/dev/null 2>&1
-check "the branch reaches the remote shell quoted" "1" "$(grep -cF "git checkout --quiet -B a\;id $S" "$tmp/pin.cmd")"
+check "the branch reaches the remote shell quoted" "1" "$(grep -cF "git -c core.hooksPath=/dev/null checkout --quiet -B a\;id $S" "$tmp/pin.cmd")"
 check "a slug that is not plain refuses the pin" "1" "$(PIPE_REPO_SLUG='a/b;x' FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH=agent-x _gce_pin_runner_tree r1 "$tmp" 2>&1 | grep -c 'not a plain slug')"
 # The libs build at the pin runs only when the pin changes libs/ or yarn.lock against the snapshot's commit.
-guard="$(grep -o '! git diff --quiet "\$old" HEAD -- libs/ yarn.lock 2>/dev/null' "$tmp/pin.cmd" | head -1)"
+build; guard="$(grep -o '! git diff --quiet "\$old" HEAD -- libs/ yarn.lock 2>/dev/null' "$tmp/pin.cmd" | head -1)"
 lr="$tmp/libs"; git init -q "$lr"; mkdir -p "$lr/libs" && echo a > "$lr/libs/a" && g -C "$lr" add -A && g -C "$lr" commit -q -m one
 o1="$(git -C "$lr" rev-parse HEAD)"; echo r > "$lr/README" && g -C "$lr" add -A && g -C "$lr" commit -q -m docs
 same="$(cd "$lr" && old="$o1" && eval "$guard" && echo build || echo skip)"
@@ -80,7 +81,7 @@ check "a pin whose fetch failed says GitHub did not answer, and that a new try c
 check "the pin's commit fetch stops the pin when it fails" "1" "$(grep -c '_fetch origin [0-9a-f]* || exit 7' "$tmp/pin.cmd")"
 
 # The libs content imports, from the Nx graph: transitive, with no npm packages and no content itself.
-pin main; mkdir -p "$tmp/w/packages/fxa-content-server" "$tmp/bin"
+build; mkdir -p "$tmp/w/packages/fxa-content-server" "$tmp/bin"
 echo '{"graph":{"nodes":{"fxa-content-server":{"data":{"root":"packages/fxa-content-server"}},"fxa-settings":{"data":{"root":"packages/fxa-settings"}},"shared-email":{"data":{"root":"libs/shared/email"}},"shared-log":{"data":{"root":"libs/shared/log"}},"shared-l10n":{"data":{"root":"libs/shared/l10n"}}},"dependencies":{"fxa-content-server":[{"target":"shared-email"},{"target":"npm:express"},{"target":"fxa-settings"}],"fxa-settings":[{"target":"shared-l10n"}],"shared-email":[{"target":"shared-log"}],"shared-log":[{"target":"shared-email"}]}}}' > "$tmp/graph.json"
 cat > "$tmp/bin/npx" <<EOF2
 #!/bin/sh
@@ -90,11 +91,16 @@ chmod +x "$tmp/bin/npx"
 libs_block="$(sed -n '/if \[ -d packages\/fxa-content-server \]/,/^    fi$/p' "$tmp/pin.cmd" | sed "s#/tmp/fxa-#$tmp/fxa-#g; s#source /etc/agent-env.sh#true#")"
 ( cd "$tmp/w" && PATH="$tmp/bin:$PATH" bash -c "$libs_block" )
 check "the pin builds the libs content imports, transitively, once each, and no package" "nx run-many -t build -p shared-email,shared-log" "$(cat "$tmp/npx.args" 2>/dev/null)"
-# A fix run (FXA_PIN_UNTRUSTED): no install, Nx or build of the PR head before the egress firewall.
-FXA_PIN_UNTRUSTED=1 pin main
-check "a fix run's pin runs no yarn install, npx or nx" "0|1" "$(grep -cE 'yarn install|npx|nx ' "$tmp/pin.cmd")|$(grep -c "git checkout --quiet -B agent-x $S" "$tmp/pin.cmd")"
+# The tree can be a PR head: none of its code runs before the egress firewall, git hooks included.
 pin main
-check "another run's pin still installs and builds the libs" "1|1" "$(grep -c 'yarn install --immutable' "$tmp/pin.cmd")|$(grep -c 'nx run-many -t build' "$tmp/pin.cmd")"
+check "a pin runs no yarn install, npx, nx or git hook" "0|1" "$(grep -cE 'yarn install|npx|nx ' "$tmp/pin.cmd")|$(grep -c "git -c core.hooksPath=/dev/null checkout --quiet -B agent-x $S" "$tmp/pin.cmd")"
+build
+check "the build step installs and builds the libs" "1|1" "$(grep -c 'yarn install --immutable' "$tmp/pin.cmd")|$(grep -c 'nx run-many -t build' "$tmp/pin.cmd")"
+FXA_PIN_UNTRUSTED=1 build
+check "a fix run builds nothing: its agent does" "0" "$(grep -cE 'yarn install|npx|nx ' "$tmp/pin.cmd")"
+check "the build runs after the read tokens go and the firewall is up, and before a team secret" "tokens firewall build secrets" \
+  "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | sed -nE 's/^ *_runner_git_tokens_drop "\$name".*/tokens/p;s/^ *_setup_egress_firewall "\$name".*/firewall/p;s/^ *_gce_pin_build "\$name".*/build/p;s/.*\|\| _team_runtime_secrets "\$name".*/secrets/p' | paste -sd' ' -)"
+check "a build path that is not plain is refused" "1" "$(_gce_pin_build r1 '/w;id' 2>/dev/null; echo $?)"
 check "the session boot marks a fix run's pin untrusted" "1" "$(grep -c 'FXA_PIN_UNTRUSTED="${fixh:+1}"' "$here/../fxa-sandbox-ctl")"
 # The runner's skills read FXA_WORKTREE_BASE: a release-branch PR must not diff against the image's old main.
 pin train-349

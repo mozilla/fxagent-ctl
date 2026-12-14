@@ -123,6 +123,9 @@ chmod +x "$fw"/*
 vm_exec() { [ "$3" = env ] || return 0; shift 2; PATH="$fw:/usr/bin:/bin" "$@"; }
 fw_run() { rm -f "$fw"/*.rules; out="$(_setup_egress_firewall vm 2>&1)"; echo "$?|$out"; }
 check "the remote script passes with fake tools" "0|" "$(fw_run)"
+check "an agent flow that began before the rules gets no pass: only answers, and other users' flows" \
+  "-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT|-A OUTPUT -m owner ! --uid-owner agent -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT" \
+  "$(grep ESTABLISHED "$fw/iptables.rules" | paste -sd'|' -)"
 check "over IPv6 the agent user gets loopback alone" "-A OUTPUT -o lo -j ACCEPT|-A OUTPUT -m owner --uid-owner agent -j REJECT" "$(paste -sd'|' "$fw/ip6tables.rules")"
 check "a reachable metadata server fails the launch" "1|egress: agent user reached the metadata server" "$(META_OPEN=1 fw_run)"
 check "a host reached over IPv6 fails the launch" "1|egress: agent user reached a host over IPv6" "$(V6_OPEN=1 fw_run)"

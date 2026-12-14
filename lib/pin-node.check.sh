@@ -7,7 +7,7 @@ check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$tmp"
-eval "$(sed -n '/^_gce_pin_runner_tree() {/,/^}/p' "$here/agent.sh")"
+eval "$(sed -n '/^_gce_pin_runner_tree() {/,/^}/p;/^_gce_pin_build() {/,/^}/p' "$here/agent.sh")"
 eval "$(sed -n "/^_PIN_FETCH_SH='/p" "$here/agent.sh")"
 # A clone at the image's commit, with .nvmrc 24, and the pinned commit, with .nvmrc 26.
 g() { git -c user.name=t -c user.email=t@example.com "$@"; }
@@ -24,9 +24,13 @@ LOG_DIR="$tmp"
 FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH=agent-x FXA_PIN_UNTRUSTED=1 _gce_pin_runner_tree r1 "$tmp" > "$tmp/out" 2>&1; rc=$?
 check "the pin checks out the sha and answers it" "0|$S" "$rc|$(git -C "$r" rev-parse HEAD)"
 check "node_release gets the pinned tree's .nvmrc, not the image's" "node v26.13.1" "$(cat "$tmp/node.log" 2>/dev/null)"
+one="$(git -C "$r" rev-parse HEAD~1)"
+# A second try of the pin starts at the pinned commit: the build still compares with the first HEAD.
 FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH=agent-x _gce_pin_runner_tree r1 "$tmp" > /dev/null 2>&1
-check "with a build, the Node step comes before yarn install" "yes" \
-  "$(awk '/node_release "\$v"/ {n=NR} /yarn install --immutable/ {y=NR} END {print (n && y > n) ? "yes" : "no"}' "$tmp/pin.cmd")"
+check "the pin keeps the first HEAD for the build, also when it runs again" "$one" "$(cat "$r/.git/fxa-pin-old" 2>/dev/null)"
+vm_exec() { shift 4; bash -c "${3//\/workspace/$r}"; }
+check "the build step works in the tree and removes that record" "0|gone" "$(_gce_pin_build r1 /workspace >/dev/null 2>&1; echo $?)|$([ -e "$r/.git/fxa-pin-old" ] && echo there || echo gone)"
+vm_exec() { shift; [ "$1" = test ] && return 0; printf '%s\n' "$3" > "$tmp/pin.cmd"; bash -c "${3//\/workspace/$r}"; }
 rm -f "$r/.nvmrc" "$tmp/node.log"; g -C "$r" rm -q --cached .nvmrc; g -C "$r" commit -qm three; S="$(git -C "$r" rev-parse HEAD)"
 FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH=agent-y FXA_PIN_UNTRUSTED=1 _gce_pin_runner_tree r1 "$tmp" > /dev/null 2>&1; rc=$?
 check "a tree with no .nvmrc pins and installs no Node" "0|none" "$rc|$(cat "$tmp/node.log" 2>/dev/null || echo none)"

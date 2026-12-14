@@ -532,30 +532,11 @@ _gce_pin_runner_tree() {
     [ "$(date +%s)" -lt "$deadline" ] || { echo "ERROR: ${at} never appeared on the runner." >&2; return 1; }
     sleep 5
   done
-  # One ssh, safe to repeat: fetch (skipped when the clone has the commit), check out, install only when yarn.lock differs
-  # from the image's. An IAP tunnel can time out on the ssh banner, which reads as an empty answer, so retry that.
-  # A fix run's tree is a bot PR head: none of its code (install scripts, Nx plugins, builds) runs
-  # before the egress firewall; the agent installs and builds after it.
-  local build=""
-  [ "${FXA_PIN_UNTRUSTED:-}" = 1 ] || build="
-    if [ -f yarn.lock ] && [ \"\$(sha256sum yarn.lock | cut -d' ' -f1)\" != \"\$(cat /home/agent/.image-lock-hash 2>/dev/null)\" ]; then
-      echo 'yarn.lock differs from the image; installing dependencies...' >&2
-      source /etc/agent-env.sh && yarn install --immutable > /tmp/fxa-pin-yarn.log 2>&1 || echo 'WARN: yarn install failed; see /tmp/fxa-pin-yarn.log' >&2
-      (cd packages/functional-tests && npx playwright install chromium firefox > /tmp/fxa-pin-playwright.log 2>&1) || true
-    fi
-    # The pin moves the code past the snapshot's lib dist: build the libs/ content imports, or its next start crash-loops.
-    # Only libs/: the graph also links content to fxa-settings, a 2-minute build it does not need.
-    # The snapshot built every lib at its commit, so a pin that changes no lib skips the 10-30 s graph and build.
-    if [ -d packages/fxa-content-server ] && ! git diff --quiet \"\$old\" HEAD -- libs/ yarn.lock 2>/dev/null; then
-      source /etc/agent-env.sh && npx nx graph --file=/tmp/fxa-graph.json > /tmp/fxa-pin-libs.log 2>&1 \
-        && libs=\"\$(jq -r '.graph.dependencies as \$d | .graph.nodes as \$n | {s: [\"fxa-content-server\"], seen: []}
-          | until(.s == []; .seen += .s | .s = ([.s[] as \$p | \$d[\$p][]?.target | select(\$n[.].data.root // \"\" | startswith(\"libs/\"))] | unique) - .seen)
-          | .seen - [\"fxa-content-server\"] | join(\",\")' /tmp/fxa-graph.json)\" \
-        && npx nx run-many -t build -p \"\$libs\" >> /tmp/fxa-pin-libs.log 2>&1 \
-        || echo 'WARN: could not build the libs content needs; see /tmp/fxa-pin-libs.log' >&2
-    fi"
+  # One ssh, safe to repeat: fetch (skipped when the clone has the commit) and check out. An IAP tunnel can time out on
+  # the ssh banner, which reads as an empty answer, so retry that. No code of the tree runs here, hooks included: the
+  # egress firewall is not up yet. _gce_pin_build installs and builds after it.
   # Between the checkout and the install, as root: the Node in the tree's .nvmrc, so an image older than it still
-  # installs. The checkout prints the old HEAD.
+  # installs. The checkout keeps the old HEAD of the first try for the build.
   local node_fn; node_fn="$(sed -n '/^node_release() {/,/^}/p' "${SANDBOX_ROOT}/packer/scripts/03b-toolchain.sh")"
   local try pick trains=""
   # A team that releases gets its trains, but not an eval, which must not see past its base.
@@ -563,7 +544,7 @@ _gce_pin_runner_tree() {
     ${_PIN_TRAINS_SH}"
   for try in 1 2 3; do
   pick="export ${_RUNNER_GIT_ENV:-}; ${_PIN_FETCH_SH}
-    cd ${at} && old=\$(git rev-parse HEAD) && ${seturl}{ git cat-file -e ${sha}^{commit} 2>/dev/null || _fetch origin ${sha} || exit 7; } && git checkout --quiet -B ${qbranch} ${sha}
+    cd ${at} && gd=\$(git rev-parse --git-dir) && { [ -s \"\$gd/fxa-pin-old\" ] || git rev-parse HEAD > \"\$gd/fxa-pin-old\"; } && ${seturl}{ git cat-file -e ${sha}^{commit} 2>/dev/null || _fetch origin ${sha} || exit 7; } && git -c core.hooksPath=/dev/null checkout --quiet -B ${qbranch} ${sha}
     if [ -n '${base_sha}' ]; then
       { git cat-file -e ${base_sha}^{commit} 2>/dev/null || _fetch origin ${base_sha}; } && git update-ref refs/remotes/origin/${base} ${base_sha}
       # The prompts and diffs name origin/main; a repo on another base (master) gets it as an alias.
@@ -576,22 +557,16 @@ _gce_pin_runner_tree() {
       rm -f \"\$(git rev-parse --git-dir)/FETCH_HEAD\" \"\$(git rev-parse --git-dir)/ORIG_HEAD\"
       git reflog expire --expire=now --all
     fi
-    echo \"\$old\""
-  # Quoted heredocs carry the agent's two scripts as text, so the root shell expands nothing in them.
+    true"
+  # A quoted heredoc carries the agent's script as text, so the root shell expands nothing in it.
   got="$(vm_exec "$name" bash -c "pick=\$(cat <<'__FXA_PICK__'
 ${pick}
 __FXA_PICK__
 )
-old=\$(sudo -u agent bash -c \"\$pick\") || { echo @@fetch-failed; exit 1; }
+sudo -u agent bash -c \"\$pick\" || { echo @@fetch-failed; exit 1; }
 ${node_fn}
 v=\$(cat ${at}/.nvmrc 2>/dev/null); [ -z \"\$v\" ] || node_release \"\$v\" || echo 'WARN: could not install the Node in .nvmrc' >&2
-rest=\$(cat <<'__FXA_REST__'
-cd ${at}
-${build}
-    git rev-parse HEAD
-__FXA_REST__
-)
-sudo -u agent bash -c \"old=\$old; \$rest\"" 2> >(grep -v 'unable to resolve' >&2) | tr -d '\r' | tail -1)" || true
+sudo -u agent git -C ${at} rev-parse HEAD" 2> >(grep -v 'unable to resolve' >&2) | tr -d '\r' | tail -1)" || true
   [ -n "$got" ] && break
   echo "  The runner did not answer the pin (try ${try} of 3)." >&2
   [ "$try" -lt 3 ] && sleep 10
@@ -621,6 +596,34 @@ sudo -u agent bash -c \"old=\$old; \$rest\"" 2> >(grep -v 'unable to resolve' >&
   # The launch rewrites .meta, so the variable carries the base for a second append.
   _PINNED_BASE="$sha"
   printf 'BASE=%s\n' "$sha" >> "${LOG_DIR}/${name}.meta"
+}
+
+# _gce_pin_build <name> <path>   After the egress firewall: install when the pin's yarn.lock differs from the image's, and
+# build the libs that content imports. This runs the tree's own code, which can be a PR head. A fix run
+# (FXA_PIN_UNTRUSTED) builds nothing: its agent installs and builds.
+_gce_pin_build() {
+  local name="$1" at="$2" build=""
+  [[ "$at" =~ ^/[a-z0-9/-]+$ ]] || { echo "ERROR: refusing to build: the tree path is not plain." >&2; return 1; }
+  [ "${FXA_PIN_UNTRUSTED:-}" = 1 ] || build="
+    if [ -f yarn.lock ] && [ \"\$(sha256sum yarn.lock | cut -d' ' -f1)\" != \"\$(cat /home/agent/.image-lock-hash 2>/dev/null)\" ]; then
+      echo 'yarn.lock differs from the image; installing dependencies...' >&2
+      source /etc/agent-env.sh && yarn install --immutable > /tmp/fxa-pin-yarn.log 2>&1 || echo 'WARN: yarn install failed; see /tmp/fxa-pin-yarn.log' >&2
+      (cd packages/functional-tests && npx playwright install chromium firefox > /tmp/fxa-pin-playwright.log 2>&1) || true
+    fi
+    # The pin moves the code past the snapshot's lib dist: build the libs/ content imports, or its next start crash-loops.
+    # Only libs/: the graph also links content to fxa-settings, a 2-minute build it does not need.
+    # The snapshot built every lib at its commit, so a pin that changes no lib skips the 10-30 s graph and build.
+    if [ -d packages/fxa-content-server ] && ! git diff --quiet \"\$old\" HEAD -- libs/ yarn.lock 2>/dev/null; then
+      source /etc/agent-env.sh && npx nx graph --file=/tmp/fxa-graph.json > /tmp/fxa-pin-libs.log 2>&1 \
+        && libs=\"\$(jq -r '.graph.dependencies as \$d | .graph.nodes as \$n | {s: [\"fxa-content-server\"], seen: []}
+          | until(.s == []; .seen += .s | .s = ([.s[] as \$p | \$d[\$p][]?.target | select(\$n[.].data.root // \"\" | startswith(\"libs/\"))] | unique) - .seen)
+          | .seen - [\"fxa-content-server\"] | join(\",\")' /tmp/fxa-graph.json)\" \
+        && npx nx run-many -t build -p \"\$libs\" >> /tmp/fxa-pin-libs.log 2>&1 \
+        || echo 'WARN: could not build the libs content needs; see /tmp/fxa-pin-libs.log' >&2
+    fi"
+  vm_exec "$name" sudo -u agent bash -c "cd ${at} && f=\"\$(git rev-parse --git-dir)/fxa-pin-old\" && old=\$(cat \"\$f\" 2>/dev/null); rm -f \"\$f\"
+${build}
+    true"
 }
 
 # ── Security: Disable SSH password auth ───────────────────────
@@ -685,7 +688,10 @@ _setup_egress_firewall() {
     # instead of appending allows after the REJECT.
     iptables -F OUTPUT
     iptables -A OUTPUT -o lo -j ACCEPT
-    iptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+    # Answers to connections from outside (the host'"'"'s ssh), and flows of every user but the agent. An agent flow that
+    # began before these rules gets no pass: each of its packets must match the allowlist below.
+    iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT
+    iptables -A OUTPUT -m owner ! --uid-owner agent -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
     # Allow DNS to the gateway and to the configured resolvers. On GCE the
     # resolver is the metadata server, which the link-local drop below would
@@ -1308,6 +1314,10 @@ agent_run() {
   echo "Applying security hardening..."
   _setup_egress_firewall "$name" || { echo "ERROR: egress firewall did not apply; refusing to start the agent." >&2; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
   ios_firewall_done "$name"
+  # The first step that runs the tree's code: behind the firewall, with the read tokens gone, before any team secret.
+  local at; [ -z "$pin_pid" ] || for at in $(if [ -n "$trees" ]; then cut -f3 "$trees"; else echo /workspace; fi); do
+    _gce_pin_build "$name" "$at" || echo "WARN: the install or build in ${at} did not finish; the agent can run yarn install" >&2
+  done
   # A team's runtime secrets first: its boot script may read them.
   [ "$FXA_VM_BACKEND" != gce ] || [ -z "${PIPE_RUNTIME_SECRETS:-}" ] || _team_runtime_secrets "$name" \
     || echo "WARN: a runtime secret of ${PIPE_PROFILE} did not reach the runner; its stack may not start" >&2
