@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check that a narrowed session (history, tail, media, its request and last output in
+# Offline check that a narrowed or a secret team's session (history, tail, media, its request and last output in
 # /api/sessions and /api/snapshot) reaches only a signed team admin.
 #   bash lib/private-reads.check.sh
 set -u
@@ -12,8 +12,10 @@ esac
 SH
 chmod +x "$tmp/ctl"; printf k1 > "$tmp/hmac"; mkdir -p "$tmp/sess/agent-priv01.media" "$tmp/sess/agent-pub001.media"
 echo '{"key":"agent-priv01","profile":"privteam","watch_narrow":"1"}' > "$tmp/sess/agent-priv01.json"; echo '{"key":"agent-pub001","profile":"fxa"}' > "$tmp/sess/agent-pub001.json"
+mkdir -p "$tmp/teams" "$tmp/sess/agent-sec001.media"; echo '{"teams":{"secteam":{"secret":true,"open":true}}}' > "$tmp/teams/index.json"
+echo '{"key":"agent-sec001","profile":"secteam"}' > "$tmp/sess/agent-sec001.json"; printf png > "$tmp/sess/agent-sec001.media/a.png"
 printf png > "$tmp/sess/agent-priv01.media/a.png"; printf png > "$tmp/sess/agent-pub001.media/a.png"; : > "$tmp/db"
-FXA_SESSION_DIR="$tmp/sess" FXA_DASHBOARD_HMAC_FILE="$tmp/hmac" TEAM_ADMINS="admin@example.com" FXA_TEAMS_DIR="$tmp/none" python3 - "$(dirname "$0")/../dashboard" "$tmp" <<'PY'
+FXA_SESSION_DIR="$tmp/sess" FXA_DASHBOARD_HMAC_FILE="$tmp/hmac" TEAM_ADMINS="admin@example.com" FXA_TEAMS_DIR="$tmp/teams" python3 - "$(dirname "$0")/../dashboard" "$tmp" <<'PY'
 import json, sys, time
 sys.path.insert(0, sys.argv[1]); import server, testkit
 t = sys.argv[2]
@@ -26,7 +28,8 @@ rows = [{"key": "agent-priv01", "profile": "privteam", "watch_narrow": "1", "req
         {"key": "agent-fix001", "profile": "fxa", "fix_pr": "90001", "fix_trigger": "label", "fix_actor": "example-writer", "fix_head_sha": "a" * 40,
          "pr_url": "https://github.com/mozilla/fxa/pull/90001", "branch": "dependabot/x", "request": "Fix the failing checks of #90001"},
         {"key": "agent-rtn001", "profile": "fxa", "routine_run": "7", "request": "review the code"},
-        {"key": "agent-nar001", "profile": "fxa", "watch_narrow": "1", "request": "review the auth code", "wrap_reply": "found a hole"}]
+        {"key": "agent-nar001", "profile": "fxa", "watch_narrow": "1", "request": "review the auth code", "wrap_reply": "found a hole"},
+        {"key": "agent-sec001", "profile": "secteam", "request": "fix the hole"}]
 FIXK = ("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "branch", "request")
 server.fxadb.sessions_since = lambda con, since, d: {"cursor": 9, "rows": rows}
 server.FULL = server.Feed("snapshot", [], 60, 30); server.STATS = server.Feed("stats", [], 60, 30); server.AGENTS = server.Feed("agents", [], 15, 30)
@@ -47,10 +50,15 @@ check("an upper-case key reaches the same session: AGENT-PRIV01 is refused on ta
 check("with no signed user too", [403, 403, 403], codes("agent-priv01"))
 check("a session whose record cannot be read counts as private", 403, get("/api/history?key=agent-none01")[0])
 check("a team admin reads them", [200, 200, 200], codes("agent-priv01", "admin@example.com"))
+check("a secret team's session, not narrowed: 403 for a non-admin", [403, 403, 403], codes("agent-sec001", "other@example.com"))
+check("a secret team's session: a team admin reads it", [200, 200, 200], codes("agent-sec001", "admin@example.com"))
 check("a session that is not narrowed is open to any viewer", [200, 200, 200], codes("agent-pub001"))
 s = {r["key"]: r for r in get("/api/sessions?since=1")[1]["rows"]}
 check("/api/sessions: a narrowed session has no request, media or last text for a non-admin", [], [k for k in ("request", "media", "last_text") if k in s["agent-priv01"]])
 check("/api/sessions: a narrowed FxA session (a security review) has no request or wrap-up for a non-admin", [], [k for k in ("request", "wrap_reply") if k in s["agent-nar001"]])
+check("/api/sessions: a secret team's session has no request for a non-admin", None, s["agent-sec001"].get("request"))
+server.watch_session = lambda thread: ("agent-sec001", "stopped", "secteam", False)
+check("a secret team's session: a signed non-admin cannot watch it", 403, get("/api/watch/events?thread=C1:1.1", "other@example.com")[0])
 check("/api/sessions: a public session and a deleted row are as they were", ("fix the page", True), (s["agent-pub001"]["request"], s["agent-gone01"]["deleted"]))
 check("/api/sessions: an admin sees the request", "fix the secret", {r["key"]: r for r in get("/api/sessions?since=1", "admin@example.com")[1]["rows"]}["agent-priv01"]["request"])
 a = {x["key"]: x for x in get("/api/snapshot")[1]["agents"]["sessions"]}
