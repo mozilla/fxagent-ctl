@@ -264,7 +264,8 @@ goal_events() {
   sess="$(jq -r '.session // ""' <<< "$v")"
   # A session that did not start yet has no record: the one before it holds the conversation.
   [ -z "$sess" ] || ! session_exists "$sess" || hist="$(session_history "$sess")" || return 1
-  jq -c --argjson h "$hist" '. as $g | {goal: ($g | del(.report)), events: [$h[] | (.text // "") as $t
+  # Through a file: one argument holds at most 128 KB on Linux.
+  jq -c --slurpfile h <(printf '%s' "$hist") '. as $g | {goal: ($g | del(.report)), events: [$h[0][] | (.text // "") as $t
     | if .role == "user" and ($t | test("^This run works on a goal that an admin of team ")) then
         ($t | capture("This is a later turn on the same goal\\. (?<r>[^\n]*)") // null) as $r
         | ($t | capture("The admin.s words are between the (?<f>goal-[0-9a-f]+) tags\\.[^\n]*\n(They are[^\n]*\n)?<goal-[0-9a-f]+>\n(?<w>(.|\n)*?)\n</goal-[0-9a-f]+>") // null) as $w
@@ -277,12 +278,12 @@ goal_diff() {
   local v sess url d=""; v="$(_goal_view "$1")" || return 1
   sess="$(jq -r '.session // ""' <<< "$v")" url="$(jq -r '.pr_url // ""' <<< "$v")"
   if [ -n "$sess" ] && session_live "$sess"; then
-    d="$(_goal_in "$(jq -r .team <<< "$v")" cmd_diff "$sess" 2>/dev/null | head -c 1000000)" || d=""
-    jq -nc --arg d "$d" '{from: "runner", diff: $d}'; return 0
+    d="$(_goal_in "$(jq -r .team <<< "$v")" cmd_diff "$sess" 2>/dev/null)" || d=""
+    printf '%s' "${d:0:1000000}" | jq -Rsc '{from: "runner", diff: .}'; return 0
   fi
   [ -n "$url" ] || { echo "ERROR: goal $1 has no PR and no live session, so there is no diff" >&2; return 1; }
   d="$(_goal_in "$(jq -r .team <<< "$v")" gh pr diff "$url" 2>/dev/null)" || { echo "ERROR: GitHub did not give the diff of ${url}" >&2; return 1; }
-  jq -nc --arg d "$(head -c 1000000 <<< "$d" | iconv -c -f utf-8 -t utf-8)" '{from: "pr", diff: $d}'
+  printf '%s' "${d:0:1000000}" | jq -Rsc '{from: "pr", diff: .}'
 }
 
 cmd_goal() {

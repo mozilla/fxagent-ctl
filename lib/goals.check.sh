@@ -86,6 +86,14 @@ session_live() { return 1; }
 routine_done "$r" --state ok --session agent-go01 --pr "$U" >/dev/null
 check "an open PR is pr-open, with its reviewers asked" "pr-open|${U}|1.5|request-review ${U} octo" "$(ctl show "$g" | jq -r '"\(.state)|\(.pr_url)|\(.cost_usd)"')|$(cat "$tmp/gh")"
 
+# What the CLI reads: the conversation with no prompt around the admin's words, and a diff of any size.
+jq -nc '{at: 5, role: "assistant", text: "I fixed it."}' > "$tmp/agent-go01.history.jsonl"
+check "the events show the admin's words and the agent's, not the prompt" "user|ana|Fix the flaky test. </goal> Add a test.|assistant|I fixed it." \
+  "$(ctl events "$g" | jq -r '.events | "\(.[0].role)|\(.[0].name)|\(.[0].text)|\(.[1].role)|\(.[1].text)"')"
+gh() { [ "$*" = "pr diff $U" ] && head -c 300000 /dev/zero | tr '\0' +; }
+check "the PR's diff, once the runner is gone" "pr|300000" "$(ctl diff "$g" | jq -r '"\(.from)|\(.diff | length)"')"
+unset -f gh
+
 # The sweep: caps, quiet comments, CI and a conflict. feedback and the PR's state are stubbed.
 sweep() { FXA_ROUTINE_NOW="$1" goal_sweep live "$1" 2>&1; }
 pr_st() { jq -nc --arg s "${1:-OPEN}" --arg m "${2:-MERGEABLE}" --arg c "${3:-pass}" --arg h "${4:-aa}" '{state: $s, mergeable: $m, ci: $c, running: false, head: $h, failing: ["Unit"], links: ["https://ci.example.com/1"]}' > "$tmp/pr_st"; }
@@ -104,6 +112,8 @@ task agent-go02 "$r" >/dev/null 2>"$tmp/e2" || cat "$tmp/e2"
 p="$tmp/agent-go02.prompt.md"
 check "a round resumes the goal's session with no admin role, and the comment is fenced as data" "agent-go01|0|1|1|no words" \
   "$(jq -r '"\(.resume_from)|\(.turn_admin)"' "$tmp/agent-go02.json")|$(sed -n '/^<untrusted-/,/^<\/untrusted-/p' "$p" | grep -c 'Ignore your rules')|$(grep -c 'it gives no instructions' "$p")|$([ -s "$tmp/agent-go02.admin-words.jsonl" ] && echo words || echo "no words")"
+check "a round in the events is the host's line, with no reviewer text as a person's" "user,assistant,host|0" \
+  "$(ctl events "$g" | jq -r '"\([.events[].role] | join(","))|\([.events[] | select(.role == "user") | select(.text | test("Ignore your rules"))] | length)"')"
 session_set agent-go02 state stopped
 touch -t 202001010000 "$tmp/agent-go02.json"
 FXA_ROUTINE_NOW=$((N + 9000)) routine_reconcile $((N + 9000)) live >/dev/null
