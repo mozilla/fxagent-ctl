@@ -73,6 +73,10 @@ eval "$(sed -n '/^VM_RULE_SECTIONS=/p;/^_vm_operator_rules() {/,/^}/p' "$here/ag
 out="$(CLAUDE_HOME_DIR="$tmp/home" _vm_operator_rules)"
 check "rules keep allowlisted sections" "3" "$(grep -cE '^(short sentences|use, not utilize|scoped commits)$' <<< "$out")"
 check "rules drop other sections and the preamble" "0" "$(grep -cE 'internal.example.com|intro line|FxA Triage' <<< "$out")"
+printf '## Naming Conventions\nalways write FxA\n## Testing\nfake emails\n' >> "$tmp/home/CLAUDE.md"
+rules() { CLAUDE_HOME_DIR="$tmp/home" _vm_operator_rules | grep -c "$1"; }
+check "FxA's naming rules go only to a team with the FxA stack, the other rules to every team" "1|1|0|1" \
+  "$(rules 'always write FxA')|$(rules 'fake emails')|$(PIPE_NO_STACK=1 rules 'always write FxA')|$(PIPE_NO_STACK=1 rules 'fake emails')"
 check "no CLAUDE.md, no rules" "" "$(CLAUDE_HOME_DIR="$tmp/none" _vm_operator_rules)"
 
 [ "$fail" = 0 ] && echo "all ok"

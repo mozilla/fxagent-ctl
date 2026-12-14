@@ -32,7 +32,10 @@ _vm_operator_rules() {
   local f="${CLAUDE_HOME_DIR}/CLAUDE.md"
   [ -f "$f" ] || return 0
   printf '# Operator rules\n\nFrom the instructions of the operator who runs this sandbox. They apply to your code and writing.\n\n'
-  awk -v keep="^## (${VM_RULE_SECTIONS})\$" '/^## /{on = ($0 ~ keep)} on' "$f"
+  local keep="$VM_RULE_SECTIONS"
+  # The naming rules are about FxA's own names, so a team with no FxA stack does not get them.
+  [ "${PIPE_NO_STACK:-}" != 1 ] || keep="${keep/Naming Conventions|/}"
+  awk -v keep="^## (${keep})\$" '/^## /{on = ($0 ~ keep)} on' "$f"
 }
 
 # vm_guide_build <session|pipeline>   The runner's guide: the shared file with the mode's sections in place of its marker line.

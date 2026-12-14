@@ -53,4 +53,17 @@ for rt in claude codex; do
     "$(runtime_prompt_header K-1 t | grep -c 'ai/AGENTS.md')|$(PIPE_NO_STACK=1 runtime_prompt_header K-1 t | grep -c 'ai/AGENTS.md')"
 done
 
+eval "$(sed -n '/^_jira_render_rebase_prompt() {/,/^}/p' "$root/fxa-sandbox-ctl")"; runtime_prompt_handoff_step() { :; }
+f="$(_jira_render_rebase_prompt K-1 b t)"; g="$(PIPE_NO_STACK=1 _jira_render_rebase_prompt K-1 b t)"
+check "the rebase goal: FxA's test and lint commands only for a team with the FxA stack" "2|0|2" \
+  "$(grep -c 'npx nx' <<< "$f")|$(grep -c 'in FxA\|npx nx' <<< "$g")|$(grep -c 'in a Rust repo' <<< "$g")"
+
+# The runner has the hook in ~/.claude/hooks, beside ~/.claude/skills.
+h="$(mktemp -d "${TMPDIR:-/tmp}/fxa-guide.XXXXXX")"; trap 'rm -rf "$h"' EXIT
+mkdir -p "$h/hooks" "$h/skills"; cp "$root/hooks/fxa-bash-guard.sh" "$h/hooks/"
+guard() { echo '{"tool_input": {"command": "sleep 60"}}' | bash "$h/hooks/fxa-bash-guard.sh" 2>&1; echo "rc=$?"; }
+g="$(guard)"; mkdir "$h/skills/fxa-stack"; f="$(guard)"
+check "the sleep guard blocks every team, and names FxA's waits only beside FxA's stack skill" "0|1|2|1" \
+  "$(grep -c 'skills/fxa-' <<< "$g")|$(grep -c 'rc=2' <<< "$g")|$(grep -c 'skills/fxa-' <<< "$f")|$(grep -c 'rc=2' <<< "$f")"
+
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

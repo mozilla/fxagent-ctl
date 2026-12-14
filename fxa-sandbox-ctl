@@ -101,6 +101,7 @@ COMMANDS:
   exec <name> '<command>'      Run a command as the agent user on a runner (right key, IAP retries)
   profile show                 The loaded profile's repos and write access, as JSON (pick one with --pipeline)
   profile lint                 Check every profile and repos/*/notes.md: only assignments, no unread key, sizes
+  profile index                Rebuild the teams index from this host's cached records (each vm.sh sync runs it)
   profile env                  The loaded team's settings, sorted, for a diff of two loads; a secret shows set or unset
   devslot up|down|reset <profile> | run <profile> '<cmd>' | sync <profile> <dir> < tar.gz | list
                                A warm Firecracker slot for building a profile (needs FXA_FC_HOST)
@@ -164,6 +165,7 @@ PIPELINE COMMANDS:
   drain                        Done keys whose PR merged, closed, or went red
   ticket <ISSUE-KEY>           Ticket text INCLUDING comments
   jira-card <ISSUE-KEY>        Summary, status and assignee as JSON for a Slack card; null for a hidden ticket
+  pr-card <PR url>             A pull request of the --pipeline team's repos as JSON for a Slack card; null for another repo
   jira-get </rest/...>         A read-only Jira REST GET with the pipeline login, as JSON
   launch-now <ISSUE-KEY>       WRITE: a team admin launches a skipped or blocked ticket on a free slot, every tooling edit allowed
   relaunch-now <ISSUE-KEY>     WRITE: a team admin relaunches a failed run: the same round, slot, context and tooling rules
@@ -708,6 +710,10 @@ _jira_render_rebase_prompt() {
   local key="$1" branch="$2" summary="$3" base="${4:-main}"
   summary="$(printf '%s' "$summary" | tr -cd 'A-Za-z0-9 ._/:,-' | tr -s ' ')"
   if [ "${#summary}" -gt 60 ]; then summary="${summary:0:57}..."; fi
+  # FxA's commands, only for a team with the FxA stack.
+  local fxa_test="in FxA:
+   'npx nx test-unit <package>' for 'packages/<name>/'; " fxa_lint="in FxA: 'npx nx lint <package>'; "
+  [ "${PIPE_NO_STACK:-}" != 1 ] || { fxa_test=""; fxa_lint=""; }
   cat <<EOF
 /goal Resolve the merge conflict on branch ${branch} (${key}: "${summary}").
 origin/${base} is already merged into your branch and the working tree holds the
@@ -730,11 +736,10 @@ The goal is met only when ALL of these are TRUE and visible in this conversation
    ('git checkout --theirs -- <file>'), then run the repo's package manager to
    re-resolve it (yarn install, npm install, cargo metadata, poetry lock).
 5. Unit tests pass for every package or crate holding a conflicted file. Use
-   the test command that the repo's CLAUDE.md or AGENTS.md names (in FxA:
-   'npx nx test-unit <package>' for 'packages/<name>/'; in a Rust repo:
+   the test command that the repo's CLAUDE.md or AGENTS.md names (${fxa_test}in a Rust repo:
    'cargo test -p <crate>').
 6. Lint passes for those same packages, with the repo's lint command
-   (in FxA: 'npx nx lint <package>'; in a Rust repo: 'cargo clippy -p <crate>').
+   (${fxa_lint}in a Rust repo: 'cargo clippy -p <crate>').
 7. **DO NOT COMMIT and DO NOT run 'git add'.** The parent .git is mounted
    read-only, so both fail. Leave the resolution as working-tree edits; the
    host commits the merge and pushes it.
@@ -3707,6 +3712,7 @@ main() {
                   restore) [ -n "${3:-}" ] || { echo "usage: profile restore <name> <generation> [--generation <g>]" >&2; return 1; }
                        teams_restore "$2" "$3" "$([ "${4:-}" = --generation ] && echo "${5:-}")" ;;
                   sync) teams_sync ;;
+                  index) teams_index && echo "rebuilt the teams index" ;;
                   # reporters.tsv rows into the record's people; the default map is this pipeline's state dir.
                   people-import) [ -n "${2:-}" ] || { echo "usage: profile people-import <name> [<reporters.tsv>]" >&2; return 1; }; teams_people_import "$2" "${3:-}" ;;
                   people-migrate) [ -n "${2:-}" ] || { echo "usage: profile people-migrate <name>" >&2; return 1; }; teams_people_migrate "$2" ;;
@@ -3738,6 +3744,7 @@ main() {
     ticket)     cmd_ticket "$@" ;;
     jira-state) pipeline_require; cmd_jira_state "$@" ;;
     jira-card)  jira_card "$@" ;;
+    pr-card)    pr_card "$@" ;;
     jira-get)   jira_get "$@" ;;
     launch-now) pipeline_require && cmd_launch_now "$@" ;;
     relaunch-now) pipeline_require && cmd_relaunch_now "$@" ;;

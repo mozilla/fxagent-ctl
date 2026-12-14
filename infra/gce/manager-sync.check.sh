@@ -28,5 +28,12 @@ echo b > "$t/r/infra/mcp-gateway/gateway.py"; g commit -qam three; eval "$mark"
 : > "$t/calls"; gwrun() { ( sudo() { case "$1" in systemctl) echo "$*" >> "$t/calls" ;; *) "$@" ;; esac; }; eval "$gw" ); }
 gwrun >/dev/null; gwrun >/dev/null
 check "gateway.py changed: one restart, and the mark is gone" "1|no" "$(grep -c 'restart fxa-mcp-gateway' "$t/calls")|$([ -e "$t/.fxa-gateway-changed" ] && echo yes || echo no)"
+# The teams index: rebuilt by the pulled code, before the bot restarts; a failure warns and does not stop the sync.
+idx="$(grep './fxa-sandbox-ctl profile index) ||' "$here/manager.sh" | sed "s#~/Desktop/working2/fxa-sandbox-ctl#$t/c#")"
+mkdir -p "$t/c"; printf '#!/bin/sh\necho "$*" >> "%s/idx"; exit "${RC:-0}"\n' "$t" > "$t/c/fxa-sandbox-ctl"; chmod +x "$t/c/fxa-sandbox-ctl"
+check "a sync rebuilds the teams index, and a failed rebuild only warns" "|1|profile index profile index" \
+  "$(set -e; eval "$idx")|$(set -e; export RC=1; eval "$idx" | grep -c '^WARN: the teams index')|$(echo $(cat "$t/idx"))"
+check "the index is rebuilt after the pull and before the restart" "yes" \
+  "$(awk '/pull -q --ff-only/ { p = NR } /fxa-sandbox-ctl profile index\)/ { i = NR } /for u in fxa-agent-bot fxa-dashboard/ { r = NR } END { print (p < i && i < r) ? "yes" : "no" }' "$here/manager.sh")"
 [ "$fail" = 0 ] && echo "all checks pass"
 exit "$fail"

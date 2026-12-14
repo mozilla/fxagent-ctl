@@ -1048,12 +1048,15 @@ github_app_commit() {
   printf '%s\n' "$commit"
 }
 
-# pr_card <PR url>   One pull request of the team's repo as JSON, for a card;
+# pr_card <PR url>   One pull request of a repo of the loaded team as JSON, for a card;
 #   null for another repo or when gh cannot read it.
 pr_card() {
   local url="${1:-}"
-  [[ "$url" =~ ^https://github\.com/${PIPE_REPO_SLUG:-mozilla/fxa}/pull/[0-9]+/?$ ]] || { echo null; return 0; }
-  gh pr view "${url%/}" --json number,title,url,state,isDraft,author,reviewDecision,latestReviews,statusCheckRollup,additions,deletions,changedFiles,updatedAt,headRefName,body 2>/dev/null \
+  [[ "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/[0-9]+/?$ ]] \
+    && memory_profile_slugs | grep -qxF -- "${BASH_REMATCH[1]}" || { echo null; return 0; }
+  local f=number,title,url,state,isDraft,author,reviewDecision,latestReviews,statusCheckRollup,additions,deletions,changedFiles,updatedAt,headRefName,body
+  # The App is not on every team repo, and then the team has no token: the default team's token still reads a public repo.
+  { gh pr view "${url%/}" --json "$f" 2>/dev/null || ( unset FXA_PIPELINE; gh pr view "${url%/}" --json "$f" 2>/dev/null ); } \
     | jq -c --arg proj "FXA${PIPE_JIRA_PROJECT:+|${PIPE_JIRA_PROJECT}}" '
       [.statusCheckRollup[]? | {name: (.name // .context), r: (.conclusion // .state // "")}] as $c
       | ($c | map(select(.r | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED")))) as $bad

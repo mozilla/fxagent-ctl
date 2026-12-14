@@ -54,6 +54,8 @@ if [ "$MODE" = sync ]; then
     # The snapshot refresh runs from copies on the Firecracker host; a stopped host gets them on its next fc refresh.
     (cd ~/Desktop/working2/fxa-sandbox-ctl && ./fxa-sandbox-ctl fc install) || echo "fc install failed; run vm.sh fc install"
     (cd ~/Desktop/working2/fxa-sandbox-ctl && ./fxa-sandbox-ctl answer refresh "$old") || true
+    # New code can put new fields in the teams index, and else only a saved record or a profile sync rebuilds it.
+    (cd ~/Desktop/working2/fxa-sandbox-ctl && ./fxa-sandbox-ctl profile index) || echo "WARN: the teams index was not rebuilt; run fxa-sandbox-ctl profile index on the manager"
   '"'"'
   # A changed fxa-secrets: install it as root only when it is not empty and parses, then
   # run it once, before the restarts below read the .env files it writes.
