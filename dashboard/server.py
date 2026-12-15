@@ -1718,11 +1718,17 @@ class Handler(BaseHTTPRequestHandler):
         # Each team's routine counts and failures for the Teams page: admins only. A store that
         # cannot be read is an error, never an empty summary that would read as "no routines".
         if path == "/api/routines/summary":
-            if self._admin("GET", path):
+            user = self._admin("GET", path, team="*")
+            if user:
                 try:
                     con = fxadb.connect(readonly=True)
                     try:
-                        self._json(200, fxadb.routine_summary(con, int(time.time())))
+                        out = fxadb.routine_summary(con, int(time.time()))
+                        if user not in team_admins():  # a team's record admin: only the teams they admin
+                            mine = set(admin_teams(user))
+                            out = {"teams": {t: v for t, v in out["teams"].items() if t in mine},
+                                   "routines": {k: v for k, v in out["routines"].items() if v.get("team") in mine}}
+                        self._json(200, out)
                     finally:
                         con.close()
                 except Exception:  # noqa: BLE001  a fixed text: the error may name a path

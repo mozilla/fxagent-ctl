@@ -48,9 +48,10 @@ export async function loadStats(env: Env, url: string): Promise<void> {
   else env.dispatch({ event: 'stats-error', data: { error: `the stats feed could not be read (${'error' in got ? got.error : got.data?.error})` } });
 }
 
-// The routines summary is for an admin only.
+// The routines summary is for an admin only: a team's record admin gets their own teams'.
 export async function loadSummary(env: Env): Promise<void> {
-  if (!env.getState().viewer.admin) return;
+  const v = env.getState().viewer;
+  if (!v.admin && !v.teams?.length) return;
   const got = await latest<{ teams?: Record<string, never> }>('rtsum', '/api/routines/summary');
   if (!got) return;
   env.dispatch({ event: 'rtsum', data: 'data' in got && got.data?.teams ? { data: got.data as never, error: '' } : { data: null, error: 'error' in got ? got.error : 'the dashboard did not answer' } });

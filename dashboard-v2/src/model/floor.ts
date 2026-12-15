@@ -3,6 +3,7 @@ import { short } from '../format';
 import { AGENTS, type J, KEY_RE, LANE_ST, LIVE_SESSION, SS, STATE, TEAM_ADMIN, memo } from './base';
 import { SNAP, beltGroups, boardState, merged, pipe, stopName, strayRun, strays } from './pipeline';
 import { ageOf, convTitle, fixLabel, isFix, ownerName, sessHref, sessTabOf, sessUsd } from './sessions';
+import { teamAdmin } from './teams';
 
 const agentsStale = (st: J) => !!(st.agents_age_seconds != null && st.agents_interval && st.agents_age_seconds > 3 * st.agents_interval);
 
@@ -29,8 +30,8 @@ export const floorRows = memo((s) => [STATE(s), AGENTS(s), pipe(s), s.feeds.stat
   const extra = (g.free_slots ?? []).filter((f: J) => !pool.some((p) => p.slot === f));
   extra.forEach((f: J) => rows.push({ kind: 'free', slot: f, state: 'free' }));
   SS(s).filter((x) => LIVE_SESSION.includes(x.state as string)).forEach((x: J) => {
-    const routine = !!x.routine_run, open = admin || !routine;
-    rows.push({ kind: routine ? 'routine' : 'slack', key: x.key, depfix: isFix(x) ? fixLabel(x, admin) : '', team: open ? x.profile || 'fxa' : '', title: open ? convTitle(s, x) : '', alive: !!x.agent_alive, waits: !x.agent_alive ? (open ? ownerName(s, x) : 'its owner') : '',
+    const mine = teamAdmin(s, x.profile || 'fxa'), routine = !!x.routine_run, open = mine || !routine;
+    rows.push({ kind: routine ? 'routine' : 'slack', key: x.key, depfix: isFix(x) ? fixLabel(x, mine) : '', team: open ? x.profile || 'fxa' : '', title: open ? convTitle(s, x) : '', alive: !!x.agent_alive, waits: !x.agent_alive ? (open ? ownerName(s, x) : 'its owner') : '',
       turns: x.turns, time: ageOf(x.created), cost: open ? sessUsd(s, x) : null, href: open && sessHref(x.key) ? `#sessions/${sessTabOf(x)}/${x.key}` : '',
       where: x.boot_backend === 'gce' ? 'gce' : x.boot_backend === 'firecracker' ? 'firecracker' : null, boot_s: x.boot_s ?? null, boot_steps: x.boot_steps ?? null, res_peak: x.res_peak ?? null, started: x.created ?? null });
   });

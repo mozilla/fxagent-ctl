@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { teamAdmin } from '../../model/teams';
+import { fixGated, sessRoutine } from '../../model/sessions';
+import { rtSum, teamAdmin } from '../../model/teams';
 import type { Store } from '../../store/types';
 import { budgetOf, newTeamCheck, newTeamReadback, runPr, newTeamErrs, newTeamRecord, teamApply, teamBanner, teamDays, teamDaysBy, teamItemDraft, teamLiveAfter, teamPatch, teamPending, teamProposed, teamRetest, teamTestState, textSize } from './lib';
 
@@ -60,6 +61,15 @@ test('who may change a team: a platform admin, or an admin that the team record 
   expect(teamAdmin(as(true, []), 'example')).toBe(true);
   expect(teamAdmin(as(false, ['example']), 'example')).toBe(true);
   expect(teamAdmin(as(false, ['other']), 'example')).toBe(false);
+});
+
+test("a team's record admin sees the team's routine summary and dependency fixes; others do not", () => {
+  const as = (teams: string[]) => ({ viewer: { user: 'user@example.com', admin: false, teams }, teamsUi: { summary: { data: { teams: { example: { routines: 2 } } } } } }) as unknown as Store;
+  const fix = { key: 'agent-fix1', profile: 'example', fix_pr: '12', fix_trigger: 'manual' };
+  expect(rtSum(as(['example']), 'example')).toEqual({ routines: 2 });
+  expect(rtSum(as(['other']), 'example')).toBeNull();
+  expect([fixGated(as(['example']), fix), sessRoutine(as(['example']), fix)]).toEqual([false, 'Dependency fix: #12 (Run now)']);
+  expect([fixGated(as(['other']), fix), sessRoutine(as(['other']), fix)]).toEqual([true, 'Dependency fix']);
 });
 
 test('the proposed view puts each pending value in place: null removes a key, and jira keeps the keys of the team', () => {

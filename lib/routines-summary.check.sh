@@ -66,6 +66,11 @@ check("the ctl gets --pr and --run", [["routine", "run-now", "fxa", "3", "--pr",
       [a[:6] for a in calls])
 check("a PR that is not a GitHub PR link, and a run that is not a number, are refused", (400, 400, 4),
       (post("/api/teams/fxa/routines/3/run", {"pr": "https://evil.example/pull/1 --x"}), post("/api/teams/fxa/routines/3/stop", {"run": "1; x"}), len(calls)))
+# A team's record admin gets the summary of their own teams only.
+server.TEAMS = type("T", (), {"read": lambda self: ([{"profile": "fxa"}, {"profile": "crew"}], 0, None, False)})()
+server.team_record_admins = lambda t: frozenset({"crew@example.com"}) if t == "crew" else frozenset()
+code, body = get(sig("crew@example.com", P)); s = json.loads(body)
+check("a record admin gets only their team's routines", (200, ["crew"], ["6"]), (code, sorted(s["teams"]), sorted(s["routines"])))
 fxadb.PATH = f"{tmp}/missing/fxa.db"
 code, body = get(sig("admin@example.com", P))
 check("a store that cannot be read: 503 with a fixed text, no path", (503, "the routine store cannot be read", False), (code, json.loads(body)["error"], "missing" in body))

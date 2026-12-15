@@ -6,8 +6,8 @@ export const teamName = (t: J): string => t.label || t.profile;
 export const teamLabel = (s: Store, p: string): string => { const t = (TEAMS(s)?.teams ?? []).find((x: J) => x.profile === p); return t ? teamName(t) : p; };
 export const teamLevel = (t: J): 'bad' | 'warn' | undefined => (['bad', 'warn'] as const).find((l) => (t.issues ?? []).some((i: J) => i.level === l));
 
-// Routine facts come only from the admin routes; a non-admin sees none.
-export const rtSum = (s: Store, p: string): J => (TEAM_ADMIN(s).admin ? RTSUM(s)?.teams?.[p] ?? null : null);
+// Routine facts come only from the admin routes; a viewer who is not an admin of the team sees none.
+export const rtSum = (s: Store, p: string): J => (teamAdmin(s, p) ? RTSUM(s)?.teams?.[p] ?? null : null);
 // Who may change a team: a platform admin (TEAM_ADMINS), and the admins the team's record names.
 export const teamAdmin = (s: Store, p: string) => !!TEAM_ADMIN(s).admin || (TEAM_ADMIN(s).teams ?? []).includes(p);
 // Routines are skipped when the team's spend cannot be read (fail closed): for an admin that needs attention.

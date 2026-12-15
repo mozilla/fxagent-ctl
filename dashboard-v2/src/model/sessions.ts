@@ -1,7 +1,7 @@
 import { age } from '../format';
 import type { Session, Store } from '../store/types';
-import { type J, LIVE_SESSION, SS, STATS, TEAM_ADMIN, memo } from './base';
-import { teamLabel } from './teams';
+import { type J, LIVE_SESSION, SS, STATS, memo } from './base';
+import { teamAdmin, teamLabel } from './teams';
 
 // Slack markup as a person reads it: <url|label> is the label, any other link its PR, ticket or host, :emoji: and <@U1> go.
 export function slackText(t: unknown): string {
@@ -64,8 +64,8 @@ export function fixLabel(x: J, admin: boolean): string {
   const by = t === 'blender' ? 'BLEnder' : t === 'label' ? (a ? `label by ${a}` : 'label') : t === 'manual' ? (a ? `Run now by ${a}` : 'Run now') : '';
   return admin && /^\d+$/.test(n) ? `Dependency fix: #${n}${by ? ` (${by})` : ''}` : 'Dependency fix';
 }
-export const fixGated = (s: Store, x: J) => isFix(x) && !TEAM_ADMIN(s).admin;
-export const sessRoutine = (s: Store, x: J): string => isFix(x) ? fixLabel(x, !!TEAM_ADMIN(s).admin)
+export const fixGated = (s: Store, x: J) => isFix(x) && !teamAdmin(s, x.profile || 'fxa');
+export const sessRoutine = (s: Store, x: J): string => isFix(x) ? fixLabel(x, teamAdmin(s, x.profile || 'fxa'))
   : x.routine_run ? `Routine: ${x.routine_name || `run ${x.routine_run}`} (${teamLabel(s, x.profile || 'fxa')})` : '';
 
 // A conversation's title: what the person first asked; a routine run's title is the routine's name.

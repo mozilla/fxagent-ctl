@@ -1,7 +1,8 @@
 import { REPO_RE, days, plainMd, short } from '../format';
 import type { FeedName, Store } from '../store/types';
-import { AGENTS, type J, LANE_ST, PIPE_LISTS, SS, STATE, TEAM_ADMIN, memo } from './base';
+import { AGENTS, type J, LANE_ST, PIPE_LISTS, SS, STATE, memo } from './base';
 import { chainOf, ownerName, sessHeads, sessRoutine } from './sessions';
+import { teamAdmin } from './teams';
 
 // The snapshot feeds: the full one and each team's. Not s.feeds, which changes on each errors delta and stats frame.
 const snapFeeds = (s: Store) => [s.feeds.full, ...Object.keys(s.feeds).filter((n) => n.startsWith('team:')).map((n) => s.feeds[n as FeedName])];
@@ -217,7 +218,7 @@ export const laneRows = memo((s) => [merged(s), pipe(s), s.sessions, s.viewer, s
   const ss = SS(s);
   (snap?.open_prs ?? []).filter((p: J) => !p.key).forEach((p: J) => {
     const d = Math.round(days(p.created) ?? 0), x = sessHeads(ss).find((h) => chainOf(h, ss).some((y) => y.branch === p.branch || y.key === p.branch));
-    const owner = x ? (sessRoutine(s, x) ? (TEAM_ADMIN(s).admin ? sessRoutine(s, x) : 'scheduled run') : ownerName(s, x)) : '';
+    const owner = x ? (sessRoutine(s, x) ? (teamAdmin(s, x.profile || 'fxa') ? sessRoutine(s, x) : 'scheduled run') : ownerName(s, x)) : '';
     rows.push({ t: { key: p.branch, pr: p.number, summary: p.title, slack: true, routine: !!x?.routine_run, owner, sess: x }, st: 7, kind: d >= 3 ? 'warn' : 'wait', outside: true,
       l1: `Waiting ${d} day${d === 1 ? '' : 's'}`, l2: owner ? (x?.routine_run ? owner : `${owner}'s session`) : 'Slack session', age: d });
   });
@@ -253,12 +254,12 @@ export const beltGroups = memo((s) => [boardItems(s), laneRows(s), pipe(s), STAT
   const snap = SNAP(s), items: J[] = snap ? boardItems(s) : [], byKey = Object.fromEntries(items.map((i) => [i.key, i]));
   // A ticket blocked for rounds used all of them, so its tag needs no count from the stats feed.
   const cap = snap?.limits?.feedback_rounds ?? 2, rl1 = (i: J) => (i.kind === 'rounds' ? { l1: `Review rounds ${cap} of ${cap}` } : {});
-  const g: J = { working: [], needs: [], fixes: [], review: [], outside: [] }, placed = new Set<string>(), admin = TEAM_ADMIN(s).admin;
+  const g: J = { working: [], needs: [], fixes: [], review: [], outside: [] }, placed = new Set<string>();
   const add = (to: string, r: J) => { placed.add(r.t.key); g[to].push({ ...r, group: to, item: r.item ?? byKey[r.t.key] }); };
   laneRows(s).forEach((r) => {
     const i = byKey[r.t.key];
     if (r.outside && !i) return add('outside', { ...r, tone: r.age >= 3 ? 'k-warn' : 'k-wait',
-      l1: r.t.slack ? (r.t.routine ? `Routine · ${admin && r.t.owner ? r.t.owner : 'scheduled run'}` : `Slack · ${r.t.owner ? `${r.t.owner}'s session` : 'a session'}`) : r.l1, l2: `open ${r.age} day${r.age === 1 ? '' : 's'}` });
+      l1: r.t.slack ? (r.t.routine ? `Routine · ${r.t.owner || 'scheduled run'}` : `Slack · ${r.t.owner ? `${r.t.owner}'s session` : 'a session'}`) : r.l1, l2: `open ${r.age} day${r.age === 1 ? '' : 's'}` });
     if (!i) return; // a merged or closed review row, a hold or a ready ticket has no belt
     if (i.column === 'running') {
       if (i.fault) return add('needs', { ...r, tone: 'k-bad' });
