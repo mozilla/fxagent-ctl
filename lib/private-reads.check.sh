@@ -100,5 +100,11 @@ check("/api/errors: the others keep their row but no text, log, note or private 
 check("/api/errors: an admin gets every text", [strip(x) for x in errs], list(ea.values()))
 check("/api/stats: a non-admin gets no run of a secret team and no cost per run", ([{"key": "FXA-1", "profile": "fxa"}], {"hour_usd": 1}), tuple(get("/api/stats", "other@example.com")[1][k] for k in ("rows", "llm")))
 check("/api/stats: an admin gets all", server.STATS.data, get("/api/stats", "admin@example.com")[1])
+# A team's record admin reads their own team's private session, and no other team's.
+server.team_record_admins = lambda team: frozenset({"sec@example.com"}) if team == "secteam" else frozenset()
+check("a secret team's record admin reads its session", [200, 200, 200], codes("agent-sec001", "sec@example.com"))
+check("but not another team's narrowed session", [403, 403, 403], codes("agent-priv01", "sec@example.com"))
+s = {r["key"]: r for r in get("/api/sessions?since=1", "sec@example.com")[1]["rows"]}
+check("/api/sessions: the record admin gets their team's row whole, and another's redacted", ("fix the hole", None), (s["agent-sec001"].get("request"), s["agent-priv01"].get("request")))
 sys.exit(fail)
 PY

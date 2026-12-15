@@ -208,6 +208,18 @@ class LiveHub:
         s = self.sessions.get(key)
         return self.srv.row_private(s) if isinstance(s, dict) else self.srv.key_private(key)
 
+    def may_tail(self, key, v):
+        """True when viewer v may read this key's tail: it is not private, or v is an admin of its team."""
+        if v["admin"] or not self.private_key(key):
+            return True
+        s = self.sessions.get(key)
+        return ((s.get("profile") or "fxa") if isinstance(s, dict) else self.srv.key_team(key)) in v["teams"]
+
+    @staticmethod
+    def admin_of(v, team):
+        """True when viewer v is a platform admin or an admin of this team's record."""
+        return v["admin"] or team in v["teams"]
+
     def view(self, event, d, meta, v):
         """The data of one event for viewer v, or None to leave the event out."""
         srv, admin = self.srv, v["admin"]
@@ -216,11 +228,11 @@ class LiveHub:
         if event == "stats":
             return srv.stats_for(d, admin)
         if event == "tail":
-            return d if admin or not self.private_key(d["key"]) else None
+            return d if self.may_tail(d["key"], v) else None
         if event != "delta":
             return d
         if d["tbl"] == "sessions":
-            return dict(d, rows=[srv.session_for(r, admin) for r in d["rows"]])
+            return dict(d, rows=[srv.session_for(r, self.admin_of(v, r.get("profile") or "fxa")) for r in d["rows"]])
         if d["tbl"] == "errors":
             return dict(d, rows=srv.errors_for(d["rows"], admin))
         if d["tbl"] == "team_audit" and not admin:
@@ -235,9 +247,10 @@ class LiveHub:
         if name == "agents" and "data" in f:
             return dict(f, data=srv.agents_for(f["data"], admin))
         if name.startswith("team-test:"):
-            return f if admin else None  # the log carries runner text
+            return f if self.admin_of(v, name.split(":", 1)[1]) else None  # the log carries runner text
         if name.startswith("snapshot:"):
             t, recs = name.split(":", 1)[1], srv.read_records()
+            admin = self.admin_of(v, t)
             if t not in srv.pipeline_teams(recs) or (recs[t].get("secret") is True and not admin):
                 return None
             if "data" in f:  # the secret check is above: a None here is a failed first read, sent with its error
@@ -250,7 +263,7 @@ class LiveHub:
             f = self.feed_view(dict(f, age_seconds=None if f["fetched_at"] is None else round(now - f["fetched_at"])), v)
             if f is not None:
                 feeds[name] = f
-        return {"feeds": feeds, "sessions": [self.srv.session_for(s, v["admin"]) for s in state["sessions"]],
+        return {"feeds": feeds, "sessions": [self.srv.session_for(s, self.admin_of(v, isinstance(s, dict) and s.get("profile") or "fxa")) for s in state["sessions"]],
                 "errors": self.srv.errors_for(state["errors"], v["admin"]), "stats": None, "flow": state["flow"]}
 
     # The readers.

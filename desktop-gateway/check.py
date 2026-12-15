@@ -208,7 +208,7 @@ async def dashboard_check():
                 check(f"@example.org on the list: {e} gets {want}", want, x.status)
         main.DASHBOARD_HMAC, who["email"] = b"k1", "viewer@example.org"
         async with c.get(f"{base}/w/C0AB12CD3:1791135361.015169/events") as x:
-            check("a domain entry admits viewing only: its viewer is not signed for a gated watch", None, seen["user"])
+            check("a watcher is signed whatever DASHBOARD_USERS says: the dashboard checks the team's access", "viewer@example.org", seen["user"])
         main.DASHBOARD_HMAC, who["email"], main.DASHBOARD_USERS = b"", "owner@example.com", {"someone@example.com"}
         t = "C0AB12CD3:1791135361.015169"
         async with c.get(f"{base}/w/{t}") as x:
@@ -216,12 +216,9 @@ async def dashboard_check():
         async with c.get(f"{base}/w/{t}/events") as x:
             check("the watch events stream from the dashboard for that thread", ("dash /api/watch/events", t, "text/event-stream"),
                   (await x.text(), seen["query"], x.headers.get("Content-Type")))
-        main.DASHBOARD_HMAC = b"k1"
+        main.DASHBOARD_HMAC, who["email"] = b"k1", "someone@example.com"
         async with c.get(f"{base}/w/{t}/events") as x:
-            check("a watcher not on DASHBOARD_USERS is not signed", None, seen["user"])
-        who["email"] = "someone@example.com"
-        async with c.get(f"{base}/w/{t}/events") as x:
-            check("a watcher on DASHBOARD_USERS is signed for the watch stream",
+            check("a watcher is signed for the watch stream",
                   ("someone@example.com", main.sign_user(b"k1", "someone@example.com", seen["ts"], "GET", "/api/watch/events")), (seen["user"], seen["sig"]))
         main.DASHBOARD_HMAC, who["email"] = b"", "owner@example.com"
         async with c.get(f"{base}/w/not-a-thread") as x:

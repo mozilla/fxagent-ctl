@@ -25,7 +25,10 @@ echo '{"sessions":"agent-gggggg"}' > "$tmp/thread-C0AB12CD3-1790000000.000005.js
 echo '{"state":"paused","profile":"team-a"}' > "$tmp/agent-gggggg.json"
 printf 'PROFILE_OPEN=team-a\nCHANNEL_GATES=COLD000001:CPRIV00001\nCHANNEL_GATES=CGATED0001:CPRIV00001\n' > "$tmp/bot.env"
 printf 'k3y' > "$tmp/hmac"
-FXA_SESSION_DIR="$tmp" FXA_BOT_ENV="$tmp/bot.env" FXA_TEAMS_DIR="$tmp/none" FXA_DASHBOARD_HMAC_FILE="$tmp/hmac" python3 - "$(dirname "$0")/../dashboard" "$tmp/ctl" <<'PY'
+# The teams' own people: a gated session is theirs to watch, not every signed viewer's.
+mkdir -p "$tmp/teams"; echo '{"people":[{"email":"mem@example.com"}]}' > "$tmp/teams/closed.json"; echo '{"people":[{"email":"fx@example.com"}]}' > "$tmp/teams/fxa.json"
+FXA_SESSION_DIR="$tmp" FXA_BOT_ENV="$tmp/bot.env" FXA_TEAMS_DIR="$tmp/teams" FXA_DASHBOARD_HMAC_FILE="$tmp/hmac" TEAM_ADMINS="admin@example.com" \
+  python3 - "$(dirname "$0")/../dashboard" "$tmp/ctl" <<'PY'
 import os, sys, time
 sys.path.insert(0, sys.argv[1]); import server, testkit
 server.CTL, server.PIPELINE = sys.argv[2], "test"
@@ -47,14 +50,18 @@ check("a paused session: its state and the end, no view", 'event: session\ndata:
       get("C0AB12CD3:1790000000.000001")[2])
 check("a team with a private repo: 403, and no view", 403, get("C0AB12CD3:1790000000.000002")[0])
 check("a gated team, no signed viewer: 403", 403, get("C0AB12CD3:1790000000.000003")[0])
-check("a gated team, a signed dashboard user: watched", 200, get("C0AB12CD3:1790000000.000003", "user@example.com")[0])
+check("a gated team, a signed viewer who is not on it: 403", 403, get("C0AB12CD3:1790000000.000003", "user@example.com")[0])
+check("a gated team, a person of the team and a platform admin: watched", (200, 200),
+      (get("C0AB12CD3:1790000000.000003", "mem@example.com")[0], get("C0AB12CD3:1790000000.000003", "admin@example.com")[0]))
 check("an FxA session with watch_narrow 1, no signed viewer: 403", 403, get("C0AB12CD3:1790000000.000007")[0])
-check("an FxA session with watch_narrow 1, a signed dashboard user: watched", 200, get("C0AB12CD3:1790000000.000007", "user@example.com")[0])
+check("an FxA session with watch_narrow 1, its team's people: 403; an admin: watched", (403, 200),
+      (get("C0AB12CD3:1790000000.000007", "fx@example.com")[0], get("C0AB12CD3:1790000000.000007", "admin@example.com")[0]))
 check("watch_narrow: an FxA session with the flag is narrow, one without is not",
       (True, False), (server.watch_narrow("fxa", "C0OPEN", None, {}, set(), True), server.watch_narrow("fxa", "C0OPEN", None, {}, set(), False)))
 check("a gated channel, no signed viewer: 403", 403, get("CGATED0001:1790000000.000004")[0])
 check("a gated channel, a signature with another key: 403", 403, get("CGATED0001:1790000000.000004", "user@example.com", b"other")[0])
-check("a gated channel, a signed dashboard user: watched", 200, get("CGATED0001:1790000000.000004", "user@example.com")[0])
+check("a gated channel, a signed viewer who is not on the team: 403", 403, get("CGATED0001:1790000000.000004", "user@example.com")[0])
+check("a gated channel, a person of the session's team: watched", 200, get("CGATED0001:1790000000.000004", "fx@example.com")[0])
 check("an open team, no signed viewer: watched", 200, get("C0AB12CD3:1790000000.000005")[0])
 check("the last CHANNEL_GATES line wins, as in the bot", 200, get("COLD000001:1790000000.000006")[0])
 os.environ["FXA_BOT_ENV"] = "/nonexistent"

@@ -32,7 +32,6 @@ IAP_KEYS_URL = "https://www.gstatic.com/iap/verify/public_key"
 NOVNC_PORT = 6080
 MANAGER_URL = os.environ.get("MANAGER_URL", "").rstrip("/")
 # Empty: anyone IAP lets in may see the dashboard. Else only these emails, and every email of a domain listed as @domain.
-# A domain entry admits viewing only: watching a gated team's session stays with the emails named here.
 DASHBOARD_USERS = {e.strip().lower() for e in os.environ.get("DASHBOARD_USERS", "").split(",") if e.strip()}
 
 
@@ -360,9 +359,9 @@ async def watch(request):
     if not MANAGER_URL:
         raise web.HTTPNotFound()
     # The dashboard's server-sent events, passed on as they come.
-    # Only a dashboard user is signed: the dashboard lets a signed viewer watch a gated team's session.
+    # Every viewer is signed: the signature only names the person, and the dashboard checks the team's own access.
     headers = {"Host": "localhost"}
-    if DASHBOARD_HMAC and (not DASHBOARD_USERS or email in DASHBOARD_USERS):
+    if DASHBOARD_HMAC:
         ts = str(int(time.time()))
         headers.update({"X-Fxa-User": email, "X-Fxa-Time": ts, "X-Fxa-Sig": sign_user(DASHBOARD_HMAC, email, ts, "GET", "/api/watch/events")})
     async with request.app["http"].get(f"{MANAGER_URL}/api/watch/events", params={"thread": thread}, headers=headers) as r:

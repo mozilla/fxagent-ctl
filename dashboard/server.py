@@ -50,17 +50,19 @@ class Server(ThreadingHTTPServer):
 
 
 OVERVIEW_DAYS = 180
-_OVERVIEW = (None, None, None)  # (stats object, UTC day, slice)
+_OVERVIEW = {}  # admin -> (stats object, UTC day, slice): a non-admin's slice never comes from an admin's copy
 
 
-def overview_slice(stats, now=None):
+def overview_slice(stats, now=None, admin=True):
     """The Overview's part of /api/stats: the last 180 days of rows with only the fields it reads,
     the merged PR times, and the LLM days and per-model totals. The page groups rows by its own
-    local day, so this sends rows, not sums. The cutoff moves once a UTC day, so the ETag holds."""
-    global _OVERVIEW
+    local day, so this sends rows, not sums. The cutoff moves once a UTC day, so the ETag holds.
+    A non-admin gets it from stats_for: no secret team's rows."""
     day = int((now if now is not None else time.time()) // 86400)
-    if _OVERVIEW[0] is stats and _OVERVIEW[1] == day:
-        return _OVERVIEW[2]
+    hit = _OVERVIEW.get(admin)
+    if hit and hit[0] is stats and hit[1] == day:
+        return hit[2]
+    raw, stats = stats, stats_for(stats, admin)
     cut = (day - OVERVIEW_DAYS - 1) * 86400
 
     def ms(at):
@@ -84,7 +86,7 @@ def overview_slice(stats, now=None):
         models[m.get("model") or ""] = round(models.get(m.get("model") or "", 0) + (m.get("usd") or 0), 2)
     out = {"cols": ["ms", "src", "usd", "pr", "min", "profile", "compute_usd"], "rows": rows, "merged": prs, "prs_at": stats.get("prs_at"),
            "llm": {"hour_usd": llm.get("hour_usd"), "days": (llm.get("days") or [])[-14:], "models": models}}
-    _OVERVIEW = (stats, day, out)
+    _OVERVIEW[admin] = (raw, day, out)
     return out
 
 
@@ -379,7 +381,9 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
     Titles and PR numbers come from the snapshot; a secured ticket shows no title or PR; hide(team) drops a run.
     ended: only pipeline and Slack runs that ended, newest end first (the Sandboxes page's Recently completed).
     src_only: pipeline, slack or routine (a Slack run of a routine), applied before the limit.
-    team_snaps: each other pipeline team's snapshot; a team's run takes its title only from its own team's."""
+    team_snaps: each other pipeline team's snapshot; a team's run takes its title only from its own team's.
+    admin: a bool, or admin(team) when the viewer is an admin of some teams only."""
+    admin_of = admin if callable(admin) else lambda _t: admin
     titles, prs = snap_titles(snap), {}
     for k in ("blocked", "inflight", "review", "open_prs", "merged_prs"):
         for i in (snap or {}).get(k) or []:
@@ -447,7 +451,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
             elif routine and rec.get("routine_name"):
                 # Its prompt starts with the schedule preamble, the same for every run: name the routine.
                 title = f"{rec['routine_name']} run"
-            if routine and not admin:
+            if routine and not admin_of(team):
                 num = None
             outcome = "running" if r.get("live") else "pr" if num else "answered"
         elif src == "answer":
@@ -457,7 +461,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
         if src_only and src_only != ("routine" if routine else src):
             continue
         usd_, min_, stop = r.get("usd"), r.get("min"), r.get("stop")
-        if routine and not admin:
+        if routine and not admin_of(team):
             # A routine run tells a non-admin only that it ran: no prompt, session, PR, team or cost.
             title, key, num, team, usd_, min_, stop = "Dependency fix" if src == "depfix" else "Scheduled run", "", None, "", None, None, None
             fix = {}
@@ -633,6 +637,26 @@ def team_record_admins(team):
     return emails
 
 
+def team_member(user, team):
+    """True when this email is an admin (admin_for), or a person or user of the team's record. A record's users are
+    Slack user IDs, so a viewer the people list does not name is looked up in Slack."""
+    if admin_for(user, team):
+        return True
+    if not user or not re.fullmatch(TEAM_NAME, team or ""):
+        return False
+    try:
+        rec = json.loads((Path(os.environ.get("FXA_TEAMS_DIR") or Path.home() / ".claude/state/teams") / f"{team}.json").read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(rec, dict):
+        return False
+    people = [p for p in rec.get("people") or [] if isinstance(p, dict)]
+    if user in {str(p.get("email") or "").lower() for p in people}:
+        return True
+    users = set((rec.get("access") or {}).get("users") or []) | {p.get("slack") for p in people if p.get("slack")}
+    return bool(users) and slack_lookup(user)[0] in users
+
+
 def admin_teams(user):
     """The teams whose record names this email as an admin."""
     teams = globals().get("TEAMS")
@@ -804,18 +828,38 @@ STATE_ROOT = os.path.expanduser("~/.claude/state")   # each other team's state f
 SNAP_LISTS = ("inflight", "review", "blocked", "open_prs", "merged_prs")
 
 
+def ticket_team(key):
+    """The team whose state folder holds this ticket, or None."""
+    k = key.upper()
+    for t in ["fxa-ai-fixme"] + pipeline_teams(read_records()):
+        if glob.glob(os.path.join(STATE_ROOT, t, glob.escape(k) + ".*")):
+            return "fxa" if t == "fxa-ai-fixme" else t
+    return None
+
+
 def ticket_access(key):
     """Who may see a ticket's run: "" every viewer; "secured" (the pass marked it) its output is a team admin's;
     "secret" all of it is, as its team is secret or no team's state folder holds it (fail closed)."""
-    recs, k = read_records(), key.upper()
-    for t in ["fxa-ai-fixme"] + pipeline_teams(recs):
-        d = os.path.join(STATE_ROOT, t)
-        if glob.glob(os.path.join(d, glob.escape(k) + ".*")):
-            team = "fxa" if t == "fxa-ai-fixme" else t
-            if (recs.get(team) or {}).get("secret") is True:
-                return "secret"
-            return "secured" if os.path.exists(os.path.join(d, f"{k}.secured-noted")) else ""
-    return "secret"
+    team, k = ticket_team(key), key.upper()
+    if team is None or (read_records().get(team) or {}).get("secret") is True:
+        return "secret"
+    d = os.path.join(STATE_ROOT, "fxa-ai-fixme" if team == "fxa" else team)
+    return "secured" if os.path.exists(os.path.join(d, f"{k}.secured-noted")) else ""
+
+
+def key_team(key):
+    """The team of a session (its record's profile) or of a ticket (ticket_team), or None when unknown."""
+    if not key.startswith("agent-"):
+        return ticket_team(key)
+    try:
+        return json.loads((SESSION_DIR / f"{key}.json").read_text()).get("profile") or "fxa"
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def admin_for(user, team):
+    """True when this email is a platform admin, or an admin of this team's record."""
+    return bool(user) and (user in team_admins() or bool(team) and user in team_record_admins(team))
 
 
 def ticket_private(key):
@@ -1091,6 +1135,10 @@ class Handler(BaseHTTPRequestHandler):
     def _team_admin(self, path):
         """True when the gateway signed this GET for a team admin."""
         return signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time())) in team_admins()
+
+    def _key_admin(self, path, key):
+        """True when the gateway signed this GET for an admin of the team of this session or ticket."""
+        return admin_for(signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time())), key_team(key))
 
     def _allowed(self, api):
         # Bound to 127.0.0.1, but a page on any origin can still point a name it
@@ -1552,7 +1600,7 @@ class Handler(BaseHTTPRequestHandler):
         if s is None or s.viewer["user"] != signed_user(self.headers, "POST", path, read_hmac_key(), int(time.time())):
             self._json(403, {"error": "no open stream of this user has that sid"})
             return
-        if not s.viewer["admin"] and any(HUB.private_key(k) for k in keys):
+        if not all(HUB.may_tail(k, s.viewer) for k in keys):
             self._json(403, {"error": "this session is for team admins only"})
             return
         HUB.subscribe(s, keys)
@@ -1600,17 +1648,16 @@ class Handler(BaseHTTPRequestHandler):
         if not found:
             self._json(404, {"error": "no session in this thread yet"})
             return
-        # A secret team's session: team admins only, as on the dashboard.
-        if team_secret(found[2]) and signed_user(self.headers, "GET", "/api/watch/events", read_hmac_key(), int(time.time())) not in team_admins():
+        viewer = signed_user(self.headers, "GET", "/api/watch/events", read_hmac_key(), int(time.time()))
+        # A secret team's or a narrowed session: its team's admins only, as on the dashboard.
+        if (team_secret(found[2]) or found[3]) and not admin_for(viewer, found[2]):
             self._json(403, {"error": "this session is for team admins only"})
             return
-        # A gated team or a gated channel: only a dashboard user (signed by the gateway) may watch it.
+        # A gated team or a gated channel: the team's own people and admins only.
         access, _ = read_access()
-        if watch_narrow(found[2], thread.split(":", 1)[0], access, read_records(), read_gates(), found[3]):
-            viewer = signed_user(self.headers, "GET", "/api/watch/events", read_hmac_key(), int(time.time()))
-            if not viewer:
-                self._json(403, {"error": "this session's team or channel is gated, so only dashboard users can watch it"})
-                return
+        if watch_narrow(found[2], thread.split(":", 1)[0], access, read_records(), read_gates()) and not team_member(viewer, found[2]):
+            self._json(403, {"error": "this session's team or channel is gated, so only its team's people can watch it"})
+            return
         if not WATCHERS.acquire(blocking=False):
             self._json(503, {"error": "too many watchers; try again soon"})
             return
@@ -1813,7 +1860,7 @@ class Handler(BaseHTTPRequestHandler):
                 key = key.lower()
             if not TAIL_KEY.fullmatch(key):
                 self._json(400, {"error": "bad key"})
-            elif key_private(key) and not self._team_admin(path):
+            elif key_private(key) and not self._key_admin(path, key):
                 self._json(403, {"error": "this session or ticket is for team admins only"})
             else:
                 self._json(200, {"key": key, "lines": agent_tail(key)})
@@ -1826,7 +1873,7 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"agent-[a-z0-9]{4,12}", key) or not m or not f.is_file():
                 self._json(404, {"error": "not found"})
                 return
-            if session_private(key) and not self._team_admin(path):
+            if session_private(key) and not self._key_admin(path, key):
                 self._json(403, {"error": "this session is for team admins only"})
                 return
             kind = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp",
@@ -1860,14 +1907,21 @@ class Handler(BaseHTTPRequestHandler):
                     con.close()
             except Exception as exc:
                 body = {"cursor": None, "rows": [], "error": type(exc).__name__}
-            if body.get("rows") and not self._team_admin(path):
-                body["rows"] = [redact_fix(redact_session(r) if not r.get("deleted") and row_private(r) else r) for r in body["rows"]]
+            user = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time()))
+            if body.get("rows") and user not in team_admins():
+                # A team's record admin keeps their own team's rows whole.
+                body["rows"] = [r if admin_for(user, r.get("profile") or "fxa")
+                                else redact_fix(redact_session(r) if not r.get("deleted") and row_private(r) else r) for r in body["rows"]]
             self._json(200, body)
         elif path == "/api/usage":
             # One session's or quick answer's LLM use by model, from the proxy's calls in the store.
             run = arg("run")
             if not re.fullmatch(r"(agent|ask)-[a-z0-9]{4,12}", run):
                 self._json(400, {"error": "bad run"})
+                return
+            # A private session's cost per run is its team admins', as stats_for keeps it.
+            if run.startswith("agent-") and session_private(run) and not self._key_admin(path, run):
+                self._json(403, {"error": "this session is for team admins only"})
                 return
             try:
                 con = fxadb.connect(readonly=True)
@@ -1880,11 +1934,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/runs/recent":
             lim, days, ended, src = arg("limit"), arg("days"), arg("ended") == "1", arg("src")
             rows = (STATS.read()[0] or {}).get("rows")
-            # A secret team's runs name its tickets: only a signed team admin sees them.
-            admin = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time())) in team_admins()
+            # A secret team's runs name its tickets: only a signed admin of that team sees them.
+            user = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time()))
+            admin = lambda t: admin_for(user, t)
             runs = recent_runs(rows, FULL.read()[0], int(time.time()), min(int(lim), 100) if lim.isdigit() and int(lim) else 20,
                                min(int(days), 90) if days.isdigit() and int(days) else 7, os.path.dirname(ERRORS_FILE), str(SESSION_DIR),
-                               lambda t: not admin and (read_records().get(t) or {}).get("secret") is True, admin, ended, src if src in ("pipeline", "slack", "routine") else None,
+                               lambda t: (read_records().get(t) or {}).get("secret") is True and not admin(t), admin, ended, src if src in ("pipeline", "slack", "routine") else None,
                                {t: f.read()[0] for t, f in list(TEAM_FEEDS.items())})
             self._json(200, {"runs": runs, "error": None if rows is not None else "stats unavailable"})
         elif path == "/api/live":
@@ -1898,7 +1953,8 @@ class Handler(BaseHTTPRequestHandler):
                        etag=(HUB.stats_etag if hub else True) if data is not None else False)
         elif path == "/api/overview":
             data = STATS.read()[0]
-            self._json(200, overview_slice(data) if data is not None else {"error": "stats unavailable"}, etag=data is not None)
+            self._json(200, overview_slice(data, admin=self._team_admin(path)) if data is not None else {"error": "stats unavailable"},
+                       etag=data is not None)
         elif path == "/api/teams":
             data, age, err, busy = TEAMS.read()
             teams, top, access, access_err = team_rows(data)
@@ -1919,7 +1975,7 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"agent-[a-z0-9]{4,12}", key):
                 self._json(400, {"error": "bad key"})
                 return
-            if session_private(key) and not self._team_admin(path):
+            if session_private(key) and not self._key_admin(path, key):
                 self._json(403, {"error": "this session is for team admins only"})
                 return
             try:

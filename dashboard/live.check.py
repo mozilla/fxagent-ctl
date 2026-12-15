@@ -303,12 +303,29 @@ class Stream(unittest.TestCase):
         self.assertFalse(set(p) & set(PRIV) or set(p["agent"]) & set(PRIV), p)
         self.assertFalse(set(f) & server.FIX_PRIVATE, f)
         self.assertTrue(f["fix_run"])
-        c = [pull(streams["crew"]) for _ in range(3)]
+        c = [pull(streams["crew"]) for _ in range(4)]
         self.assertEqual(c[0]["data"]["rows"], u[0]["data"]["rows"])
-        self.assertEqual(c[1]["data"]["rows"], [{"id": 1, "team": "crew"}])
-        self.assertEqual(c[2]["data"]["tbl"], "history")  # a record admin gets no audit rows
+        self.assertEqual(c[1]["data"]["name"], "team-test:crew")  # its own team's test log
+        self.assertEqual(c[2]["data"]["rows"], [{"id": 1, "team": "crew"}])
+        self.assertEqual(c[3]["data"]["tbl"], "history")  # a record admin gets no audit rows
         self.assertEqual(problems([{"event": "hello", "data": {"v": 1, "epoch": h.epoch, "sid": "s", "viewer": ADMIN, "retention_s": 300, "max_life_s": 900}},
                                    {"id": f"{h.epoch}-1", "event": "snapshot", "data": {"feeds": {}, "sessions": [], "errors": [], "stats": None, "flow": []}}] + a), [])
+
+    def test_a_record_admin_sees_their_own_teams_private_rows_and_tails(self):
+        h = self.hub
+        row = dict({"key": "agent-p1", "profile": "example", "watch_narrow": "1"}, **PRIV)
+        h.sessions = {"agent-p1": row}
+        ex = {"user": "ex@example.com", "admin": False, "teams": ["example"]}
+        crew = {"user": "crew@example.com", "admin": False, "teams": ["crew"]}
+        self.assertEqual(h.view("delta", {"tbl": "sessions", "rows": [row], "deleted": []}, {}, ex)["rows"][0]["request"], PRIV["request"])
+        self.assertNotIn("request", h.view("delta", {"tbl": "sessions", "rows": [row], "deleted": []}, {}, crew)["rows"][0])
+        tail = {"key": "agent-p1", "start": 0, "lines": ["x"]}
+        self.assertEqual((h.view("tail", tail, {}, ex), h.view("tail", tail, {}, crew)), (tail, None))
+        sec = {"name": "snapshot:example-secret", "fetched_at": 1, "data": {"team": {"profile": "example-secret"}}}
+        mine = {"user": "s@example.com", "admin": False, "teams": ["example-secret"]}
+        self.assertIsNotNone(h.feed_view(sec, mine))
+        self.assertIsNone(h.feed_view(sec, ex))
+        self.assertEqual(h.snapshot({"feeds": {}, "sessions": [row], "errors": [], "flow": []}, ex)["sessions"][0]["request"], PRIV["request"])
 
     def test_a_ticket_tail_of_a_secret_team_or_a_secured_ticket_is_private(self):
         records(example={}, crew={}, **{"example-secret": {"secret": True}})
@@ -472,24 +489,24 @@ class Store(unittest.TestCase):
 
     def test_each_table_gives_its_delta(self):
         c, h = self.con, self.hub
-        h.sessions = {"agent-s1": {"key": "agent-s1", "agent": {"turns": 4}, "agent_alive": True}}
-        c.execute("INSERT INTO sessions (key, data) VALUES ('agent-s1', json('{\"key\":\"agent-s1\",\"state\":\"active\",\"profile\":\"fxa\"}'))")
+        h.sessions = {"agent-sec1": {"key": "agent-sec1", "agent": {"turns": 4}, "agent_alive": True}}
+        c.execute("INSERT INTO sessions (key, data) VALUES ('agent-sec1', json('{\"key\":\"agent-sec1\",\"state\":\"active\",\"profile\":\"fxa\"}'))")
         c.execute("INSERT INTO sessions (key, data) VALUES ('agent-s2', json('{\"key\":\"agent-s2\",\"state\":\"stopped\",\"owner\":\"U-DRYRUN\"}'))")
-        c.execute("INSERT INTO history (key, at, role, text) VALUES ('agent-s1', 1, 'user', 'x')")
+        c.execute("INSERT INTO history (key, at, role, text) VALUES ('agent-sec1', 1, 'user', 'x')")
         c.execute("INSERT INTO routines (id, team, data) VALUES (5, 'crew', '{\"name\":\"Sample\"}')")
         c.execute("INSERT INTO routines (id, team, data) VALUES (6, 'crew', '{}')")
         c.execute("DELETE FROM routines WHERE id = 6")
         c.execute("INSERT INTO routine_runs (id, routine_id, period, state) VALUES (1, 5, 'p1', 'ok'), (2, 5, 'p2', 'started')")
         c.execute("INSERT INTO routine_tick_env (env, at) VALUES ('live', 9)")
         c.execute("INSERT INTO team_audit (at, actor, team, action) VALUES (3, 'user@example.com', 'crew', 'update')")
-        c.execute("INSERT INTO ingest (tbl, j) VALUES ('errors', ?)", (json.dumps({"at": "2026-11-03T00:00:00Z", "source": "ctl", "kind": "crash", "key": "agent-s1",
+        c.execute("INSERT INTO ingest (tbl, j) VALUES ('errors', ?)", (json.dumps({"at": "2026-11-03T00:00:00Z", "source": "ctl", "kind": "crash", "key": "agent-sec1",
                                                                                    "where": "x", "message": "sample", "log": None, "sig": "abc"}),))
         c.execute("INSERT INTO runs (issue, kind) VALUES ('EX-1', 'run')")
         h.read_store()
         d = {x["tbl"]: x for x in self.deltas()}
         s = d["sessions"]
         self.assertEqual((s["rows"][0]["agent"], s["rows"][0]["agent_alive"], s["deleted"]), ({"turns": 4}, True, ["agent-s2"]))
-        self.assertEqual(d["history"]["rows"], [{"key": "agent-s1"}])
+        self.assertEqual(d["history"]["rows"], [{"key": "agent-sec1"}])
         self.assertEqual((d["routines"]["rows"], d["routines"]["deleted"]), ([{"id": 5, "team": "crew", "name": "Sample", "paused": False, "version": 1}], ["6"]))
         self.assertEqual([(r["routine_id"], r["id"], r["state"]) for r in d["routine_runs"]["rows"]], [(5, 2, "started")])
         self.assertEqual(d["routine_tick"]["rows"], [{"env": "live", "at": 9}])
@@ -708,6 +725,52 @@ class Http(unittest.TestCase):
         self.assertEqual(self.hub.streams[sid].keys, {"agent-ex01", "FXA-12"})
         server.HUB = None
         self.assertEqual(post({"sid": sid, "keys": []})[0], 404)
+
+
+class TeamAdminReads(unittest.TestCase):
+    """A secret team's own record admin reads its tail, media, cost, runs and Watch; other viewers still do not."""
+    def setUp(self):
+        self.hub = reset_server()
+        write(f"{TMP}/teams/example-secret.json", {"admins": [{"email": "sec@example.com"}]})
+        write(f"{TMP}/teams/crew.json", {"admins": [{"email": "crew@example.com"}]})
+        write(f"{TMP}/teams/example.json", {"people": [{"email": "mem@example.com"}]})
+        write(f"{TMP}/sessions/agent-sec1.json", {"key": "agent-sec1", "profile": "example-secret", "state": "ended", "routine_run": True, "routine_name": "Nightly"})
+        write(f"{TMP}/sessions/agent-sec1.media/a.png", "png")
+        write(f"{TMP}/sessions/thread-C1-1.2.json", {"sessions": "agent-sec1"})
+        write(f"{TMP}/sessions/agent-gat1.json", {"key": "agent-gat1", "profile": "example", "state": "ended"})
+        write(f"{TMP}/sessions/thread-C1-3.4.json", {"sessions": "agent-gat1"})
+
+    def tearDown(self):
+        self.hub.shutdown()
+
+    def get(self, path, user):
+        return testkit.request(BASE + path, headers=testkit.sig(user, "GET", path.split("?")[0]) if user else {})[0]
+
+    def test_the_secret_teams_admin_reads_and_others_do_not(self):
+        for path in ("/api/tail?key=agent-sec1", "/api/media?key=agent-sec1&name=a.png", "/api/history?key=agent-sec1", "/api/usage?run=agent-sec1"):
+            got = {u: self.get(path, u) for u in ("sec@example.com", "admin@example.com", "crew@example.com", "user@example.com", None)}
+            self.assertEqual(got, {"sec@example.com": 200, "admin@example.com": 200, "crew@example.com": 403, "user@example.com": 403, None: 403}, path)
+
+    def test_watch_follows_the_teams_own_access(self):
+        secret = {u: self.get("/api/watch/events?thread=C1:1.2", u) for u in ("sec@example.com", "admin@example.com", "crew@example.com", "mem@example.com")}
+        self.assertEqual(secret, {"sec@example.com": 200, "admin@example.com": 200, "crew@example.com": 403, "mem@example.com": 403})
+        gated = {u: self.get("/api/watch/events?thread=C1:3.4", u) for u in ("mem@example.com", "admin@example.com", "user@example.com", None)}
+        self.assertEqual(gated, {"mem@example.com": 200, "admin@example.com": 200, "user@example.com": 403, None: 403})
+
+    def test_recent_runs_show_a_teams_routine_runs_to_its_admin(self):
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        server.STATS = feed("stats", {"rows": [{"at": at, "src": "slack", "key": "agent-sec1", "profile": "example-secret", "usd": 1}]})
+        runs = lambda u: json.loads(testkit.request(BASE + "/api/runs/recent", headers=testkit.sig(u, "GET", "/api/runs/recent"))[2])["runs"]
+        self.assertEqual([(r["key"], r["title"], r["usd"]) for r in runs("sec@example.com")], [("agent-sec1", "Nightly run", 1)])
+        self.assertEqual(runs("crew@example.com"), [])
+
+    def test_overview_drops_a_secret_teams_rows_for_a_non_admin(self):
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        server.STATS = feed("stats", {"rows": [{"at": at, "src": "pipeline", "profile": p} for p in ("example", "example-secret")], "prs": []})
+        teams = lambda u: [r[5] for r in json.loads(testkit.request(BASE + "/api/overview", headers=testkit.sig(u, "GET", "/api/overview") if u else {})[2])["rows"]]
+        self.assertEqual(teams("admin@example.com"), ["example", "example-secret"])
+        self.assertEqual(teams(None), ["example"])  # not the admin's cached copy
+        self.assertEqual(teams("admin@example.com"), ["example", "example-secret"])
 
 
 BASE = testkit.start(server.Handler)
