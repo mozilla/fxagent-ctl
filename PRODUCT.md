@@ -356,7 +356,7 @@ that works. It shows no dollar amounts to people; cost is the operator's view.
   team.
 - One Anthropic key, with daily and monthly caps for each team in the proxy. No key for each team.
 - A thread holds a set of targets. A branch can have several writers: a push that finds new commits builds
-  on them. A team admin's turn is the consent to move to a PR and to push to a person's PR: no `push ok`
+  on them. A team admin's turn, or their tap on Open PR or on an answer button, is the consent to move to a PR and to push to a person's PR: no `push ok`
   from its author, and no PR named in the message. Anyone else still needs `push ok`.
 - A PR is its own change record. Moving it moves its home thread.
 - Monitor's sign-in uses a local FxA stack in the runner, so no credential enters the runner.

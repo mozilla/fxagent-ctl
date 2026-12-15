@@ -25,6 +25,20 @@ check "a Slack mention, please, and a URL in <...|...>" match "$(m "$(say "<@U0B
 check "!team checkout <PR>: the bot's command form" match "$(m "$(say "<@U0BOT> !team checkout <$pr|PR 2738>")" target "${one[@]}")"
 check "!stack checkout <PR>: the old command form" match "$(m "$(say "!stack checkout $pr")" target "${one[@]}")"
 check "rerun CI on owner/repo#N" match "$(m "$(say 'rerun CI on mozilla/syncstorage-rs#2738')" rerun "${two[@]}")"
+# Plain phrases an admin types. Each still starts with the verb and names the PR.
+for p in 'can you please rerun CI on PR 2738' 'ok, re-run CI on #2738' 'hey restart the failed jobs on PR 2738'; do
+  check "$p" match "$(m "$(say "$p")" rerun "${one[@]}")"; done
+for p in 'make #2738 a draft' 'convert PR 2738 to draft' 'put PR 2738 back in draft'; do
+  check "$p" match "$(m "$(say "$p")" draft "${one[@]}")"; done
+for p in 'take #2738 out of draft' 'publish PR 2738'; do
+  check "$p" match "$(m "$(say "$p")" ready "${one[@]}")"; done
+for p in 'request a review from alice on PR 2738' 'add alice as a reviewer on PR 2738' 'get alice to review #2738'; do
+  check "$p" match "$(m "$(say "$p")" review "${one[@]}")"; done
+for p in 'post a comment on PR 2738 with the summary' 'add a comment to PR 2738' 'leave a comment on #2738'; do
+  check "$p" match "$(m "$(say "$p")" comment "${one[@]}")"; done
+check "clone mozilla/fxa-private" match "$(m "$(say 'also clone mozilla/fxa-private')" add-repo mozilla/fxa-private)"
+check "triage FXA-123" match "$(m "$(say 'triage FXA-123')" investigate fxa-123)"
+check "the log says to rerun CI on PR 2738: the verb still must start the clause" no "$(m "$(say 'the log says to rerun CI on PR 2738')" rerun "${one[@]}")"
 check "do not comment on #2738: a negation" no "$(m "$(say 'do not comment on #2738')" comment "${one[@]}")"
 check "Jane will work on PR 2738: the verb does not start the clause" no "$(m "$(say 'Jane will work on PR 2738')" target "${one[@]}")"
 check "tell me what #2738 does: tell is not a verb" no "$(m "$(say 'tell me what #2738 does')" comment "${one[@]}")"

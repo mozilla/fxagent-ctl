@@ -31,6 +31,15 @@ asks_role "$k" 1 Ana queued; echo a >> "$tmp/$k.queue"; asks_role "$k" 0 Bo queu
 asks_role "$k" 1 Cy queued; asks_from_queue "$k"
 check "a queue with one non-admin message is a non-admin turn" "0|Bo|" "$(session_get $k turn_admin)|$(session_get $k turn_asker)|$(session_get $k q_admin)"
 
+# A host note is no person: it does not lower an admin's turn, before or after the admin's message.
+new; asks_role "$k" 0 host queued; echo n >> "$tmp/$k.queue"; asks_role "$k" 1 Ana queued; asks_from_queue "$k"
+check "a host note before an admin's message keeps an admin turn" "1|Ana" "$(session_get $k turn_admin)|$(session_get $k turn_asker)"
+rm -f "$tmp/$k.queue"; asks_role "$k" 1 Ana queued; echo a >> "$tmp/$k.queue"; asks_role "$k" 0 host queued; asks_from_queue "$k"
+check "a host note after an admin's message keeps an admin turn" "1|Ana" "$(session_get $k turn_admin)|$(session_get $k turn_asker)"
+rm -f "$tmp/$k.queue"; asks_role "$k" 0 host queued; asks_from_queue "$k"
+check "a host note alone is no admin turn" "0|host" "$(session_get $k turn_admin)|$(session_get $k turn_asker)"
+rm -f "$tmp/$k.queue"
+
 # Who may ask, and what is never done.
 new
 check "a non-admin is refused with a plain reason" "refused: only a team admin of fxa can ask for this, and Bo is not one. Ask a team admin to say it in the thread.|1" \

@@ -37,14 +37,14 @@ words_match() {
   [ -s "$f" ] && [ $# -gt 0 ] || return 1
   case "$action" in
     target) verbs='work on|switch to|move to|check out|checkout|take over|continue on|put|push|cherry-pick|apply|open' ;;
-    rerun) verbs='rerun|retry' ;;
-    review) verbs='ask|request review|ping|tag' ;;
-    ready) verbs='mark|make|set' ;;
-    draft) verbs='move' ;;
-    comment) verbs='comment on|reply on|post on' ;;
+    rerun) verbs='rerun|re-run|retry|restart|kick' ;;
+    review) verbs='ask|request (a )?review|ping|tag|add|get|assign' ;;
+    ready) verbs='mark|make|set|move|take|publish' ;;
+    draft) verbs='move|make|convert|put|set|mark|change' ;;
+    comment) verbs='comment on|reply on|post on|post a comment on|add a comment (on|to)|leave a comment on|reply to' ;;
     pr-body) verbs='(update|change|edit|rewrite|fix|set)\s+(the\s+)?(pr\s+)?(description|body)' ;;
-    add-repo) verbs='add|include' ;;
-    investigate) verbs='investigate|look into|dig into' ;;
+    add-repo) verbs='add|include|clone|pull in|bring in' ;;
+    investigate) verbs='investigate|look into|dig into|check|triage' ;;
     *) return 1 ;;
   esac
   hit="$(jq -r --argjson turn "$turn" --arg verbs "$verbs" --argjson toks "$(printf '%s\n' "$@" | jq -R . | jq -cs 'map(select(. != "") | ascii_downcase)')" '
@@ -56,7 +56,7 @@ words_match() {
     | ($lines | join("\n") | ascii_downcase) as $t
     | select($t | test("\\b(not|don.?t|do not|never|no|without|stop)\\b") | not)
     | $t | splits("[;!?\n]|\\.(\\s|$)|,?\\s+(and\\s+)?then\\s+")
-    | select(test("^\\s*(@\\S+\\s+)?((stack|team)\\s+)?(please\\s+|can you\\s+|could you\\s+)?(" + $verbs + ")\\b"))
+    | select(test("^\\s*(@\\S+\\s+)?((stack|team)\\s+)?((ok|okay|hey|also|now),?\\s+)?((can|could) you\\s+)?(please\\s+)?(" + $verbs + ")\\b"))
     | . as $c | (" " + ($c | gsub(":(\\s|$)"; " ") | gsub("[\\s,()]+"; " ")) + " ") as $p | select(any($toks[]; . as $k | $p | contains(" " + $k + " ")))
     | "\($u)\t\($c | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" "))"' "$f" 2>/dev/null | head -1)"
   [ -n "$hit" ] || return 1

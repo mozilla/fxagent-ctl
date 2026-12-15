@@ -38,10 +38,10 @@ check "an audit line with the person, the command and the exit code" "UOWNER1|fa
 check "the lock is free again, and no turn started" "|0|no" "$(ls "$SESSION_DIR/$k.lock" 2>/dev/null)|$(session_get $k turn_open)|$([ -e "$tmp/turn" ] && echo yes || echo no)"
 check "the output waits as a note, masked" "1|0" "$(grep -c '^hi <masked>$' "$n")|$(grep -c "$SECRET" "$n")"
 
-# The next message carries the note, and its turn has no admin role, even from an admin.
+# The next message carries the note. An admin's message keeps the admin role: the note is what the engineer ran.
 printf 'next please\n' > "$tmp/m"
 cmd_steer $k --message-file "$tmp/m" --from-name Ana --admin-words-file "$tmp/aw" >/dev/null
-check "the next message's turn has the note, its own text, and role 0" "1|1|0|no" \
+check "the next message's turn has the note, its own text, and the admin's role" "1|1|1|no" \
   "$(grep -c 'the engineer ran a command' "$tmp/turn")|$(grep -c '^next please$' "$tmp/turn")|$(session_get $k turn_admin)|$([ -e "$n" ] && echo yes || echo no)"
 check "the history keeps only the person's words" "next please" "$(jq -r 'select(.role == "user") | .text' "$SESSION_DIR/$k.history.jsonl")"
 rm -f "$tmp/turn"; cmd_steer $k --message-file "$tmp/m" --from-name Ana --admin-words-file "$tmp/aw" >/dev/null

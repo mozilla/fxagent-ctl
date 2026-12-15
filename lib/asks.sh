@@ -6,12 +6,14 @@ _ASKS_MAX=20
 _ASKS_PR_RE='^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)$'
 
 # asks_role <key> <admin 1|0> <name> [queued]   Who asked for the next turn. Call it before the message goes into the queue.
-# A queued turn takes the lowest role of its messages: one non-admin message keeps the whole turn from asking.
+# A queued turn takes the lowest role of its people: one non-admin person keeps the whole turn from asking.
+# A host note is no person: it sets no role and lowers none.
 asks_role() {
   local key="$1" adm="${2:-0}" who="${3:-}" q="${SESSION_DIR}/${1}.queue"
   [ "$adm" = 1 ] || adm=0
   if [ -z "${4:-}" ]; then session_set "$key" turn_admin "$adm" turn_asker "$who"; _asks_admin_consent "$key"
-  elif [ ! -s "$q" ]; then session_set "$key" q_admin "$adm" q_asker "$who"
+  elif [ "$who" = host ]; then [ -s "$q" ] || session_set "$key" q_admin 0 q_asker host
+  elif [ ! -s "$q" ] || [ "$(session_get "$key" q_asker)" = host ]; then session_set "$key" q_admin "$adm" q_asker "$who"
   elif [ "$adm" = 0 ]; then session_set "$key" q_admin 0 q_asker "$who"; fi
 }
 
@@ -140,7 +142,7 @@ _asks_words() {
     read -r slug num url <<< "$pr"
     toks=("$url" "${slug}#${num}" "pr ${num}" "pr #${num}")
     # With no URL, _ask_pr found the session's one PR, so "it" can mean nothing else.
-    [ -z "$u" ] && case "$action" in ready|draft) toks+=("it" "this pr" "the pr") ;; esac
+    [ -z "$u" ] && case "$action" in ready|draft|rerun-ci) toks+=("it" "this pr" "the pr") ;; esac
     [ "$(trees_allowed | grep -c .)" -gt 1 ] || toks+=("#${num}")
   fi
   words_match "$key" "$turn" "$verb" "${toks[@]}" >/dev/null

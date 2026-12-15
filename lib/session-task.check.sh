@@ -214,6 +214,10 @@ session_set agent-words1 state active; session_set agent-words1 turn_open 1
 cmd_steer agent-words1 --message-file "$tmp/m.md" --admin-words-file "$tmp/w.json" >/dev/null 2>&1
 check "a queued steer's words wait in the queue file, for no turn yet" "1|1" \
   "$(wc -l < "$tmp/agent-words1.admin-words.jsonl" | tr -d ' ')|$(wc -l < "$tmp/agent-words1.admin-words.q.jsonl" | tr -d ' ')"
+# An admin's tap has no words: the turn has the admin role, and no words that could name a host action.
+rm -f "$tmp/agent-words1.admin-words.q.jsonl"; session_set agent-words1 q_admin "" ; rm -f "$tmp/agent-words1.queue"
+cmd_steer agent-words1 --message-file "$tmp/m.md" --admin --from-name Ada >/dev/null 2>&1
+check "an admin's tap makes an admin turn with no words" "1|no" "$(session_get agent-words1 q_admin)|$([ -e "$tmp/agent-words1.admin-words.q.jsonl" ] && echo yes || echo no)"
 FXA_VM_BACKEND=gce FXA_SESSION_MAX=50 cmd_task --source slack --id agent-words2 --owner UA1 --prompt-file "$tmp/p.md" --resume-from agent-words1 >/dev/null 2>&1
 check "a resume copies no words" "no" "$([ -e "$tmp/agent-words2.admin-words.jsonl" ] && echo yes || echo no)"
 

@@ -2958,11 +2958,12 @@ The runner did not install this head's dependencies or build its libs. Run \`yar
 }
 
 cmd_steer() {
-  local key="${1:-}" file="" q name="" image="" words=""
+  local key="${1:-}" file="" q name="" image="" words="" tap=0
   shift || true
   while [ $# -gt 0 ]; do
     case "$1" in
       --message-file) file="${2:-}"; shift 2 ;;
+      --admin) tap=1; shift ;; # a Slack-signed tap by a team admin: the role, with no words
       --ci-ok) shift ;; # an older bot's flag: a role grants no CI config
       --admin-words-file) words="${2:-}"; shift 2 ;;
       --from-name) name="${2:-}"; shift 2 ;;
@@ -2982,11 +2983,11 @@ cmd_steer() {
   session_set "$key" job_notes 0
   # The bot passes --admin-words-file only for a Slack-signed message from a team admin: the turn's role. A host
   # action also needs those words to name it.
-  local adm=0 note=""; [ -n "$words" ] && [ -s "$words" ] && adm=1
-  # A !sh run's output goes with this message. No person wrote it, so the turn has no admin role.
+  local adm="$tap" note=""; [ -n "$words" ] && [ -s "$words" ] && adm=1
+  # A !sh run's output goes with this message.
   local shn="${SESSION_DIR}/${key}.sh-note"
   if [ -s "$shn" ]; then
-    adm=0; note="$(mktemp "${TMPDIR:-/tmp}/fxa-steer.XXXXXX")"; { cat "$shn"; cat "$file"; } > "$note"; file="$note"; rm -f "$shn"
+    note="$(mktemp "${TMPDIR:-/tmp}/fxa-steer.XXXXXX")"; { cat "$shn"; cat "$file"; } > "$note"; file="$note"; rm -f "$shn"
   fi
   # Someone pushed to the target's branch: the agent rebases on it first.
   local sync; sync="$(target_sync_note "$key" 2>/dev/null || true)"
@@ -3259,11 +3260,12 @@ cmd_diff() {
 # finish --session: start the wrap-up in the background and return. The job
 # reports through events (a pr event, or an error), so a bot restart loses nothing.
 _finish_session() {
-  local key="${1:-}" mode="" repo="" repos="" idx="" i=""; shift || true
+  local key="${1:-}" mode="" repo="" repos="" idx="" i="" admin=""; shift || true
   _session_key "$key" || return 1
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-pr) mode=--no-pr; shift ;;
+      --admin) admin="${2:-admin}"; shift 2 ;; # the bot passes it only for a Slack-signed tap by a team admin
       --repo) [ $# -ge 2 ] || { echo "ERROR: --repo needs a repo" >&2; return 1; }; repos="${repos:+${repos} }$2"; shift 2 ;;
       *) echo "ERROR: Unknown option: $1" >&2; return 1 ;;
     esac
@@ -3308,6 +3310,8 @@ _finish_session() {
     echo "ERROR: the ${PIPE_PROFILE:-} profile is read-only: it pushes nothing and opens no PR. Use Diff." >&2
     _session_unlock "$key"; return 1
   fi
+  # A team admin's tap is the consent to push to a person's PR, as their turn is.
+  [ -z "$admin" ] || [ -z "$(session_get "$key" checkout)" ] || [ -n "$(session_get "$key" checkout_admin)" ] || session_set "$key" checkout_admin "$admin"
   local author=""
   for i in $(tr , ' ' <<< "${ships:--}"); do
     [ -n "$author" ] || author="$( { [ "$i" = - ] || _tree_enter "$key" "$i"; } && _checkout_gate_on "$key" \

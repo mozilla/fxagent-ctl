@@ -340,7 +340,10 @@ _checkout_consent() { [ "$CONSENT" = 1 ]; }; CONSENT=0
 session_set agent-t2 checkout https://github.com/o/r/pull/9 checkout_person 1 checkout_author alice review_pr https://github.com/o/r/pull/9
 check "a person's PR without 'push ok' refuses at once" "alice made this PR|active" \
   "$(_finish_session agent-t2 2>&1 | grep -o 'alice made this PR')|$(session_get agent-t2 state)"
-session_set agent-t2 checkout "" checkout_person 0 checkout_author "" review_pr ""; unset -f _checkout_consent
+# A team admin's tap on Open PR is the consent, as their message is.
+check "an admin's Open PR on a person's PR needs no 'push ok'" "0|Ada" \
+  "$(_finish_session agent-t2 --admin Ada 2>&1 | grep -c 'alice made this PR')|$(session_get agent-t2 checkout_admin)"
+session_set agent-t2 state active checkout "" checkout_person 0 checkout_author "" checkout_admin "" review_pr ""; _session_unlock agent-t2 2>/dev/null; unset -f _checkout_consent
 
 # A review round: trusted reviewers' words are copied, others only named, and
 # outdated inline comments are left out.
