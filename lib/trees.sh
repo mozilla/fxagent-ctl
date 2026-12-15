@@ -260,7 +260,7 @@ _tree_untrusted() { _checkout_gate_on "$1" && printf '%s\n' "$FXA_TREE_PATH"; re
 # A bundle over the size cap is not kept: it fails loudly.
 _tree_save() {
   local key="$1" name="$2" out="${SESSION_DIR}/${1}.${FXA_TREE_NAME}" at="$FXA_TREE_PATH" base
-  [[ "$at" =~ ^/home/agent/[a-z0-9-]+$ ]] || return 1
+  [[ "$at" =~ ^/home/agent/(targets/[A-Za-z0-9._-]+|[a-z0-9-]+)$ ]] || return 1
   vm_exec_as_agent "$name" "cd ${at} && git add -A -N -- . ':(exclude).fxa-*' ':(exclude)ai' && git diff --binary HEAD -- . ':(exclude).fxa-*' ':(exclude)ai'" \
     > "${out}.patch" 2>/dev/null || rm -f "${out}.patch"
   [ -s "${out}.patch" ] || rm -f "${out}.patch"

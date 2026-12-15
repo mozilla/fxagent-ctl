@@ -2327,15 +2327,17 @@ _session_save() {
     # A team stack saves each repo's work under its own name (_tree_save).
     if trees_on "$key"; then trees_each "$key" _tree_save "$key" "$name" || true
     else
+      # The current target's worktree holds the work after a switch: /workspace has only the boot branch.
+      local at; at="$(session_get "$key" target_path)"; [[ "$at" =~ ^/home/agent/targets/[A-Za-z0-9._-]+$ ]] || at=/workspace
       # ai/ is ignored on the host but not in the runner's clone; the runner is going away.
-      vm_exec_as_agent "$name" "cd /workspace && rm -rf ai && git add -A -N -- . ':(exclude).fxa-*' && git diff --binary HEAD -- . ':(exclude).fxa-*'" \
+      vm_exec_as_agent "$name" "cd ${at} && rm -rf ai && git add -A -N -- . ':(exclude).fxa-*' && git diff --binary HEAD -- . ':(exclude).fxa-*'" \
         > "${SESSION_DIR}/${key}.patch" 2>/dev/null || rm -f "${SESSION_DIR}/${key}.patch"
       [ -s "${SESSION_DIR}/${key}.patch" ] || rm -f "${SESSION_DIR}/${key}.patch"
       # The agent's commits since the session's base, for a resume; empty (no commits) makes no file.
       local base; base="$(session_get "$key" base_sha)"
       if [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
         # A fresh file, not a fixed /tmp path: another user's file there refuses the write.
-        _session_sh "$name" "cd /workspace && b=\$(mktemp) && git bundle create \"\$b\" HEAD ^${base} >/dev/null 2>&1 && cat \"\$b\"; rm -f \"\$b\"" \
+        _session_sh "$name" "cd ${at} && b=\$(mktemp) && git bundle create \"\$b\" HEAD ^${base} >/dev/null 2>&1 && cat \"\$b\"; rm -f \"\$b\"" \
           2>/dev/null | head -c 524288000 > "${SESSION_DIR}/${key}.bundle" || true
         # The agent's stashes, as numbered refs in a bundle (0 is the newest); a resume stores them back in order.
         _session_sh "$name" "cd /workspace && b=\$(mktemp) && i=0 && for h in \$(git stash list --format=%H); do git update-ref refs/fxa-stash/\$i \$h; i=\$((i+1)); done; [ \$i -gt 0 ] && git bundle create \"\$b\" --glob=refs/fxa-stash ^${base} >/dev/null 2>&1 && cat \"\$b\"; rm -f \"\$b\"; for r in \$(git for-each-ref --format='%(refname)' refs/fxa-stash); do git update-ref -d \$r; done" \

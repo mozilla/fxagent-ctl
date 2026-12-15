@@ -82,6 +82,12 @@ agent_stop() { echo stopped > "$tmp/agent_stop"; }
 session_stop agent-t1 2>/dev/null
 check "stop saves a patch" "diff --git a/a.txt b/a.txt" "$(cat "$tmp/agent-t1.patch")"
 check "stop deletes the runner" "stopped" "$(cat "$tmp/agent_stop" 2>/dev/null)"
+# On another target the work is in that target's worktree, not in /workspace.
+echo '{"key":"agent-t1b","state":"active","target_path":"/home/agent/targets/alice-fix"}' > "$tmp/agent-t1b.json"
+vm_exec_as_agent() { printf '%s\n' "$2"; }
+session_stop agent-t1b 2>/dev/null
+check "stop saves the current target's worktree" "cd /home/agent/targets/alice-fix " "$(grep -o '^cd [^ ]* ' "$tmp/agent-t1b.patch")"
+vm_exec_as_agent() { printf 'diff --git a/a.txt b/a.txt\n'; }
 check "record says stopped" "stopped" "$(session_get agent-t1 state)"
 
 # Lock: one holder; a stale lock is taken over.
