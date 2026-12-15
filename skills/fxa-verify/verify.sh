@@ -170,8 +170,8 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
       # No tests on main, so a fix adds a jest *.test.js beside the code (root jest, CommonJS, defaults).
       add "${pre}$p tests" "$p" "npx jest --passWithNoTests --findRelatedTests $r" ;;
     apps/payments/next)
-      # All suites fail to transform in the VM on main; CI covers them, so do not blame the change.
-      add "${pre}$p tests" "." "echo 'payments-next jest does not run in the VM on main (babel-jest 30 under jest 29); CI covers it'" ;;
+      # agent-env's NODE_ENV=development puts next/babel in dev mode, and then no suite transforms.
+      add "${pre}$p tests" "$p" "NODE_ENV=test npx jest -c jest.config.ts --findRelatedTests $r" ;;
     packages/fxa-content-server)
       add "${pre}$p tests" "." "echo 'content-server has no unit runner; covered by functional tests (/fxa-functional-local)'" ;;
     packages/functional-tests)

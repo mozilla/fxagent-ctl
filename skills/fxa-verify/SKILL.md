@@ -151,9 +151,11 @@ row is `CI`: all the related specs come near the whole suite. Full logs are in
 - fxa-shared: the helper runs the mirrored `test/<path>.spec.ts` with mocha
   (unit tests only) and `nestjs/` with Jest. A file with no mirrored spec is
   reported, not tested.
-- payments-next (`apps/payments/next`): all its Jest suites fail to transform
-  in the VM on main (babel-jest 30 under Jest 29), so the helper skips them and
-  says so. Its type-check and lint work. CI covers the tests.
+- payments-next (`apps/payments/next`): the helper runs Jest with
+  `NODE_ENV=test`. The VM exports `NODE_ENV=development`, and under it every
+  suite fails with "Property declarations[0] of VariableDeclaration expected
+  node". By hand, run `NODE_ENV=test npx jest -c jest.config.ts <spec>` in
+  `apps/payments/next`.
 - fxa-profile-server and functional-tests: `tsc` already fails on main in the
   VM, so the type-check fails only on errors in the changed files. CI's
   `compile` target type-checks the whole project.
