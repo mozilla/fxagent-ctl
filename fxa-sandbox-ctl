@@ -2442,6 +2442,8 @@ _task_carry() {
     session_set "$key" branch "${pb:-$from}" review_pr "$fpu" pr_url "$fpu" pr_announced 1 fresh 1
   elif [ "$(session_get "$from" state)" = pr_open ] || [ -n "$rv" ]; then
     [ -n "${pu}${rv}" ] || return 0
+    # Not a merged or closed PR: its Open PR would say "updated" for a PR that takes no push.
+    case "$(gh pr view "${pu:-$rv}" --json state -q .state 2>/dev/null || true)" in MERGED|CLOSED) return 0 ;; esac
     session_set "$key" branch "${pb:-$from}" review_pr "${pu:-$rv}" pr_url "${pu:-$rv}" pr_announced 1
   elif [ -n "$pu" ]; then
     # Paused or stopped after its PR: resume its work on the PR's branch. No
@@ -2450,6 +2452,9 @@ _task_carry() {
     pst="$(gh pr view "$pu" --json state -q .state 2>/dev/null || true)"
     case "$pst" in MERGED|CLOSED) ;; *) session_set "$key" branch "${pb:-$from}" pr_url "$pu" pr_announced 1 ;; esac
   fi
+  # The lease is this chain's last push: without it the next push reads its own earlier push as someone else's.
+  local pl; pl="$(trees_from_get "$from" push_lease)"
+  [ -n "$fresh" ] || [ -z "$pl" ] || [ -z "$(session_get "$key" pr_url)" ] || session_set "$key" push_lease "$pl"
   # A person's PR taken over with --checkout: the author's consent gate goes with it.
   local co; co="$(session_get "$from" checkout)"
   if [ -n "$co" ] && { [ "$co" = "$(session_get "$key" pr_url)" ] || [ "$co" = "$(session_get "$key" review_pr)" ]; }; then

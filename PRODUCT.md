@@ -155,10 +155,10 @@ scheduled (routine) runs, on GCE or Firecracker.
 - A thread holds a set of targets: each is a branch, and its PR when it has one. One target is current.
   The agent works on the current one, and Open PR or Push ships it.
 - A team admin switches the target in plain words: "work on PR 2738", "put this commit on stor-55",
-  "open a separate PR". The agent asks the host with `host: target <ref>`. The host switches only when
-  the admin's own message of that turn names the exact PR or branch. A new `agent-` branch needs no words.
+  "open a separate PR". The agent asks the host with `host: target <ref>`. The host switches when
+  a team admin asked for that turn. A new `agent-` branch needs no admin.
 - Each target has its own worktree on the runner. The agent moves commits with cherry-pick or rebase.
-- One writer for each branch: a thread or a ticket. A switch moves the branch's lock, and the old thread is told.
+- A branch can have several writers. Each push builds on the commits it finds, and the old thread is told of a switch.
 - The host never writes a default, protected or release branch, the base of an open PR, a fork, or a
   repo outside the team. A team stack keeps one branch for each repo, with no targets.
 - A pause frees the runner and keeps the work. A reply resumes it with every open target, and the thread notes.

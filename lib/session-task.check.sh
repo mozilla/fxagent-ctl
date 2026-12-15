@@ -54,6 +54,13 @@ check "a bot's PR has no gate" "off" "$(session_set agent-cox4 checkout_person 0
 echo "{\"key\":\"agent-cox5\",\"state\":\"paused\",\"branch\":\"alice-fix\",\"pr_url\":\"$co\",\"review_pr\":\"$co\",\"checkout\":\"$co\",\"checkout_author\":\"alice\",\"checkout_person\":\"1\",\"checkout_admin\":\"UADM\"}" > "$tmp/agent-cox5.json"
 GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox6 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
 check "a resumed checkout keeps the admin's consent" "UADM off" "$(session_get agent-cox6 checkout_admin) $(_checkout_gate_on agent-cox6 || echo off)"
+# The lease goes with the PR: the next push builds on what this chain pushed last, not on the head it booted at.
+session_set agent-cox5 push_lease abc123
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox11 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
+check "a resume keeps the push lease" "abc123" "$(session_get agent-cox11 push_lease)"
+# A PR that merged or closed while its session was paused is not carried, also for a review round or a checkout.
+GH_STATE=MERGED FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox12 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
+check "a merged review PR is not carried" "agent-cox12||" "$(session_get agent-cox12 branch)|$(session_get agent-cox12 pr_url)|$(session_get agent-cox12 review_pr)"
 # A reply that resumes it: an admin's turn is the consent, whatever the message says.
 session_set agent-cox5 checkout_admin ""
 echo '{"user":"UADM","ts":"1.1","text":"<@UBOT> try again"}' > "$tmp/aw.json"

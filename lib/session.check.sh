@@ -69,6 +69,10 @@ g -C "$tmp/fxa" commit -q --allow-empty -m pushed; P="$(g -C "$tmp/fxa" rev-pars
 session_set agent-t1 push_lease "$P"
 session_checkout agent-t1 "$tmp/wt" 2>/dev/null; session_checkout_remove "$tmp/wt"
 check "push_lease wins over the base" "$P" "$(g -C "$tmp/fxa" rev-parse refs/remotes/origin/agent-t1)"
+# Its own PR, no review_pr: the lease is still its last push, not what another writer left in the shared clone.
+session_set agent-t1 review_pr ""; g -C "$tmp/fxa" update-ref refs/remotes/origin/agent-t1 "$B"
+session_checkout agent-t1 "$tmp/wt" 2>/dev/null; session_checkout_remove "$tmp/wt"
+check "a session's own PR leases against its last push" "$P" "$(g -C "$tmp/fxa" rev-parse refs/remotes/origin/agent-t1)"
 session_set agent-t1 review_pr "" push_lease ""; g -C "$tmp/fxa" update-ref -d refs/remotes/origin/agent-t1
 
 # session_stop saves the runner's work as a patch before deleting the runner.
