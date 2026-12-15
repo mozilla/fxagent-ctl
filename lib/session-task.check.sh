@@ -54,6 +54,13 @@ check "a bot's PR has no gate" "off" "$(session_set agent-cox4 checkout_person 0
 echo "{\"key\":\"agent-cox5\",\"state\":\"paused\",\"branch\":\"alice-fix\",\"pr_url\":\"$co\",\"review_pr\":\"$co\",\"checkout\":\"$co\",\"checkout_author\":\"alice\",\"checkout_person\":\"1\",\"checkout_admin\":\"UADM\"}" > "$tmp/agent-cox5.json"
 GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox6 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
 check "a resumed checkout keeps the admin's consent" "UADM off" "$(session_get agent-cox6 checkout_admin) $(_checkout_gate_on agent-cox6 || echo off)"
+# A reply that resumes it: an admin's own words that name the PR are the consent, as at a checkout.
+session_set agent-cox5 checkout_admin ""
+echo "{\"user\":\"UADM\",\"ts\":\"1.1\",\"text\":\"<@UBOT> work on <$co|PR 77> and push the fixes\"}" > "$tmp/aw.json"
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox7 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 --admin-words-file "$tmp/aw.json" >/dev/null 2>&1
+check "an admin's resume that names the PR needs no 'push ok'" "UADM off" "$(session_get agent-cox7 checkout_admin) $(_checkout_gate_on agent-cox7 || echo off)"
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox8 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
+check "a resume with no admin words keeps the gate" "on" "$(_checkout_gate_on agent-cox8 && echo on)"
 # A fork PR is refused where the checkout starts: its repo's CLAUDE.md and skills would reach the agent.
 echo '{"key":"agent-cof1"}' > "$tmp/agent-cof1.json"
 check "a fork PR is refused at checkout, and nothing is set" "ERROR: https://github.com/mozilla/fxa/pull/78 is from a fork. Ask for a PR from a branch of mozilla/fxa instead|" \
