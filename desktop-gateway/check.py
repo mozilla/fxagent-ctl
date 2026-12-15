@@ -240,7 +240,7 @@ async def log_check():
     """main()'s own app: a view gives one line with the IAP email, and nothing secret from the request."""
     async def fake_email(_):
         return "viewer@example.com"
-    async def fake_record(_, key):
+    async def fake_record(_, key, fresh=False):
         return {"owner_email": "owner@example.com", "ip": "127.0.0.1", "vnc_password": "pw123456", "expires": 4e9}
     keep, apps = (main.iap_email, main.record, web.run_app, main.MANAGER_URL), []
     main.iap_email, main.record, main.MANAGER_URL = fake_email, fake_record, "http://127.0.0.1:18769"
@@ -280,7 +280,7 @@ async def main_check():
     who = {"email": "owner@example.com"}
     async def fake_email(_):
         return who["email"]
-    async def fake_record(_, key):
+    async def fake_record(_, key, fresh=False):
         return {"owner_email": "Owner@example.com", "ip": f"127.0.0.1:{RUNNER}".split(":")[0], "vnc_password": "pw123456", "expires": 4e9} if key == "agent-abcd12" else None
     main.iap_email, main.record, main.NOVNC_PORT = fake_email, fake_record, RUNNER
     app = web.Application(); app.cleanup_ctx.append(main.session)
@@ -319,7 +319,7 @@ async def main_check():
             check("no record: 404", 404, x.status)
         async with c.get(f"{base}/d/..%2Fetc/vnc.html") as x:
             check("bad key: 404", 404, x.status)
-        async def old_record(_, key):
+        async def old_record(_, key, fresh=False):
             return {"owner_email": "owner@example.com", "ip": "127.0.0.1", "vnc_password": "x", "expires": 1}
         main.record, keep = old_record, main.record
         async with c.get(f"{base}/d/agent-abcd12/fxa.html") as x:
@@ -332,6 +332,19 @@ async def main_check():
             check("it is a page for a phone", "text/html", x.content_type)
             check("it names the account, escaped", True, "some&lt;b&gt;one@example.com" in body)
             check("it links to another account", True, "?gcp-iap-mode=CLEAR_LOGIN_COOKIE" in body)
+        # Two people opened it: both stay in, and a tap newer than the cached record is read fresh.
+        reads = []
+        async def two(_, key, fresh=False):
+            reads.append(fresh)
+            return {"owner_email": "admin@example.com", "viewers": ["Owner@example.com"] + (["admin@example.com"] if fresh else []),
+                    "ip": "127.0.0.1", "vnc_password": "pw123456", "expires": 4e9}
+        main.record = two
+        for e in ("owner@example.com", "admin@example.com"):
+            who["email"] = e
+            async with c.get(f"{base}/d/agent-abcd12", allow_redirects=False) as x:
+                check(f"a viewer on the record's list gets in: {e}", 302, x.status)
+        check("only the miss reads the record again, past the cache", [False, False, True], reads)
+        main.record = keep
         who["email"] = None
         async with c.get(f"{base}/d/agent-abcd12", allow_redirects=False) as x:
             check("no IAP identity: 403", 403, x.status)

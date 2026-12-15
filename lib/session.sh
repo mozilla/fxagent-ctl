@@ -2187,11 +2187,18 @@ session_desktop() {
   session_set "$key" desktop_open 1
   if [ -n "$email" ] && [ -n "${FXA_DESKTOP_GATEWAY:-}" ]; then
     [[ "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || { echo "ERROR: bad owner email" >&2; return 1; }
+    # Each person who opens it joins the viewers of a record that has not expired, so a second tap locks nobody out.
+    local old="" now; now="$(date +%s)"
+    old="$(gcloud storage cat "$(_session_desktop_uri "$key")" 2>/dev/null)" || old=""
     # Expires with the runner's own limit, in case no stop ever removes it. A
     # private file, not a pipe, so the upload can be retried.
     local rec rc=0; rec="$(umask 077; mktemp)"
-    jq -n --arg e "$email" --arg ip "$ip" --arg pw "$pw" --argjson exp "$(( $(date +%s) + ${FXA_SESSION_MAX_RUN_SECONDS:-14400} ))" \
-      '{owner_email: $e, ip: $ip, vnc_password: $pw, expires: $exp}' > "$rec"
+    jq -n --arg e "$email" --arg ip "$ip" --arg pw "$pw" --argjson exp "$(( now + ${FXA_SESSION_MAX_RUN_SECONDS:-14400} ))" \
+      --argjson now "$now" --arg old "$old" \
+      '($old | try fromjson catch null) as $o
+       | (if ($o | type) == "object" and (($o.expires // 0) | type) == "number" and $o.expires > $now
+          then [(($o.viewers | arrays) // [$o.owner_email])[] | strings | ascii_downcase] else [] end) as $seen
+       | {owner_email: $e, viewers: ($seen + [$e | ascii_downcase] | unique), ip: $ip, vnc_password: $pw, expires: $exp}' > "$rec"
     _retry gcloud storage cp -q "$rec" "$(_session_desktop_uri "$key")" >/dev/null 2>&1 || rc=$?
     rm -f "$rec"
     [ "$rc" = 0 ] || { echo "ERROR: could not publish the desktop for the gateway" >&2; return 1; }

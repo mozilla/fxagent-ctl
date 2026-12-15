@@ -106,10 +106,10 @@ async def iap_email(request):
     return (claims.get("email") or "").lower() or None
 
 
-async def record(app, key):
+async def record(app, key, fresh=False):
     """The session's desktop record from GCS; cached briefly so a page load is one read."""
     at, rec = _records.get(key, (0.0, None))
-    if time.time() - at < 10:
+    if time.time() - at < 10 and not fresh:
         return rec
     if not _creds.valid:
         await asyncio.to_thread(_creds.refresh, Request())
@@ -132,6 +132,11 @@ def error(cls, message, extra=""):
         f"<p>{message}</p>{extra}"))
 
 
+def viewers(rec):
+    """The emails a desktop record admits: its viewers, or the owner of an older record that has none."""
+    return {str(e).lower() for e in rec.get("viewers") or [rec.get("owner_email")] if e}
+
+
 async def authorize(request):
     key = request.match_info["key"]
     if not KEY.fullmatch(key):
@@ -142,9 +147,12 @@ async def authorize(request):
     rec = await record(request.app, key)
     if not rec or rec.get("expires", 0) < time.time():
         raise error(web.HTTPNotFound, "This session has no open desktop. It may have ended; ask for a new link with !desktop.")
-    if email != (rec.get("owner_email") or "").lower():
+    if email not in viewers(rec):
+        # The cached copy may predate this person's tap, which added them.
+        rec = await record(request.app, key, fresh=True)
+    if not rec or rec.get("expires", 0) < time.time() or email not in viewers(rec):
         print(f"refused {email} for {key}", flush=True)
-        raise error(web.HTTPForbidden, f"You are signed in as {html.escape(email)}. This desktop belongs to the person who typed !desktop.",
+        raise error(web.HTTPForbidden, f"You are signed in as {html.escape(email)}. This desktop is open only to the people who opened it from Slack.",
                     '<p><a href="?gcp-iap-mode=CLEAR_LOGIN_COOKIE">Use another account</a></p>')
     return key, rec, email
 

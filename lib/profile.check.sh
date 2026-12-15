@@ -272,6 +272,16 @@ desk() { ( worktree_branch_for() { echo b; }; session_live() { :; }; vm_is_runni
   SANDBOX_ROOT="$root"; eval "$(loaded "$2" "$1" | grep '^PIPE_DESKTOP_URL=')"; session_desktop agent-x >/dev/null; cat "$tmp/desk" ); }
 check "a team's desktop opens its page" "page=http://localhost:6060/" "$(desk ro "$tmp/r")"
 check "fxa's desktop gets no page, so the script opens :3030" "page=" "$(desk fxa "$root")"
+# A second person who opens the desktop joins its viewers; an expired record's viewers do not carry over.
+gw() { ( worktree_branch_for() { echo b; }; session_live() { :; }; vm_is_running() { :; }; session_set() { :; }; ssh() { :; }; vm_name() { :; }
+  vm_exec() { printf 'ip=10.0.0.9\npassword=abcd1234\n'; }; _retry() { "$@"; }; FXA_GCE_PROJECT=p FXA_DESKTOP_GATEWAY=https://gw.example
+  gcloud() { case "$2" in cat) [ -n "$1" ] && printf '%s' "$OLD" || return 1;; cp) cp "$4" "$tmp/gwrec";; esac; }
+  SANDBOX_ROOT="$root"; session_desktop agent-x "$1" >/dev/null && jq -c .viewers "$tmp/gwrec" ); }
+check "the first person is the only viewer" '["owner@example.com"]' "$(OLD="" gw owner@example.com)"
+check "a second person joins the viewers" '["admin@example.com","owner@example.com"]' \
+  "$(OLD='{"owner_email":"Owner@example.com","expires":4000000000}' gw admin@example.com)"
+check "an expired record's viewers are dropped" '["admin@example.com"]' \
+  "$(OLD='{"viewers":["owner@example.com"],"expires":1}' gw admin@example.com)"
 
 # A boot.sh runs as root beside the agent: its markers must be where the agent cannot plant a link.
 check "every boot.sh writes its markers outside the agent's home" "" \
