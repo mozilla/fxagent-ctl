@@ -270,6 +270,11 @@ When a run fails and its output or log is long, give the path to the
 - Auth unit tests need `SNS_TOPIC_ENDPOINT` unset (`env -u
   SNS_TOPIC_ENDPOINT yarn test <spec>`): `/etc/agent-env.sh` sets it for the
   goaws stub, and `config/index.spec.ts` rejects it. `/fxa-verify` does this.
+- payments-next Jest needs `NODE_ENV=test`: `/etc/agent-env.sh` sets
+  `development`, and then every suite fails with "Property declarations[0] of
+  VariableDeclaration expected node". From `apps/payments/next`, run
+  `NODE_ENV=test npx jest -c jest.config.ts <spec>`. `/fxa-verify` does this.
+  The error is the environment, not your change: do not work around it with another transform.
 - `nx test-unit fxa-settings` runs no tests: it only prints "No unit tests
   present". The real command, from `packages/fxa-settings`, is
   `CI=true SKIP_PREFLIGHT_CHECK=true node scripts/test.js --watchAll=false --findRelatedTests <files>`.
