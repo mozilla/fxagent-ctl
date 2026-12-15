@@ -2446,10 +2446,13 @@ _task_carry() {
     # merged or closed PR: its Open PR would make a second one. gh failing keeps it.
     pst="$(gh pr view "$pu" --json state -q .state 2>/dev/null || true)"
     case "$pst" in MERGED|CLOSED) ;; *) session_set "$key" branch "${pb:-$from}" pr_url "$pu" pr_announced 1 ;; esac
+  elif [ -n "$pb" ] && { [ "$pb" != "$from" ] || [ -n "$(trees_from_get "$from" pushed_branch)" ]; }; then
+    # A branch with no PR, pushed or switched to: a new branch here would leave it, and its Open PR would not find it.
+    session_set "$key" branch "$pb"
   fi
   # The lease is this chain's last push: without it the next push reads its own earlier push as someone else's.
   local pl; pl="$(trees_from_get "$from" push_lease)"
-  [ -n "$fresh" ] || [ -z "$pl" ] || [ -z "$(session_get "$key" pr_url)" ] || session_set "$key" push_lease "$pl"
+  [ -n "$fresh" ] || [ -z "$pl" ] || [ "$(session_get "$key" branch)" = "$key" ] || session_set "$key" push_lease "$pl"
   # A person's PR taken over with --checkout: the author's consent gate goes with it.
   local co; co="$(session_get "$from" checkout)"
   if [ -n "$co" ] && { [ "$co" = "$(session_get "$key" pr_url)" ] || [ "$co" = "$(session_get "$key" review_pr)" ]; }; then
@@ -2720,6 +2723,8 @@ cmd_task() {
     # Every open target of a thread with more than one.
     [ -n "$resume_from" ] && [ -z "$fresh_pr" ] && targets_carry "$key" "$resume_from"
   fi
+  # Repos a team admin added to the resumed session: the boot clones them again.
+  [ -z "$resume_from" ] || [ -n "$fresh_pr" ] || [ -z "$(session_get "$resume_from" added_repos)" ] || session_set "$key" readd_repos "$(session_get "$resume_from" added_repos)"
   [ -n "$checkout" ] && { _task_checkout "$key" "$checkout" || { _task_abort "$key"; return 1; }; }
   local person; person="$(_session_person "$owner_name" "$owner_image")"
   [ -n "${person%%$'\t'*}" ] && session_set "$key" owner_name "${person%%$'\t'*}"
@@ -2943,6 +2948,8 @@ The runner did not install this head's dependencies or build its libs. Run \`yar
   [ "$rc" -eq 0 ] || { [ "$(session_get "$key" state)" = stopped ] || session_set "$key" state failed; return 1; }
   # Stopped while the runner booted: take it down instead of going active.
   if [ "$(session_get "$key" state)" != starting ]; then agent_stop "$name" >&2 || true; return 0; fi
+  # A repo that is no longer in the team's list fails here and stays out.
+  local ar; for ar in $(session_get "$key" readd_repos); do _ask_repo "$key" "${ar%%:*}" >&2 || true; done
   # Start the stack while the agent reads the code, not after it asks for a screenshot.
   if _session_wants_stack "$key"; then agent_prewarm_stack "$name" || echo "WARN: stack prewarm failed; the agent can run fxa-start" >&2; fi
   session_set "$key" state active turn_open 1 turn_started "$(date +%s)" booted_at "$(date +%s)"

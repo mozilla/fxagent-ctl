@@ -1249,8 +1249,9 @@ _finish_tooling_guard() {
   done < <(git -C "$wt" diff --cached -z --name-only 2>/dev/null)
   [ -z "$hit" ] && return 0
   # The paths on the ERROR line itself: progress and the pass keep only that line.
-  echo "ERROR: refusing to ship: the change touches CI or host tooling: $(printf '%s' "$hit" | tr '\n' ' ' | sed 's/ *$//')" >&2
-  echo "       This change edits CI config. It needs a team admin's OK. Other .github/ files, yarn and npm config stay refused." >&2
+  # The step is on the ERROR line too: a thread shows no other line.
+  echo "ERROR: refusing to ship: the change touches CI or host tooling. Take these files out of the change to ship the rest, and make a ticket for them: $(printf '%s' "$hit" | tr '\n' ' ' | sed 's/ *$//')" >&2
+  echo "       A ticket's run ships CI config after a team admin asks for it on the ticket. Other .github/ files, yarn and npm config stay refused." >&2
   return 1
 }
 

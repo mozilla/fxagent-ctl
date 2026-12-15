@@ -2381,7 +2381,7 @@ _session_save() {
 # The saved work a resume needs lives in the bucket; this disk keeps a copy until prune,
 # so a resume here stays local, and one after a lost disk still has it.
 # The work files a pause keeps, as a gzipped tar on stdout, run in /workspace.
-_SESSION_WORK_TAR='f="$(ls .fxa-test-plan.json .fxa-pr-body.md .fxa-verify-verdict.txt 2>/dev/null)"; [ -d .fxa-keep ] && [ "$(du -sk .fxa-keep | cut -f1)" -le 9216 ] && f="$f .fxa-keep"; [ -z "$f" ] || tar -czf - $f'
+_SESSION_WORK_TAR='f="$(ls .fxa-test-plan.json .fxa-pr-body.md .fxa-verify-verdict.txt 2>/dev/null)"; [ -d .fxa-keep ] && [ "$(du -sk .fxa-keep | cut -f1)" -le 9216 ] && f="$f .fxa-keep"; [ -d .fxa-inbox ] && [ "$(du -skc .fxa-keep .fxa-inbox 2>/dev/null | tail -1 | cut -f1)" -le 9216 ] && f="$f .fxa-inbox"; [ -z "$f" ] || tar -czf - $f'
 # Every database but MySQL's own, gzipped. Written in full first, so a dump that fails or times out sends nothing.
 _SESSION_DB_DUMP='set -o pipefail; f=$(mktemp) && d=$(mysql -uroot -Nse "SHOW DATABASES" 2>/dev/null | grep -vxE "mysql|sys|information_schema|performance_schema") && timeout 300 mysqldump -uroot --single-transaction --databases $d 2>/dev/null | gzip > "$f" && cat "$f"; rm -f "$f"'
 _SESSION_SAVED="patch bundle full.patch claude.tgz work.tgz db.sql.gz stash.bundle"

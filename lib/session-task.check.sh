@@ -61,6 +61,20 @@ check "a resume keeps the push lease" "abc123" "$(session_get agent-cox11 push_l
 # A PR that merged or closed while its session was paused is not carried, also for a review round or a checkout.
 GH_STATE=MERGED FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox12 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
 check "a merged review PR is not carried" "agent-cox12||" "$(session_get agent-cox12 branch)|$(session_get agent-cox12 pr_url)|$(session_get agent-cox12 review_pr)"
+# A branch with no PR: one the session pushed, or one an admin switched to. The resume stays on it.
+echo '{"key":"agent-nbr1","state":"paused","branch":"agent-nbr1","pushed_branch":"agent-nbr1","push_lease":"def456"}' > "$tmp/agent-nbr1.json"
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-nbr2 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-nbr1 >/dev/null 2>&1
+check "a resume after Push branch stays on the pushed branch, with its lease" "agent-nbr1|def456" "$(session_get agent-nbr2 branch)|$(session_get agent-nbr2 push_lease)"
+echo '{"key":"agent-nbr3","state":"paused","branch":"stor-77"}' > "$tmp/agent-nbr3.json"
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-nbr4 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-nbr3 >/dev/null 2>&1
+check "a resume on a branch with no PR stays on that branch" "stor-77" "$(session_get agent-nbr4 branch)"
+echo '{"key":"agent-nbr5","state":"paused","branch":"agent-nbr5"}' > "$tmp/agent-nbr5.json"
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-nbr6 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-nbr5 >/dev/null 2>&1
+check "a resume of unpushed work keeps its own new branch" "agent-nbr6" "$(session_get agent-nbr6 branch)"
+# Repos that a team admin added: the resumed session's boot clones them again.
+session_set agent-nbr5 added_repos " mozilla/fxa-private:ro"
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-nbr7 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-nbr5 >/dev/null 2>&1
+check "a resume lists the added repos for its boot" "mozilla/fxa-private:ro" "$(session_get agent-nbr7 readd_repos | tr -d ' ')"
 # A reply that resumes it: an admin's turn is the consent, whatever the message says.
 session_set agent-cox5 checkout_admin ""
 echo '{"user":"UADM","ts":"1.1","text":"<@UBOT> try again"}' > "$tmp/aw.json"
