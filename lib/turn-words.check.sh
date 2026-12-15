@@ -22,6 +22,8 @@ two=("$pr" 'mozilla/syncstorage-rs#2738')                      # a two-repo sess
 
 check "put the offset-limit-0 commit on PR 2738" match "$(m "$(say 'put the offset-limit-0 commit on PR 2738')" target "${one[@]}")"
 check "a Slack mention, please, and a URL in <...|...>" match "$(m "$(say "<@U0BOT> please work on <$pr|PR 2738>")" target "${one[@]}")"
+check "!team checkout <PR>: the bot's command form" match "$(m "$(say "<@U0BOT> !team checkout <$pr|PR 2738>")" target "${one[@]}")"
+check "!stack checkout <PR>: the old command form" match "$(m "$(say "!stack checkout $pr")" target "${one[@]}")"
 check "rerun CI on owner/repo#N" match "$(m "$(say 'rerun CI on mozilla/syncstorage-rs#2738')" rerun "${two[@]}")"
 check "do not comment on #2738: a negation" no "$(m "$(say 'do not comment on #2738')" comment "${one[@]}")"
 check "Jane will work on PR 2738: the verb does not start the clause" no "$(m "$(say 'Jane will work on PR 2738')" target "${one[@]}")"
