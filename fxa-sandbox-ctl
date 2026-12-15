@@ -2454,7 +2454,7 @@ _task_carry() {
   local co; co="$(session_get "$from" checkout)"
   if [ -n "$co" ] && { [ "$co" = "$(session_get "$key" pr_url)" ] || [ "$co" = "$(session_get "$key" review_pr)" ]; }; then
     session_set "$key" checkout "$co" checkout_author "$(session_get "$from" checkout_author)" \
-      checkout_person "$(session_get "$from" checkout_person)"
+      checkout_person "$(session_get "$from" checkout_person)" checkout_admin "$(session_get "$from" checkout_admin)"
   fi
   return 0
 }
@@ -2482,6 +2482,10 @@ _task_checkout() {
   fi
   session_set "$key" fresh 1 checkout "$url" checkout_author "$author" \
     checkout_person "$([ "$(jq -r '.author.is_bot // false' <<< "$info")" = true ] && echo 0 || echo 1)"
+  # A team admin's own words that named the PR are the consent, as for a switch to it.
+  local n="${url##*/}" who=""
+  who="$(words_match "$key" "$(words_turn "$key")" target "$url" "${slug}#${n}" "#${n}" "pr ${n}" "pr #${n}" "branch ${head}")" \
+    && session_set "$key" checkout_admin "${who%% *}"
   # A checkout is a move: this thread becomes the branch's one writer, and the old one is told (took_from).
   local th old; th="$(session_get "$key" thread)"; th="${th:+thread:${th}}"
   old="$(branch_lock_take "$slug" "$head" "${th:-session:${key}}" move)" || return 1
