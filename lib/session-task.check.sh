@@ -61,6 +61,15 @@ GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id
 check "an admin's resume that names the PR needs no 'push ok'" "UADM off" "$(session_get agent-cox7 checkout_admin) $(_checkout_gate_on agent-cox7 || echo off)"
 GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox8 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
 check "a resume with no admin words keeps the gate" "on" "$(_checkout_gate_on agent-cox8 && echo on)"
+# A resume in another thread is a move: the branch's lock goes with it. Another holder's lock stays.
+lk() { cat "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix" 2>/dev/null; }
+mkdir -p "$BRANCH_LOCK_DIR"; session_set agent-cox5 thread C1:1.1; echo thread:C1:1.1 > "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix"
+GH_STATE=OPEN PIPE_REPO_SLUG=mozilla/fxa FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox9 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 --thread C2:2.2 >/dev/null 2>&1
+check "a resume in a new thread moves the branch lock there" "thread:C2:2.2" "$(lk)"
+echo ticket:FXA-1 > "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix"
+GH_STATE=OPEN PIPE_REPO_SLUG=mozilla/fxa FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox10 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 --thread C3:3.3 >/dev/null 2>&1
+check "another holder's lock does not move" "ticket:FXA-1" "$(lk)"
+rm -f "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix"
 # A fork PR is refused where the checkout starts: its repo's CLAUDE.md and skills would reach the agent.
 echo '{"key":"agent-cof1"}' > "$tmp/agent-cof1.json"
 check "a fork PR is refused at checkout, and nothing is set" "ERROR: https://github.com/mozilla/fxa/pull/78 is from a fork. Ask for a PR from a branch of mozilla/fxa instead|" \

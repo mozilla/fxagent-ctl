@@ -2457,6 +2457,11 @@ _task_carry() {
       checkout_person "$(session_get "$from" checkout_person)" checkout_admin "$(session_get "$from" checkout_admin)"
     [ -n "$(session_get "$key" checkout_admin)" ] || _checkout_admin_words "$key" "$co" "$(session_get "$key" branch)"
   fi
+  # A resume in another thread is a move: the lock the old thread held on this branch goes with it.
+  local ot nt b; ot="$(session_get "$from" thread)"; nt="$(session_get "$key" thread)"; b="$(session_get "$key" branch)"
+  if [ -n "$ot" ] && [ -n "$nt" ] && [ "$ot" != "$nt" ] && [ "$(branch_lock_holder "${PIPE_REPO_SLUG:-}" "$b")" = "thread:${ot}" ]; then
+    branch_lock_take "${PIPE_REPO_SLUG:-}" "$b" "thread:${nt}" move >/dev/null || true
+  fi
   return 0
 }
 
