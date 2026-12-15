@@ -99,8 +99,7 @@ fi
   || { echo "ERROR: no LLM proxy token (FXA_LLM_PROXY_URL); this ${job} does not run" >&2; exit 1; }
 # Exported, not passed through env's argv, where ps shows the token.
 llm_tok=1; export ANTHROPIC_BASE_URL="$FXA_LLM_PROXY_URL" ANTHROPIC_API_KEY="$tok"
-# A person approves the CI gate of an agent's PR, not a pass (FXA_GATE_APPROVE=1 lets it).
-[ "${FXA_GATE_APPROVE:-0}" = 1 ] || lean+=(--disallowedTools 'Bash(*deps.sh gate*)')
+
 claude -p --permission-mode auto --output-format json "${lean[@]}" ${model[@]+"${model[@]}"} ${mcp[@]+"${mcp[@]}"} <<< "$input" > "$out"; rc=$?
 [ -z "${locked:-}" ] || "$ctl" pass-report 2>&1
 jq -r '.result // empty' "$out" 2>/dev/null || cat "$out"

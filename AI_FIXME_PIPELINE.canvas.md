@@ -126,7 +126,7 @@ See §11.
       |                     +-- yes --> EXIT: blocked      |
       v  handoff file, valid JSON + real work              |
   [Stage 7]  host: stage, squash, sign, push               |
-             gh pr create, reviewers, approve gate         |
+             gh pr create, reviewers         |
       |                                                    |
       v                                                    |
   [ check-in reclaims the VM: tokens -> record -> stop ]   |
@@ -408,9 +408,7 @@ a push.
    lose a PR that took 20 minutes to produce. Both failures are logged and ignored. `gh pr edit`
    is broken on this repo, because it queries a deprecated Projects-classic GraphQL field, so
    these use the REST endpoints.
-6. `finish_approve_functional_gate` leaves the on-hold functional-tests gate to a
-   maintainer. With `FXA_GATE_APPROVE=1` it finds the gate in CircleCI and approves it.
-7. `finish_watch_ci` waits for checks to attach, then polls until they settle.
+6. `finish_watch_ci` waits for checks to attach, then polls until they settle.
 
 The launcher then exits. **On tart it does not stop the VM.** On gce it deletes the runner as
 soon as the PR is open, because a runner bills by the hour.
@@ -448,7 +446,7 @@ process.
 | PR open, all green | Label `done`. That reaps the VM and 👍s any fixed comments. The slot frees. |
 | PR open, `fail>0` and `running=0`, thin set | **Settled by failure. Reconcile now.** |
 | PR open, failure is a flake | Rerun. Two per head SHA at most. |
-| PR open, failure is real | Relaunch on the same slot with the failure log, then re-approve the gate. Back to stage 3. |
+| PR open, failure is real | Relaunch on the same slot with the failure log. Back to stage 3. |
 | Two real fix attempts spent | Label `blocked`. |
 
 **"Settled" needs a check count, not just `running=0`.** That value has two meanings: CI
@@ -461,10 +459,6 @@ The exception is failure. An early job such as `Build` starves everything behind
 never reaches 15. On 2026-08-13 FXA-13034 sat at `ok=8 fail=2 running=0` because `Build` failed
 on a TS7030 error, and only 10 checks ever existed. Treat any `fail>0` with `running=0` as
 settled.
-
-**Every push resets the functional gate to `on_hold`.** A maintainer approves it after a
-review, for the first push and for each later one. `$CTL reconcile` names a PR whose gate is on
-hold. `FXA_GATE_APPROVE=1` lets the host approve it.
 
 ### Stage 9: Human review
 
@@ -991,7 +985,7 @@ naming is gone, and the manager VM runs the pass on systemd timers. See §6 and 
    is not a freshness signal.
 4. **`from_failed` reruns break on a stale workflow.** Rerunning a week-old workflow restores an
    expired cache and dies in "Run DB migrations" before any test runs. Zero test results is the
-   signature. Use a full rerun, then re-approve the gate.
+   signature. Use a full rerun.
 5. **Figma designs enter only at stage 2.** The VM has no MCP, and the trigger reads only the
    description and comments. A design linked from an attachment, a Confluence page, or a Slack
    thread is missed.

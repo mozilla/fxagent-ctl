@@ -9,7 +9,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
 
 eval "$(sed -n "/^read -r -d '' _GH_ROLLUP_JQ/,/^JQ$/p" "$here/github.sh")"
-eval "$(sed -n '/^gh_pr_approver() {/,/^}/p;/^gh_red_infra() {/,/^}/p;/^gh_gate_stuck() {/,/^}/p;/^gh_pr_states_json() {/,/^}/p' "$here/github.sh")"
+eval "$(sed -n '/^gh_pr_approver() {/,/^}/p;/^gh_red_infra() {/,/^}/p;/^gh_pr_states_json() {/,/^}/p' "$here/github.sh")"
 pipeline_require() { :; }; worktree_branch_for() { printf '%s\n' "$1" | tr 'A-Z' 'a-z'; }
 export PIPE_REPO_SLUG=mozilla/fxa PIPE_STATE_DIR="$tmp" PIPE_INFRA_CHECKS='ci=Bad credentials'
 old='"2020-01-01T00:00:00Z"'
@@ -34,7 +34,6 @@ chmod +x "$tmp/bin/gh"; export PATH="$tmp/bin:$PATH" FAKE_PRS="$tmp/prs.json"
 
 check "gh_pr_approver: the approver of our PR, not of the fork's" "owner" "$(gh_pr_approver FXA-7)"
 check "gh_red_infra: reads our PR's red check, at our head" "ci(Bad credentials)|a8" "$(gh_red_infra FXA-7)|$(head -1 "$tmp/FXA-7.redinfra")"
-check "gh_gate_stuck: the fork's stuck gate is not ours (no url, a nonzero exit)" "|1" "$(gh_gate_stuck FXA-7)|$(gh_gate_stuck FXA-7 >/dev/null && echo 0 || echo 1)"
 check "gh_pr_states_json: our PR for the branch, even when a fork PR is newer" "8" "$(gh_pr_states_json FXA-7 | jq -r '.[0].pr')"
 
 # The feedback PR lookup and the finish lookups use the same filter as gh's -q.

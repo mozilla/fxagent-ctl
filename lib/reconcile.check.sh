@@ -13,7 +13,6 @@ PIPE_QUEUE_JQL=x PIPE_STATE_DIR="$tmp"
 jira_inflight_keys() { echo FXA-1; }
 pipeline_progress() { echo "$1 pr 1"; }
 gh_pr_state() { echo "$1 1 OPEN $(cat "$tmp/rollup")"; }
-gh_gate_stuck() { return 1; }
 gh_red_infra() { echo "extract(Bad credentials)"; }
 cmd_label() { echo "$1 $2" >>"$tmp/labels"; }
 _jira_keys_for_jql() { :; }

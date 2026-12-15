@@ -350,7 +350,7 @@ finish_media_args() {
 
 # _finish_repo_hooks <slug> [worktree]   Load repos/<owner>__<name>/finish.sh, or the file that claims a copy: reviewed files only.
 _finish_repo_hooks() {
-  local slug f d="${SANDBOX_ROOT:-}/repos" fns="repo_finish_claims repo_finish_checks repo_finish_pr_body repo_finish_pr_note repo_finish_ci_gate"
+  local slug f d="${SANDBOX_ROOT:-}/repos" fns="repo_finish_claims repo_finish_checks repo_finish_pr_body repo_finish_pr_note"
   [ "${_FINISH_HOOKS_KEY:-}" != "${1:-}|${2:-}" ] || return 0
   _FINISH_HOOKS_KEY="${1:-}|${2:-}"
   unset -f $fns
@@ -374,11 +374,6 @@ _finish_hook() {
   ! declare -F "$h" >/dev/null || "$h" "$@"
 }
 
-# finish_ci_gate <pr_url>   The CI gate hook of the PR's repo, by the URL: a pass has no worktree.
-finish_ci_gate() {
-  _finish_repo_hooks "$(printf '%s' "${1:-}" | sed -nE 's#.*github\.com/([^/]+/[^/]+)/pull/.*#\1#p')" ""
-  ! declare -F repo_finish_ci_gate >/dev/null || repo_finish_ci_gate "$@"
-}
 
 # finish_diff_only <key> <worktree>   A pipeline run on a read-only profile (PIPE_PR_OPEN=0)
 # pushes nothing. Keep the change as <state dir>/diffs/<key>.patch,
@@ -841,8 +836,6 @@ _finish_push_and_pr() {
       mv "$done_file" "${done_file}.$(date +%s)" 2>/dev/null || rm -f "$done_file"
       return 0
     fi
-    # First, before the steps that can fail on their own: the push reset the gate.
-    finish_ci_gate "$pr_url"
     # Never change an existing PR's title or body: a round's handoff describes
     # only that round, and the squash-merge would put its subject in main.
     local pr_num="${existing##*/}"
@@ -907,9 +900,6 @@ _This comment is from an AI agent._" >/dev/null 2>&1) || echo "  WARN: could not
   # Log the PR before the runner's release: progress reads the PR from the log, and
   # agent_stop spares this launcher only once the log has it.
   echo "PR opened: ${pr_url}" >&2
-  # First, before reviewers, Copilot and the release, each of which can fail.
-  finish_ci_gate "$pr_url"
-
   finish_add_reviewers "$pr_url"
   finish_add_labels "$pr_url"
   # The repo's automatic Copilot review skips drafts, so ask for it on every new PR.
@@ -1174,8 +1164,6 @@ finish_watch_ci() {
     echo "WARN: gh or jq missing; skipping CI watch." >&2
     return 0
   fi
-
-  finish_ci_gate "$pr_url"
 
   echo "Waiting for CI to register checks on ${pr_url}..." >&2
   # `gh pr checks --watch` exits at once with zero checks, so wait for the first one.

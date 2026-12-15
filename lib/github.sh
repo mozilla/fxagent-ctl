@@ -158,27 +158,6 @@ _This comment is from an AI agent._" >/dev/null 2>&1 || true
   echo "$why"
 }
 
-# gh_gate_stuck <KEY> [MIN-AGE-SECONDS]   Exit 0 and print the PR url when the PR's only pending checks are the CircleCI
-#   functional-tests approval gate (and the workflow that waits on it), and the head commit is older than MIN-AGE-SECONDS
-#   That is a launcher that died before it approved the gate; nothing else approves it.
-gh_gate_stuck() {
-  pipeline_require || return 1
-  local key="${1:-}"; [ -n "$key" ] || return 1
-  local br; br="$(worktree_branch_for "$key")" || return 1
-  gh pr list --repo "$PIPE_REPO_SLUG" --state open --head "$br" \
-    --json url,statusCheckRollup,commits,isCrossRepository 2>/dev/null \
-  | jq -er --argjson now "$(date +%s)" --argjson age "${2:-600}" '
-      map(select(.isCrossRepository | not))[0] // empty
-      | [ .statusCheckRollup[]
-          | select(((.status // .state) | ascii_upcase) as $s | $s == "PENDING" or $s == "IN_PROGRESS" or $s == "QUEUED")
-          | (.name // .context) ] as $pending
-      | select(($pending | length) > 0)
-      | select($pending | all(test("Approve Functional Tests|^test_pull_request$")))
-      | select($pending | any(test("Approve Functional Tests")))
-      | select(($now - (.commits[-1].committedDate | fromdateiso8601)) > $age)
-      | .url'
-}
-
 # gh_drain <KEYS>   Read-only. For each done key, print a line only when it needs action: "KEY <pr#> <state>".
 #   Keep MERGED and CLOSED apart, or the archive claims rejected work landed.
 #   One `gh pr list` covers every ticket, so the cost does not grow with the count.

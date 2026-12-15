@@ -21,9 +21,6 @@ repo_finish_pr_body() { _finish_risk_section "$@"; }
 # repo_finish_pr_note <worktree> <base> <attached>   A line for the end of the PR body, or nothing.
 repo_finish_pr_note() { _finish_media_note "$@"; }
 
-# repo_finish_ci_gate <pr_url>   The CI gate that holds the functional tests: a maintainer approves it, or the host with FXA_GATE_APPROVE=1.
-repo_finish_ci_gate() { finish_approve_functional_gate "$@"; }
-
 # _finish_risk_section <worktree> <pr_body> <risk_notes>   The PR body with a ## Risk section after "This pull request",
 # for the human reviewer: merge risk from the paths and size, rollback from what a revert cannot undo, verification from
 # the runner's records. The host sets the levels (a self-rated risk reads low); the agent's notes only explain. FxA only.
@@ -125,88 +122,6 @@ _finish_media_note() {
     | grep -E '^(packages|apps|libs)/.*\.(tsx|jsx|css|scss|html|mustache|hbs|ftl|svg)$' \
     | grep -vE '(\.test\.|\.spec\.|\.stories\.|__tests__/|/tests?/|functional-tests/)' | head -1 || true)"
   [ -z "$vis" ] || printf '\n\n_No screenshot or video is attached, though this PR changes what a person sees (`%s`)._\n' "$vis"
-}
-
-# finish_approve_functional_gate <pr_url>
-#   Approve the on-hold functional-tests gate on the PR's latest CircleCI
-#   pipeline. Non-fatal: on any failure the gate waits for manual approval.
-finish_approve_functional_gate() {
-  local pr_url="${1:-}"
-  [ -n "$pr_url" ] || return 0
-  # The gate runs agent code in CI beside CI's secrets, so a person approves it unless the operator says otherwise.
-  if [ "${FXA_GATE_APPROVE:-0}" != 1 ]; then
-    echo "The functional-tests gate waits for a maintainer: review the diff, then approve it in CircleCI: ${pr_url}" >&2
-    return 0
-  fi
-
-  local token; token="$(circleci_token)"
-  if [ -z "$token" ]; then
-    echo "No CircleCI token (CIRCLECI_TOKEN / CIRCLECI_CLI_TOKEN / ~/.circleci/cli.yml); skipping gate auto-approval." >&2
-    echo "Approve it manually in the CircleCI UI for ${pr_url} if functional tests are needed." >&2
-    return 0
-  fi
-  if ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-    echo "WARN: curl or jq missing; skipping gate auto-approval." >&2
-    return 0
-  fi
-
-  local owner_repo slug branch
-  owner_repo="$(printf '%s' "$pr_url" | sed -E 's#.*github\.com/([^/]+/[^/]+)/pull/.*#\1#')"
-  if [ -z "$owner_repo" ] || [ "$owner_repo" = "$pr_url" ]; then
-    echo "WARN: couldn't parse owner/repo from ${pr_url}; skipping gate approval." >&2
-    return 0
-  fi
-  # Only the repos whose CI the operator trusts with agent code: the gate runs CI with its secrets.
-  case " ${FXA_GATE_REPOS:-mozilla/fxa} " in *" ${owner_repo} "*) ;; *)
-    echo "No gate auto-approval for ${owner_repo} (FXA_GATE_REPOS)." >&2; return 0 ;; esac
-  slug="gh/${owner_repo}"
-  branch="$(gh pr view "$pr_url" --json headRefName -q .headRefName 2>/dev/null)" || branch=""
-  if [ -z "$branch" ]; then
-    echo "WARN: couldn't resolve PR branch; skipping gate approval." >&2
-    return 0
-  fi
-
-  local api="https://circleci.com/api/v2"
-  local hdr="Circle-Token: ${token}"
-
-  echo "Looking for the functional-tests approval gate on ${slug}@${branch}..." >&2
-  # The pipeline for the PR's head: right after a push the newest one on the
-  # branch can still be the previous push's, whose gate is already approved.
-  local head; head="$(gh pr view "$pr_url" --json headRefOid -q .headRefOid 2>/dev/null || true)"
-  local elapsed=0
-  while [ "$elapsed" -lt 180 ]; do
-    local pipeline_id
-    # `|| =""` keeps a failed curl (HTTP error, DNS) from aborting under set -e.
-    pipeline_id="$(curl -fsS -H "$hdr" "${api}/project/${slug}/pipeline?branch=${branch}" 2>/dev/null \
-      | jq -r --arg h "$head" '[.items[] | select($h == "" or .vcs.revision == $h)][0].id // empty')" || pipeline_id=""
-    if [ -n "$pipeline_id" ]; then
-      local wf arid
-      # Reads the first page of workflows/jobs; the PR gate sits early in the list.
-      for wf in $(curl -fsS -H "$hdr" "${api}/pipeline/${pipeline_id}/workflow" 2>/dev/null \
-                    | jq -r '.items[].id'); do
-        local gate; gate="$(curl -fsS -H "$hdr" "${api}/workflow/${wf}/job" 2>/dev/null \
-          | jq -r '.items[]
-              | select(.type=="approval" and (.name | test("Functional";"i")))
-              | "\(.status) \(.approval_request_id // .id)"' \
-          | head -1)" || gate=""
-        [ "${gate%% *}" = success ] && { echo "Functional-tests gate already approved (workflow ${wf})." >&2; return 0; }
-        arid=""; [ "${gate%% *}" = on_hold ] && arid="${gate#* }"
-        if [ -n "$arid" ]; then
-          if curl -fsS -X POST -H "$hdr" "${api}/workflow/${wf}/approve/${arid}" >/dev/null 2>&1; then
-            echo "Approved functional-tests gate (workflow ${wf})." >&2
-            return 0
-          fi
-          echo "WARN: approve call failed for workflow ${wf}." >&2
-        fi
-      done
-    fi
-    sleep 10
-    elapsed=$(( elapsed + 10 ))
-  done
-  echo "WARN: no on-hold functional-tests gate found within 3 minutes." >&2
-  echo "      It may already be approved/running, or the gate never appeared." >&2
-  echo "      If functional tests are required and not running, approve manually: ${pr_url}" >&2
-  return 0
 }
 
 # _finish_check_frozen <worktree>
