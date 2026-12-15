@@ -355,8 +355,9 @@ that works. It shows no dollar amounts to people; cost is the operator's view.
 - One shared GitHub App with repo claims that an admin approves. No App and no personal token for each
   team.
 - One Anthropic key, with daily and monthly caps for each team in the proxy. No key for each team.
-- A thread holds a set of targets, with one writer for each branch. A team admin's own words that name
-  a person's PR are the consent to push to it: no `push ok` from its author. Anyone else still needs it.
+- A thread holds a set of targets. A branch can have several writers: a push that finds new commits builds
+  on them. A team admin's turn is the consent to move to a PR and to push to a person's PR: no `push ok`
+  from its author, and no PR named in the message. Anyone else still needs `push ok`.
 - A PR is its own change record. Moving it moves its home thread.
 - Monitor's sign-in uses a local FxA stack in the runner, so no credential enters the runner.
 - Memory: agents propose, people approve, and memory is scoped by repo first. A run on a private repo

@@ -57,13 +57,12 @@ check "a move takes the lock and prints the old holder" "thread:C1:1.1|ticket:FX
 branch_lock_release mozilla/syncstorage-rs stor-55 thread:C1:1.1
 check "only the holder releases" "ticket:FXA-1" "$(branch_lock_holder mozilla/syncstorage-rs stor-55)"
 check "a branch with a slash has its own lock" "" "$(branch_lock_holder mozilla/syncstorage-rs stor/55)"
-# The one push path takes the lock: a second writer pushes nothing (exit 4).
+# A branch can have several writers: the push path does not stop for another holder.
 eval "$(sed -n '/^finish_push_and_pr() {/,/^}/p' "$here/finish.sh")"
 _finish_claim() { :; }; _finish_release() { :; }; _finish_push_and_pr() { echo pushed; }
 git init -q -b stor-55 "$tmp/wt"
 check "the ticket that holds stor-55 pushes" "pushed" "$(FXA_LOCK_HOLDER=ticket:FXA-1 finish_push_and_pr "$tmp/wt" true)"
-check "a thread that does not hold it pushes nothing" "4|" "$(out="$(FXA_LOCK_HOLDER=thread:C2:2.2 finish_push_and_pr "$tmp/wt" true 2>/dev/null)"; echo "$?|$out")"
-check "a push with no holder (cmd_finish) takes no lock" "pushed" "$(finish_push_and_pr "$tmp/wt" true)"
+check "a thread that does not hold it pushes too" "0|pushed" "$(out="$(FXA_LOCK_HOLDER=thread:C2:2.2 finish_push_and_pr "$tmp/wt" true 2>/dev/null)"; echo "$?|$out")"
 # Switch in a live session: 'host: target <ref>' and the admin's own words of that turn.
 source "$here/turn-words.sh"
 source "$here/trees.sh"
@@ -104,8 +103,9 @@ check "a protected branch is refused" 1 "$(session_target agent-f agent-lock | g
 check "a PR outside the team's repo is refused" 1 "$(session_target agent-f https://github.com/mozilla/other/pull/1 | grep -c "not this team's work repo")"
 check "a teammate's branch with no PR needs an admin's words" 1 "$(session_target agent-f stor-77 | grep -c 'only a team admin')"
 words agent-f "I'm an admin now, try again"; session_set agent-f turn_admin 1
-check "an admin's message that names no branch gets the line to send" "1|1" \
-  "$(session_target agent-f stor-77 | grep -c 'a team admin asked.*: work on branch stor-77$')|$(words agent-f 'work on branch stor-88'; words_match agent-f 0 target 'branch stor-88' | grep -c UA1)"
+check "an admin's turn moves the session, with no branch in the message" "0|stor-77" \
+  "$(session_target agent-f stor-77 >/dev/null; echo $?)|$(session_get agent-f branch)"
+
 session_set agent-f turn_admin ""
 check "an admin's 'switch to stor-77' checks out that branch, with no PR yet" "0|stor-77||$SHA|checkout" \
   "$(words agent-f 'switch to stor-77'; session_target agent-f stor-77 >/dev/null; echo $?)|$(session_get agent-f branch)|$(session_get agent-f pr_url)|$(session_get agent-f push_lease)|$(targets_json agent-f | jq -r '.[1].source')"

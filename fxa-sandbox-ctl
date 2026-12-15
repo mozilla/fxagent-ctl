@@ -2455,23 +2455,7 @@ _task_carry() {
   if [ -n "$co" ] && { [ "$co" = "$(session_get "$key" pr_url)" ] || [ "$co" = "$(session_get "$key" review_pr)" ]; }; then
     session_set "$key" checkout "$co" checkout_author "$(session_get "$from" checkout_author)" \
       checkout_person "$(session_get "$from" checkout_person)" checkout_admin "$(session_get "$from" checkout_admin)"
-    [ -n "$(session_get "$key" checkout_admin)" ] || _checkout_admin_words "$key" "$co" "$(session_get "$key" branch)"
   fi
-  # A resume in another thread is a move: the lock the old thread held on this branch goes with it.
-  local ot nt b; ot="$(session_get "$from" thread)"; nt="$(session_get "$key" thread)"; b="$(session_get "$key" branch)"
-  if [ -n "$ot" ] && [ -n "$nt" ] && [ "$ot" != "$nt" ] && [ "$(branch_lock_holder "${PIPE_REPO_SLUG:-}" "$b")" = "thread:${ot}" ]; then
-    branch_lock_take "${PIPE_REPO_SLUG:-}" "$b" "thread:${nt}" move >/dev/null || true
-  fi
-  return 0
-}
-
-# _checkout_admin_words <key> <PR URL> <branch>   A team admin's own words of this turn that name the PR
-# are the consent to push to it, as for a switch to it.
-_checkout_admin_words() {
-  local n="${2##*/}" slug="" who=""
-  slug="$(sed -E 's|^https://github\.com/([^/]+/[^/]+)/pull/.*|\1|' <<< "$2")"
-  who="$(words_match "$1" "$(words_turn "$1")" target "$2" "${slug}#${n}" "#${n}" "pr ${n}" "pr #${n}" ${3:+"branch $3"})" \
-    && session_set "$1" checkout_admin "${who%% *}"
   return 0
 }
 
@@ -2498,7 +2482,7 @@ _task_checkout() {
   fi
   session_set "$key" fresh 1 checkout "$url" checkout_author "$author" \
     checkout_person "$([ "$(jq -r '.author.is_bot // false' <<< "$info")" = true ] && echo 0 || echo 1)"
-  _checkout_admin_words "$key" "$url" "$head"
+
   # A checkout is a move: this thread becomes the branch's one writer, and the old one is told (took_from).
   local th old; th="$(session_get "$key" thread)"; th="${th:+thread:${th}}"
   old="$(branch_lock_take "$slug" "$head" "${th:-session:${key}}" move)" || return 1
@@ -3470,7 +3454,6 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
     FXA_APP_COMMIT_FF="$frun" FXA_FIX_HEAD_SHA="$fhead" finish_push_and_pr "$tmp" "$create")" || rc=$?
   session_checkout_remove "$tmp"; rm -rf "$parent"
   [ "$rc" = 3 ] && { _session_finish_fail "$key" "the branch of the PR moved, so nothing was pushed" "$mode"; return 1; }
-  [ "$rc" = 4 ] && { _session_finish_fail "$key" "$(session_get "$key" branch) has another writer ($(branch_lock_holder "$PIPE_REPO_SLUG" "$(session_get "$key" branch)")), so nothing was pushed. A team admin can move it here: 'work on <its PR link>'" "$mode"; return 1; }
   [ "$rc" -eq 0 ] || { _session_finish_fail "$key" "push failed" "$mode"; return 1; }
   session_set "$key" finish_notes "$(_session_finish_notes "$key")"
   if [ "$create" = false ]; then

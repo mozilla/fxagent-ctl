@@ -10,7 +10,7 @@ _ASKS_PR_RE='^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+
 asks_role() {
   local key="$1" adm="${2:-0}" who="${3:-}" q="${SESSION_DIR}/${1}.queue"
   [ "$adm" = 1 ] || adm=0
-  if [ -z "${4:-}" ]; then session_set "$key" turn_admin "$adm" turn_asker "$who"
+  if [ -z "${4:-}" ]; then session_set "$key" turn_admin "$adm" turn_asker "$who"; _asks_admin_consent "$key"
   elif [ ! -s "$q" ]; then session_set "$key" q_admin "$adm" q_asker "$who"
   elif [ "$adm" = 0 ]; then session_set "$key" q_admin 0 q_asker "$who"; fi
 }
@@ -18,6 +18,13 @@ asks_role() {
 # asks_from_queue <key>   The queue is about to go out as one turn: its role becomes the turn's.
 asks_from_queue() {
   session_set "$1" turn_admin "$(session_get "$1" q_admin)" turn_asker "$(session_get "$1" q_asker)" q_admin "" q_asker ""
+  _asks_admin_consent "$1"
+}
+
+# _asks_admin_consent <key>   A team admin's turn is the consent to push to a person's PR this session took.
+_asks_admin_consent() {
+  [ "$(session_get "$1" turn_admin)" = 1 ] && [ -n "$(session_get "$1" checkout)" ] && [ -z "$(session_get "$1" checkout_admin)" ] || return 0
+  local who; who="$(session_get "$1" turn_asker)"; session_set "$1" checkout_admin "${who:-admin}"
 }
 
 # asks_take <key> <events json>   Queue a turn end's asks, with the role of that turn, for the asks job.

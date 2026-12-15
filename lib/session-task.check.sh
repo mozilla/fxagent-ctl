@@ -54,33 +54,24 @@ check "a bot's PR has no gate" "off" "$(session_set agent-cox4 checkout_person 0
 echo "{\"key\":\"agent-cox5\",\"state\":\"paused\",\"branch\":\"alice-fix\",\"pr_url\":\"$co\",\"review_pr\":\"$co\",\"checkout\":\"$co\",\"checkout_author\":\"alice\",\"checkout_person\":\"1\",\"checkout_admin\":\"UADM\"}" > "$tmp/agent-cox5.json"
 GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox6 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
 check "a resumed checkout keeps the admin's consent" "UADM off" "$(session_get agent-cox6 checkout_admin) $(_checkout_gate_on agent-cox6 || echo off)"
-# A reply that resumes it: an admin's own words that name the PR are the consent, as at a checkout.
+# A reply that resumes it: an admin's turn is the consent, whatever the message says.
 session_set agent-cox5 checkout_admin ""
-echo "{\"user\":\"UADM\",\"ts\":\"1.1\",\"text\":\"<@UBOT> work on <$co|PR 77> and push the fixes\"}" > "$tmp/aw.json"
-GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox7 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 --admin-words-file "$tmp/aw.json" >/dev/null 2>&1
-check "an admin's resume that names the PR needs no 'push ok'" "UADM off" "$(session_get agent-cox7 checkout_admin) $(_checkout_gate_on agent-cox7 || echo off)"
+echo '{"user":"UADM","ts":"1.1","text":"<@UBOT> try again"}' > "$tmp/aw.json"
+GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox7 --owner U1 --owner-name Ada --prompt-file "$tmp/p.md" --resume-from agent-cox5 --admin-words-file "$tmp/aw.json" >/dev/null 2>&1
+check "an admin's resume needs no 'push ok'" "off" "$([ -n "$(session_get agent-cox7 checkout_admin)" ] && { _checkout_gate_on agent-cox7 || echo off; })"
 GH_STATE=OPEN FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox8 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 >/dev/null 2>&1
 check "a resume with no admin words keeps the gate" "on" "$(_checkout_gate_on agent-cox8 && echo on)"
-# A resume in another thread is a move: the branch's lock goes with it. Another holder's lock stays.
-lk() { cat "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix" 2>/dev/null; }
-mkdir -p "$BRANCH_LOCK_DIR"; session_set agent-cox5 thread C1:1.1; echo thread:C1:1.1 > "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix"
-GH_STATE=OPEN PIPE_REPO_SLUG=mozilla/fxa FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox9 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 --thread C2:2.2 >/dev/null 2>&1
-check "a resume in a new thread moves the branch lock there" "thread:C2:2.2" "$(lk)"
-echo ticket:FXA-1 > "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix"
-GH_STATE=OPEN PIPE_REPO_SLUG=mozilla/fxa FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 cmd_task --source slack --id agent-cox10 --owner U1 --prompt-file "$tmp/p.md" --resume-from agent-cox5 --thread C3:3.3 >/dev/null 2>&1
-check "another holder's lock does not move" "ticket:FXA-1" "$(lk)"
-rm -f "$BRANCH_LOCK_DIR/mozilla_fxa__alice-fix"
+
 # A fork PR is refused where the checkout starts: its repo's CLAUDE.md and skills would reach the agent.
 echo '{"key":"agent-cof1"}' > "$tmp/agent-cof1.json"
 check "a fork PR is refused at checkout, and nothing is set" "ERROR: https://github.com/mozilla/fxa/pull/78 is from a fork. Ask for a PR from a branch of mozilla/fxa instead|" \
   "$(gh() { echo '{"state":"OPEN","headRefName":"fix","isCrossRepository":true,"author":{"login":"bob","is_bot":false}}'; }; PIPE_REPO_SLUG=mozilla/fxa _task_checkout agent-cof1 https://github.com/mozilla/fxa/pull/78 2>&1)|$(session_get agent-cof1 checkout)"
 check "a same-repo PR is taken, with its author's gate" "fix https://github.com/mozilla/fxa/pull/79 alice 1 on" \
   "$(gh() { echo '{"state":"OPEN","headRefName":"fix","isCrossRepository":false,"author":{"login":"alice","is_bot":false}}'; }; PIPE_REPO_SLUG=mozilla/fxa _task_checkout agent-cof1 https://github.com/mozilla/fxa/pull/79 >/dev/null 2>&1; echo "$(session_get agent-cof1 branch) $(session_get agent-cof1 checkout) $(session_get agent-cof1 checkout_author) $(session_get agent-cof1 checkout_person) $(_checkout_gate_on agent-cof1 && echo on)")"
-# A team admin's own message that names the PR is the consent: no 'push ok' from its author.
-echo '{"key":"agent-cof2"}' > "$tmp/agent-cof2.json"
-echo '{"turn":0,"user":"UADM","text":"<@UBOT|FxAgent> checkout <https://github.com/mozilla/fxa/pull/81|github.com/mozilla/fxa/pull/81> and address the comments"}' > "$tmp/agent-cof2.admin-words.jsonl"
-check "an admin's checkout that names the PR needs no 'push ok'" "UADM off" \
-  "$(gh() { echo '{"state":"OPEN","headRefName":"fix2","isCrossRepository":false,"author":{"login":"alice","is_bot":false}}'; }; PIPE_REPO_SLUG=mozilla/fxa _task_checkout agent-cof2 https://github.com/mozilla/fxa/pull/81 >/dev/null 2>&1; echo "$(session_get agent-cof2 checkout_admin) $(_checkout_gate_on agent-cof2 || echo off)")"
+# A team admin's turn is the consent: no 'push ok' from the PR's author, and no PR named in the message.
+check "an admin's turn on a checked-out PR needs no 'push ok'" "Ada off" "$(asks_role agent-cof1 1 Ada; echo "$(session_get agent-cof1 checkout_admin) $(_checkout_gate_on agent-cof1 || echo off)")"
+session_set agent-cof1 checkout_admin ""
+check "a teammate's turn keeps the gate" "on" "$(asks_role agent-cof1 0 Bob; _checkout_gate_on agent-cof1 && echo on)"
 # Branch names: a bot's '@' branch checks out; shell syntax and '..' are refused.
 for b in 'blender/security-bump-@opentelemetry/x' 'a$(id)' 'a;id' 'a..b'; do
   echo '{"key":"agent-cob1"}' > "$tmp/agent-cob1.json"

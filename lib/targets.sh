@@ -117,8 +117,8 @@ branch_lock_release() {
 }
 
 # A team admin moves a live session onto another PR or branch of the team's work repo in plain words.
-# The agent ends its turn with 'host: target <ref>'; the host checks the ref and the admin's own words of
-# that turn, never the agent's, then gives the target its own worktree on the runner.
+# The agent ends its turn with 'host: target <ref>'; the host checks the ref and that a team admin asked for
+# that turn, then gives the target its own worktree on the runner.
 
 # _target_branch_ok <name>   A branch name that is safe in git, API paths and the runner's shell.
 _target_branch_ok() {
@@ -269,10 +269,10 @@ session_target() {
   [ "$new" != true ] || sha="origin/${base}"
   if [ "$new" = true ] && [[ "$head" == agent-* ]]; then who=session
   else
-    who="$(words_match "$key" "$(words_turn "$key")" target "${toks[@]}")" \
-      || { if [ "$(session_get "$key" turn_admin)" = 1 ]; then echo "I did not switch to ${label}: a team admin asked, but I move only when the message names where to. Reply with this, and what to do there: work on ${label}"
-           else echo "I did not switch to ${label}: only a team admin can move this session, in their own message that names it. Ask one to say it here."; fi; return 1; }
-    who="${who%% *}"
+    # A team admin's turn is the consent. Their words name them when they match.
+    if who="$(words_match "$key" "$(words_turn "$key")" target "${toks[@]}")"; then who="${who%% *}"
+    elif [ "$(session_get "$key" turn_admin)" = 1 ]; then who="$(session_get "$key" turn_asker)"; who="${who:-admin}"
+    else echo "I did not switch to ${label}: only a team admin can move this session. Ask one to say it here."; return 1; fi
   fi
   if h="$(_target_never "$slug" "$head" "${url}$([ "$new" = true ] && echo new)")"; then echo "I did not switch to ${label}: ${h}."; return 1; fi
   idx="$(target_find "$key" "$slug" "$head")"

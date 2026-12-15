@@ -30,7 +30,6 @@ eval "$(sed -n '/^_finish_session() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ct
 eval "$(sed -n '/^cmd_task() {/,/^}/p;/^cmd_steer() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
 eval "$(sed -n '/^_task_carry() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
 eval "$(sed -n '/^_checkout_gate_on() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
-eval "$(sed -n '/^_checkout_admin_words() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
 eval "$(sed -n '/^trees_from_get() {/,/^}/p' "$(dirname "$0")/trees.sh")"
 eval "$(sed -n '/^_task_open_pr() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
 eval "$(sed -n '/^_task_abort() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
