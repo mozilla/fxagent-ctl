@@ -88,6 +88,9 @@ secret team takes it, or GitHub does not confirm its repo as private: ask a plat
 
 To run one by hand: `fxa-sandbox-ctl --pipeline fxa-private jira FXA-123`.
 
+`jira.secret` only routes tickets. The dashboard does not hide the team: its sessions, runs and snapshot show as
+any team's do. A ticket that the pass marks secured, and a narrowed session, stay with team admins.
+
 ## Where it runs
 
 The product runs on one GCE VM, the **manager**: the controller, the bot, the dashboard, the LLM proxy,

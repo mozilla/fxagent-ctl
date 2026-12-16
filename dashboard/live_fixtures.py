@@ -138,7 +138,7 @@ x.ev("delta", {"tbl": "sessions", "rows": [sess("agent-ex0002", last_activity=NO
 x.write("reset")
 
 # viewer: a viewer who is not a team admin. A narrowed session (a security review) loses PRIVATE_FIELDS (also in agent),
-# the secret team "example-secret" does not come, a fix session loses FIX_PRIVATE, and team "example" comes in full.
+# a fix session loses FIX_PRIVATE, and team "example" comes in full.
 # An error with no key has no known team, so its text and note stay out (server.errors_for).
 PRIV = ("request", "media", "last_text", "last_tool")
 FIXP = ("fix_pr", "fix_trigger", "fix_actor", "fix_head_sha", "pr_url", "review_pr", "branch", "pushed_branch", "trees")

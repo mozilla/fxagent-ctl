@@ -251,10 +251,10 @@ class LiveHub:
         if name.startswith("snapshot:"):
             t, recs = name.split(":", 1)[1], srv.read_records()
             admin = self.admin_of(v, t)
-            if t not in srv.pipeline_teams(recs) or (recs[t].get("secret") is True and not admin):
+            if t not in srv.pipeline_teams(recs):
                 return None
-            if "data" in f:  # the secret check is above: a None here is a failed first read, sent with its error
-                return dict(f, data=srv.team_snapshot(t, f["data"], recs[t], admin, srv.STATE_ROOT))
+            if "data" in f:  # a None here is a failed first read, sent with its error
+                return dict(f, data=srv.team_snapshot(t, f["data"], admin, srv.STATE_ROOT))
         return f
 
     def snapshot(self, state, v):

@@ -113,7 +113,6 @@ def raw(event, d, viewer):
         return d
     if event == "snapshot":
         feeds = {n: raw("feed", f, viewer) for n, f in d["feeds"].items()}
-        feeds["snapshot:example-secret"] = dict(feeds.get("snapshot:example") or {}, name="snapshot:example-secret")
         errors = [dict(e, last_key="agent-ex0003") if e["keys"] else dict(e, message="sample text", log="sample line", last_key=None) for e in d["errors"]]
         return dict(d, feeds=feeds, sessions=[raw_session(s) for s in d["sessions"]], errors=errors)
     if event == "feed" and d["name"] == "agents" and isinstance(d.get("data"), dict):
@@ -296,18 +295,19 @@ class Stream(unittest.TestCase):
         self.assertEqual(a[5]["data"]["tbl"], "team_audit")
         self.assertEqual(a[0]["data"]["rows"][0]["request"], PRIV["request"])
         self.assertNotIn("owner_image", a[0]["data"]["rows"][0])
-        u = [pull(streams["user"]) for _ in range(2)]
-        self.assertEqual([x["event"] for x in u], ["delta", "delta"])
-        self.assertEqual(u[1]["data"]["tbl"], "history")
+        u = [pull(streams["user"]) for _ in range(3)]
+        self.assertEqual([x["event"] for x in u], ["delta", "feed", "delta"])
+        self.assertEqual(u[1]["data"]["name"], "snapshot:example-secret")  # a secret team only routes tickets
+        self.assertEqual(u[2]["data"]["tbl"], "history")
         p, f = u[0]["data"]["rows"]
         self.assertFalse(set(p) & set(PRIV) or set(p["agent"]) & set(PRIV), p)
         self.assertFalse(set(f) & server.FIX_PRIVATE, f)
         self.assertTrue(f["fix_run"])
-        c = [pull(streams["crew"]) for _ in range(4)]
+        c = [pull(streams["crew"]) for _ in range(5)]
         self.assertEqual(c[0]["data"]["rows"], u[0]["data"]["rows"])
-        self.assertEqual(c[1]["data"]["name"], "team-test:crew")  # its own team's test log
-        self.assertEqual(c[2]["data"]["rows"], [{"id": 1, "team": "crew"}])
-        self.assertEqual(c[3]["data"]["tbl"], "history")  # a record admin gets no audit rows
+        self.assertEqual(c[2]["data"]["name"], "team-test:crew")  # its own team's test log
+        self.assertEqual(c[3]["data"]["rows"], [{"id": 1, "team": "crew"}])
+        self.assertEqual(c[4]["data"]["tbl"], "history")  # a record admin gets no audit rows
         self.assertEqual(problems([{"event": "hello", "data": {"v": 1, "epoch": h.epoch, "sid": "s", "viewer": ADMIN, "retention_s": 300, "max_life_s": 900}},
                                    {"id": f"{h.epoch}-1", "event": "snapshot", "data": {"feeds": {}, "sessions": [], "errors": [], "stats": None, "flow": []}}] + a), [])
 
@@ -324,45 +324,49 @@ class Stream(unittest.TestCase):
         sec = {"name": "snapshot:example-secret", "fetched_at": 1, "data": {"team": {"profile": "example-secret"}}}
         mine = {"user": "s@example.com", "admin": False, "teams": ["example-secret"]}
         self.assertIsNotNone(h.feed_view(sec, mine))
-        self.assertIsNone(h.feed_view(sec, ex))
+        self.assertIsNotNone(h.feed_view(sec, ex))  # a secret team's snapshot is for every viewer
         self.assertEqual(h.snapshot({"feeds": {}, "sessions": [row], "errors": [], "flow": []}, ex)["sessions"][0]["request"], PRIV["request"])
 
-    def test_a_ticket_tail_of_a_secret_team_or_a_secured_ticket_is_private(self):
+    def test_a_ticket_tail_of_a_secured_or_unknown_ticket_is_private_and_a_secret_teams_is_not(self):
         records(example={}, crew={}, **{"example-secret": {"secret": True}})
         st = server.STATE_ROOT
         for team, f in (("fxa-ai-fixme", "FXA-1.jira.json"), ("fxa-ai-fixme", "FXA-2.jira.json"), ("fxa-ai-fixme", "FXA-2.secured-noted"),
                         ("crew", "CRW-1.jira.json"), ("example", "EX-1.jira.json"), ("example-secret", "SEC-1.jira.json")):
             write(f"{st}/{team}/{f}", {})
         got = {k: server.ticket_private(k) for k in ("FXA-1", "fxa-1", "CRW-1", "FXA-2", "EX-1", "SEC-1", "NONE-9")}
-        self.assertEqual(got, {"FXA-1": False, "fxa-1": False, "CRW-1": False, "FXA-2": True, "EX-1": False, "SEC-1": True, "NONE-9": True})
-        self.assertEqual((self.hub.private_key("FXA-1"), self.hub.private_key("SEC-1")), (False, True))
+        self.assertEqual(got, {"FXA-1": False, "fxa-1": False, "CRW-1": False, "FXA-2": True, "EX-1": False, "SEC-1": False, "NONE-9": True})
+        self.assertEqual((self.hub.private_key("FXA-1"), self.hub.private_key("SEC-1"), self.hub.private_key("NONE-9")), (False, False, True))
 
     def test_a_secret_teams_prs_in_the_stats(self):
         records(example={}, **{"example-secret": {"secret": True}})
         pr = lambda team, n: {"n": n, "team": team, "repo": "o/r", "title": "t", "key": "EX-1", "jira": {"assignee": "Sam"}, "by": "sam", "state": "MERGED"}
         stats = {"rows": [], "prs": [pr("fxa", 1), pr("example", 2), pr("example-secret", 3)]}
         got = server.stats_for(stats, False)["prs"]
-        self.assertEqual([(p["n"], p["title"], p["key"], p["jira"], p["by"]) for p in got], [(1, "t", "EX-1", {"assignee": "Sam"}, "sam"), (2, "t", "EX-1", {"assignee": "Sam"}, "sam")])
+        self.assertEqual([p["n"] for p in got], [1, 2, 3])  # a secret team only routes tickets: its PRs show
         self.assertEqual(server.stats_for(stats, True), stats)
-        self.assertEqual(len(stats["prs"]), 3)  # the shared copy is not changed
         frame = {"base": "a", "etag": "b", "prs": stats["prs"]}
-        self.assertEqual([p["n"] for p in self.hub.view("stats", frame, {}, USER)["prs"]], [1, 2])
-        self.assertEqual(len(self.hub.view("stats", frame, {}, ADMIN)["prs"]), 3)
+        self.assertEqual([p["n"] for p in self.hub.view("stats", frame, {}, USER)["prs"]], [1, 2, 3])
         frame = {"base": "a", "etag": "b", "rows_add": [{"key": "SEC-1", "profile": "example-secret"}, {"key": "EX-1", "profile": "example"}]}
-        self.assertEqual([r["key"] for r in self.hub.view("stats", frame, {}, USER)["rows_add"]], ["EX-1"])
+        self.assertEqual([r["key"] for r in self.hub.view("stats", frame, {}, USER)["rows_add"]], ["SEC-1", "EX-1"])
         self.assertEqual(self.hub.view("stats", frame, {}, ADMIN), frame)
+        llm = {"base": "a", "etag": "b", "llm": {"runs": [1], "run_models": [2], "days": [3]}}
+        self.assertEqual(self.hub.view("stats", llm, {}, USER)["llm"], {"days": [3]})  # no cost per run
 
-    def test_a_secret_teams_errors_and_runners_on_the_stream(self):
+    def test_errors_and_runners_on_the_stream(self):
         records(example={}, **{"example-secret": {"secret": True}})
         e = {"sig": "s", "message": "the text", "log": "l", "keys": ["agent-x1"], "last_key": "agent-x1", "resolved": None}
+        n = dict(e, keys=["agent-x2"], last_key="agent-x2")
         write(f"{TMP}/sessions/agent-x1.json", {"key": "agent-x1", "profile": "example-secret"})
-        hidden, whole = dict(e, message=server.ERROR_HIDDEN, log=None, keys=[]), dict(e)
-        del hidden["last_key"], whole["last_key"]
-        state = {"feeds": {"agents": {"name": "agents", "fetched_at": None, "data": {"sessions": [], "runners": [{"key": "NONE-9"}]}}}, "sessions": [], "errors": [e], "flow": []}
-        for v, row, n in ((USER, hidden, 0), (ADMIN, whole, 1)):
+        write(f"{TMP}/sessions/agent-x2.json", {"key": "agent-x2", "profile": "example", "watch_narrow": "1"})
+        whole, wn, hidden = dict(e), dict(n), dict(n, message=server.ERROR_HIDDEN, log=None, keys=[])
+        for r in (whole, wn, hidden):
+            del r["last_key"]
+        # A secret team's error shows to all; a narrowed session's and a runner of no known team's ticket do not.
+        state = {"feeds": {"agents": {"name": "agents", "fetched_at": None, "data": {"sessions": [], "runners": [{"key": "NONE-9"}]}}}, "sessions": [], "errors": [e, n], "flow": []}
+        for v, rows, k in ((USER, [whole, hidden], 0), (ADMIN, [whole, wn], 1)):
             snap = self.hub.snapshot(state, v)
-            self.assertEqual((snap["errors"], len(snap["feeds"]["agents"]["data"]["runners"])), ([row], n))
-            self.assertEqual(self.hub.view("delta", {"tbl": "errors", "rows": [e], "deleted": []}, {}, v)["rows"], [row])
+            self.assertEqual((snap["errors"], len(snap["feeds"]["agents"]["data"]["runners"])), (rows, k))
+            self.assertEqual(self.hub.view("delta", {"tbl": "errors", "rows": [e, n], "deleted": []}, {}, v)["rows"], rows)
 
     def test_a_narrowed_session_and_an_agents_reply_are_private(self):
         records(example={})
@@ -728,10 +732,10 @@ class Http(unittest.TestCase):
 
 
 class TeamAdminReads(unittest.TestCase):
-    """A secret team's own record admin reads its tail, media, cost, runs and Watch; other viewers still do not."""
+    """A secret team only routes tickets: any viewer reads its tail, media, cost and runs; Watch follows its access."""
     def setUp(self):
         self.hub = reset_server()
-        write(f"{TMP}/teams/example-secret.json", {"admins": [{"email": "sec@example.com"}]})
+        write(f"{TMP}/teams/example-secret.json", {"admins": [{"email": "sec@example.com"}], "people": [{"email": "secmem@example.com"}]})
         write(f"{TMP}/teams/crew.json", {"admins": [{"email": "crew@example.com"}]})
         write(f"{TMP}/teams/example.json", {"people": [{"email": "mem@example.com"}]})
         write(f"{TMP}/sessions/agent-sec1.json", {"key": "agent-sec1", "profile": "example-secret", "state": "ended", "routine_run": True, "routine_name": "Nightly"})
@@ -746,14 +750,15 @@ class TeamAdminReads(unittest.TestCase):
     def get(self, path, user):
         return testkit.request(BASE + path, headers=testkit.sig(user, "GET", path.split("?")[0]) if user else {})[0]
 
-    def test_the_secret_teams_admin_reads_and_others_do_not(self):
+    def test_every_viewer_reads_a_secret_teams_session(self):
         for path in ("/api/tail?key=agent-sec1", "/api/media?key=agent-sec1&name=a.png", "/api/history?key=agent-sec1", "/api/usage?run=agent-sec1"):
             got = {u: self.get(path, u) for u in ("sec@example.com", "admin@example.com", "crew@example.com", "user@example.com", None)}
-            self.assertEqual(got, {"sec@example.com": 200, "admin@example.com": 200, "crew@example.com": 403, "user@example.com": 403, None: 403}, path)
+            self.assertEqual(got, {"sec@example.com": 200, "admin@example.com": 200, "crew@example.com": 200, "user@example.com": 200, None: 200}, path)
 
     def test_watch_follows_the_teams_own_access(self):
-        secret = {u: self.get("/api/watch/events?thread=C1:1.2", u) for u in ("sec@example.com", "admin@example.com", "crew@example.com", "mem@example.com")}
-        self.assertEqual(secret, {"sec@example.com": 200, "admin@example.com": 200, "crew@example.com": 403, "mem@example.com": 403})
+        # Not open, as no secret team can be: its own people watch, also a member who is not an admin.
+        secret = {u: self.get("/api/watch/events?thread=C1:1.2", u) for u in ("sec@example.com", "secmem@example.com", "admin@example.com", "crew@example.com", "mem@example.com")}
+        self.assertEqual(secret, {"sec@example.com": 200, "secmem@example.com": 200, "admin@example.com": 200, "crew@example.com": 403, "mem@example.com": 403})
         gated = {u: self.get("/api/watch/events?thread=C1:3.4", u) for u in ("mem@example.com", "admin@example.com", "user@example.com", None)}
         self.assertEqual(gated, {"mem@example.com": 200, "admin@example.com": 200, "user@example.com": 403, None: 403})
 
@@ -762,15 +767,14 @@ class TeamAdminReads(unittest.TestCase):
         server.STATS = feed("stats", {"rows": [{"at": at, "src": "slack", "key": "agent-sec1", "profile": "example-secret", "usd": 1}]})
         runs = lambda u: json.loads(testkit.request(BASE + "/api/runs/recent", headers=testkit.sig(u, "GET", "/api/runs/recent"))[2])["runs"]
         self.assertEqual([(r["key"], r["title"], r["usd"]) for r in runs("sec@example.com")], [("agent-sec1", "Nightly run", 1)])
-        self.assertEqual(runs("crew@example.com"), [])
+        self.assertEqual([(r["key"], r["title"], r["routine"]) for r in runs("crew@example.com")], [("", "Scheduled run", True)])  # a routine's gate, not a secret one
 
-    def test_overview_drops_a_secret_teams_rows_for_a_non_admin(self):
+    def test_overview_keeps_a_secret_teams_rows_for_a_non_admin(self):
         at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         server.STATS = feed("stats", {"rows": [{"at": at, "src": "pipeline", "profile": p} for p in ("example", "example-secret")], "prs": []})
         teams = lambda u: [r[5] for r in json.loads(testkit.request(BASE + "/api/overview", headers=testkit.sig(u, "GET", "/api/overview") if u else {})[2])["rows"]]
         self.assertEqual(teams("admin@example.com"), ["example", "example-secret"])
-        self.assertEqual(teams(None), ["example"])  # not the admin's cached copy
-        self.assertEqual(teams("admin@example.com"), ["example", "example-secret"])
+        self.assertEqual(teams(None), ["example", "example-secret"])
 
 
 BASE = testkit.start(server.Handler)

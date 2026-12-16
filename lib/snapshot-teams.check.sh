@@ -32,13 +32,14 @@ def get(admin):
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read().decode())["teams"]
 v, a = get(False), get(True)
-check("a viewer sees every team but the secret team", ["priv", "pub"], sorted(v))
+check("a viewer sees every team, the secret team included (it only routes tickets)", ["priv", "pub", "sec"], sorted(v))
+check("a viewer gets the secret team's snapshot in full", "secret topic", v["sec"]["snapshot"]["inflight"][0]["summary"])
 check("a viewer gets any other team in full", ("secret topic", "o/PRIV"), (v["priv"]["snapshot"]["inflight"][0]["summary"], v["priv"]["snapshot"]["team"]["repo"]))
 check("a viewer does not see a team's ticket that its own state folder marks secured", ["PUB-4"], [i["key"] for i in v["pub"]["snapshot"]["inflight"]])
 check("a team admin sees every team in full, the secret team included", (["priv", "pub", "sec"], "secret topic", 2),
       (sorted(a), a["sec"]["snapshot"]["inflight"][0]["summary"], len(a["pub"]["snapshot"]["inflight"])))
 server.TEAM_FEEDS["sec"].data = None
-check("a secret team that has not loaded yet is still left out for a viewer", False, "sec" in get(False))
+check("a secret team that has not loaded yet shows for a viewer with no snapshot", None, get(False)["sec"]["snapshot"])
 server.TEAM_FEEDS["pub"].data, server.TEAM_FEEDS["pub"].error = None, "Jira did not answer"
 check("a team whose read failed says so, with no snapshot (the page shows unknown)", (None, "Jira did not answer"), (get(False)["pub"]["snapshot"], get(False)["pub"]["error"]))
 sys.exit(fail)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of /api/runs/recent: order, outcomes, PR links, a secured ticket, a secret team's runs.
+# Offline check of /api/runs/recent: order, outcomes, PR links, a secured ticket, a secret team's runs (shown to all).
 set -u
 T=$(mktemp -d "${TMPDIR:-/tmp}/runs-recent.XXXXXX"); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/state" "$T/sess"; : > "$T/state/FXA-3.secured-noted"; printf 'Why does sync fail?\nmore\n' > "$T/sess/agent-aaaa11.prompt.md"
@@ -43,35 +43,35 @@ try:
 except Exception as e:
     print(f"FAIL /api/runs/recent: {e}"); sys.exit(1)
 by = {r["key"]: r for r in b["runs"]}
-check("newest first, 7 days, a non-admin does not see the secret team's run", ["", "agent-aaaa11", "FXA-3", "FXA-2", "FXA-1"], [r["key"] for r in b["runs"]])
+check("newest first, 7 days, a non-admin sees the secret team's run (it only routes tickets)", ["", "PRIV-1", "agent-aaaa11", "FXA-3", "FXA-2", "FXA-1"], [r["key"] for r in b["runs"]])
 check("a pipeline run with a merged PR", ("pr", 11, "merged", "https://github.com/mozilla/fxa/pull/11", "fix(auth): one"),
       tuple(by["FXA-1"][k] for k in ("outcome", "pr_number", "pr_state", "pr_url", "title")))
 check("a pipeline run with no PR, titled from the queue", ("no_pr", None, "Two"), tuple(by["FXA-2"][k] for k in ("outcome", "pr_url", "title")))
 check("a secured ticket shows no title and no PR", ("Secured ticket", None, None), tuple(by["FXA-3"][k] for k in ("title", "pr_url", "pr_number")))
 check("a Slack session: the request's first line, answered", ("Why does sync fail?", "answered", "fxa"), tuple(by["agent-aaaa11"][k] for k in ("title", "outcome", "team")))
 check("a routine's session: a non-admin sees no prompt and no key", ("Scheduled run", ""), (b["runs"][0]["title"], b["runs"][0]["key"]))
-check("a team admin sees the routine's prompt", "Review the private commits", server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, True)[0]["title"])
+check("a team admin sees the routine's prompt", "Review the private commits", server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", True)[0]["title"])
 # A routine named in its record is titled by that name: every run's prompt starts with the same schedule preamble.
 json.dump({"key": "agent-rout01", "routine_run": 7, "routine_name": "Code review"}, open(t + "/sess/agent-rout01.json", "w"))
-check("a named routine run is titled by its routine, not its prompt's first line", "Code review run", server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, True)[0]["title"])
+check("a named routine run is titled by its routine, not its prompt's first line", "Code review run", server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", True)[0]["title"])
 json.dump({"key": "agent-rout01", "routine_run": 7}, open(t + "/sess/agent-rout01.json", "w"))
 check("a pass is left out: the system card shows passes", False, "pass" in by)
 check("limit", 2, len(get("/api/runs/recent?limit=2")["runs"]))
 check("days=30 takes the older run", "FXA-9", get("/api/runs/recent?days=30&limit=100")["runs"][-1]["key"])
-check("an admin sees the secret team's run", True, any(r["key"] == "PRIV-1" for r in server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False)))
+check("the secret team's run keeps its title and PR for a non-admin", ("pr", "PRIV-1", "secret-team"), tuple(by["PRIV-1"][k] for k in ("outcome", "title", "team")))
 e = get("/api/runs/recent?ended=1&limit=100")["runs"]
-check("ended=1: ended pipeline and Slack runs, newest end first, the secret team's run still hidden", ["FXA-1", "agent-aaaa11"], [r["key"] for r in e])
-check("ended=1: the Slack run's where, boot, memory, stop and end", ("firecracker", 38, 6144, "idle", int(now - 200), False), tuple(e[1][k] for k in ("where", "boot_s", "mem_mb", "stop", "end", "routine")))
-check("a routine run in ended mode keeps its gate: no prompt, no key, routine true", ("Scheduled run", "", True), (lambda x: (x["title"], x["key"], x["routine"]))(server.recent_runs(rows + [dict(next(r for r in rows if r["key"] == "agent-rout01"), end=int(now - 10))], snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, False, True)[0]))
+check("ended=1: ended pipeline and Slack runs, newest end first, the secret team's run too", ["PRIV-1", "FXA-1", "agent-aaaa11"], [r["key"] for r in e])
+check("ended=1: the Slack run's where, boot, memory, stop and end", ("firecracker", 38, 6144, "idle", int(now - 200), False), tuple(e[2][k] for k in ("where", "boot_s", "mem_mb", "stop", "end", "routine")))
+check("a routine run in ended mode keeps its gate: no prompt, no key, routine true", ("Scheduled run", "", True), (lambda x: (x["title"], x["key"], x["routine"]))(server.recent_runs(rows + [dict(next(r for r in rows if r["key"] == "agent-rout01"), end=int(now - 10))], snap, int(now), 20, 7, t + "/state", t + "/sess", False, True)[0]))
 check("a run with no end: end from at", int(now - 500), by["FXA-2"]["end"])
 check("a routine run for a non-admin sends no team, cost, minutes or stop reason", ("", None, None, None), (lambda x: (x["team"], x["usd"], x["min"], x["stop"]))(b["runs"][0]))
 many = rows + [{"at": iso(10 + i), "src": "slack", "key": f"agent-zz{i:04d}", "kind": "session", "usd": 0.1, "min": 1, "end": int(now - 10 - i), "profile": "fxa"} for i in range(120)]
-s = server.recent_runs(many, snap, int(now), 100, 7, t + "/state", t + "/sess", lambda team: False, True, True, "pipeline")
+s = server.recent_runs(many, snap, int(now), 100, 7, t + "/state", t + "/sess", True, True, "pipeline")
 check("src=pipeline filters before the limit: 120 newer Slack runs do not push the pipeline runs out", ["PRIV-1", "FXA-1"], [r["key"] for r in s])
-check("src=routine keeps only routine runs", [True], [r["routine"] for r in server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, True, False, "routine")])
-check("the route passes src", ["FXA-1"], [r["key"] for r in get("/api/runs/recent?ended=1&src=pipeline&limit=100")["runs"]])
+check("src=routine keeps only routine runs", [True], [r["routine"] for r in server.recent_runs(rows, snap, int(now), 20, 7, t + "/state", t + "/sess", True, False, "routine")])
+check("the route passes src", ["PRIV-1", "FXA-1"], [r["key"] for r in get("/api/runs/recent?ended=1&src=pipeline&limit=100")["runs"]])
 fx = [{"at": iso(120), "src": "depfix", "key": "agent-fix001", "end": int(now - 30), "kind": "session", "usd": 0.7, "min": 6, "pr": False, "prn": None, "stop": "done", "profile": "fxa"}]
-rr = lambda admin, ended=False, src=None: server.recent_runs(fx, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, admin, ended, src)
+rr = lambda admin, ended=False, src=None: server.recent_runs(fx, snap, int(now), 20, 7, t + "/state", t + "/sess", admin, ended, src)
 check("a dependency fix for a team admin: its PR, trigger and actor", ("Dependency fix: #90001 (label by octo-example)", 90001, "label", "octo-example", "https://github.com/mozilla/fxa/pull/90001", "agent-fix001", 0.7),
       (lambda x: (x["title"], x["pr_number"], x.get("fix_trigger"), x.get("fix_actor"), x["pr_url"], x["key"], x["usd"]))(rr(True)[0]))
 check("a dependency fix for a non-admin: only that it ran, with no PR, team, cost or fix fields", ("Dependency fix", "", None, "", None, None, "depfix", True),
@@ -84,7 +84,7 @@ envs = []
 def fake_run(args, **kw): calls.append(args); envs.append((kw.get("env") or {}).get("FXA_PIPELINE")); return Done()
 real_run, server.subprocess.run = server.subprocess.run, fake_run
 st = [{"at": iso(110), "src": "pipeline", "key": "STOR-460", "end": int(now - 20), "kind": "fix", "usd": 3.6, "min": 33, "pr": True, "prn": 2707, "prr": "mozilla-services/syncstorage-rs", "profile": "sync-storage"}]
-sr = lambda: server.recent_runs(st, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, True)[0]
+sr = lambda: server.recent_runs(st, snap, int(now), 20, 7, t + "/state", t + "/sess", True)[0]
 import time as _t
 def settle():
     for _ in range(100):
@@ -100,7 +100,7 @@ check("gh asks with the run's own team's App token", ["sync-storage"], envs)
 class Denied: stdout = ""
 server.subprocess.run = lambda args, **kw: (calls.append(args), Denied())[1]
 priv = [dict(st[0], key="PRIV-9", prn=345, prr="mozilla/fxa-private", profile="fxa-private")]
-pr = lambda at: server.recent_runs(priv, snap, at, 20, 7, t + "/state", t + "/sess", lambda team: False, True)[0]
+pr = lambda at: server.recent_runs(priv, snap, at, 20, 7, t + "/state", t + "/sess", True)[0]
 calls.clear(); pr(int(now)); settle(); pr(int(now) + 60); settle()
 check("a failed lookup (a repo gh cannot read) is not asked again for 10 min", 1, len(calls))
 pr(int(now) + 601); settle()
@@ -112,7 +112,7 @@ server.STATE_ROOT = t + "/teams-state"
 check("another team's secured ticket shows no title and no PR, from its own state folder", ("Secured ticket", None), (lambda x: (x["title"], x["pr_number"]))(sr()))
 # A team's run with no PR: its own team's snapshot names it, and another team's snapshot does not.
 nopr = [{"at": iso(105), "src": "pipeline", "key": "STOR-776", "end": int(now - 15), "kind": "fix", "usd": 1, "min": 5, "pr": False, "profile": "sync-storage"}]
-tr = lambda snaps: server.recent_runs(nopr, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, True, False, None, snaps)[0]["title"]
+tr = lambda snaps: server.recent_runs(nopr, snap, int(now), 20, 7, t + "/state", t + "/sess", True, False, None, snaps)[0]["title"]
 check("a team's run with no PR takes its title from its team's snapshot", "Use the postgres tokenserver", tr({"sync-storage": {"inflight": [{"key": "STOR-776", "summary": "Use the postgres tokenserver"}]}}))
 check("another team's snapshot does not name it", "STOR-776", tr({"fxa-private": {"inflight": [{"key": "STOR-776", "summary": "Secret words"}]}}))
 server.STATS.data = None

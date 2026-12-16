@@ -57,7 +57,7 @@ def overview_slice(stats, now=None, admin=True):
     """The Overview's part of /api/stats: the last 180 days of rows with only the fields it reads,
     the merged PR times, and the LLM days and per-model totals. The page groups rows by its own
     local day, so this sends rows, not sums. The cutoff moves once a UTC day, so the ETag holds.
-    A non-admin gets it from stats_for: no secret team's rows."""
+    A non-admin gets it from stats_for: no cost per run."""
     day = int((now if now is not None else time.time()) // 86400)
     hit = _OVERVIEW.get(admin)
     if hit and hit[0] is stats and hit[1] == day:
@@ -376,9 +376,9 @@ def snap_titles(snap):
     return titles
 
 
-def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=False, ended=False, src_only=None, team_snaps=None):
+def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, admin=False, ended=False, src_only=None, team_snaps=None):
     """The newest runs of the stats feed's rows, with a title and an outcome each.
-    Titles and PR numbers come from the snapshot; a secured ticket shows no title or PR; hide(team) drops a run.
+    Titles and PR numbers come from the snapshot; a secured ticket shows no title or PR.
     ended: only pipeline and Slack runs that ended, newest end first (the Sandboxes page's Recently completed).
     src_only: pipeline, slack or routine (a Slack run of a routine), applied before the limit.
     team_snaps: each other pipeline team's snapshot; a team's run takes its title only from its own team's.
@@ -409,7 +409,7 @@ def recent_runs(rows, snap, now, limit, days, state_dir, sess_dir, hide, admin=F
     for r in sorted(pick, key=(lambda r: r["end"]) if ended else (lambda r: r["at"]), reverse=True):
         team = r.get("profile") or "fxa"
         # Passes are frequent and would fill the list.
-        if hide(team) or r.get("src") == "pass":
+        if r.get("src") == "pass":
             continue
         src, key, kind = r.get("src"), r.get("key") or "", r.get("kind") or ""
         num = state = None
@@ -745,18 +745,13 @@ def people_rows(rows, old):
     return (out, notes), None
 
 
-# What a narrowed session or a secret team's session keeps from a viewer who is not a team admin: its words and its screen.
+# What a narrowed session keeps from a viewer who is not a team admin: its words and its screen.
 PRIVATE_FIELDS = ("request", "media", "last_text", "last_tool", "last_say", "last_error", "wrap_reply", "summary")
 
 
-def team_secret(team):
-    """True when the team's record takes secret tickets (jira.secret)."""
-    return (read_records().get(team) or {}).get("secret") is True
-
-
 def row_private(s):
-    """True when the session is narrowed (a security review, D9) or its team is secret."""
-    return str(s.get("watch_narrow") or "") == "1" or team_secret(s.get("profile") or "fxa")
+    """True when the session is narrowed (a security review, D9). A secret team (jira.secret) only routes tickets."""
+    return str(s.get("watch_narrow") or "") == "1"
 
 
 def session_private(key):
@@ -796,7 +791,7 @@ def session_for(s, admin):
 
 
 def runner_for(r):
-    """A non-admin's copy of a pipeline runner row: None for a secret team's ticket; a secured ticket keeps its stage
+    """A non-admin's copy of a pipeline runner row: None for a ticket of no known team; a secured ticket keeps its stage
     but not what its agent says or changes."""
     why = ticket_access(str(r.get("key") or ""))
     if not why:
@@ -806,7 +801,7 @@ def runner_for(r):
 
 def agents_for(ag, admin):
     """The agents feed for this viewer: each session through session_for; a non-admin gets no runner, instance or
-    slot label of a secret team's ticket."""
+    slot label of a ticket of no known team (fail closed)."""
     if not isinstance(ag, dict):
         return ag
     out = dict(ag, sessions=[session_for(s, admin) for s in ag.get("sessions") or []])
@@ -839,9 +834,9 @@ def ticket_team(key):
 
 def ticket_access(key):
     """Who may see a ticket's run: "" every viewer; "secured" (the pass marked it) its output is a team admin's;
-    "secret" all of it is, as its team is secret or no team's state folder holds it (fail closed)."""
+    "secret" all of it is, as no team's state folder holds it (fail closed)."""
     team, k = ticket_team(key), key.upper()
-    if team is None or (read_records().get(team) or {}).get("secret") is True:
+    if team is None:
         return "secret"
     d = os.path.join(STATE_ROOT, "fxa-ai-fixme" if team == "fxa" else team)
     return "secured" if os.path.exists(os.path.join(d, f"{k}.secured-noted")) else ""
@@ -911,15 +906,12 @@ def sync_team_feeds():
         start.start()
 
 
-def team_snapshot(team, snap, record, admin, state_root):
-    """One team's snapshot for this viewer, or None to leave the team out. A secret team (jira.secret) goes to team
-    admins only; any other team drops the keys its own state folder marks secured (<KEY>.secured-noted)."""
+def team_snapshot(team, snap, admin, state_root):
+    """One team's snapshot for this viewer: a non-admin gets no key its state folder marks secured (<KEY>.secured-noted)."""
     if not isinstance(snap, dict):
         return snap
     if admin:
         return snap
-    if record.get("secret") is True:
-        return None
     gone = lambda i: isinstance(i, dict) and os.path.exists(os.path.join(state_root, team, f"{i.get('key')}.secured-noted"))
     out = dict(snap, **{k: [i for i in snap.get(k) or [] if not gone(i)] for k in SNAP_LISTS if isinstance(snap.get(k), list)})
     if isinstance(snap.get("queue"), dict):
@@ -928,14 +920,11 @@ def team_snapshot(team, snap, record, admin, state_root):
 
 
 def stats_for(data, admin):
-    """The whole stats copy or a live frame for this viewer: a team admin gets all; anyone else gets no run or PR of a
-    secret team, as /api/runs/recent and team_snapshot do, and no cost per run: those are keyed by ticket and session."""
+    """The whole stats copy or a live frame for this viewer: a team admin gets all; anyone else gets no cost per run:
+    those are keyed by ticket and session."""
     if admin or not isinstance(data, dict):
         return data
-    secret, out = {t for t, r in read_records().items() if isinstance(r, dict) and r.get("secret") is True}, dict(data)
-    for part, team in (("rows", "profile"), ("rows_add", "profile"), ("prs", "team")):
-        if isinstance(data.get(part), list):
-            out[part] = [x for x in data[part] if not (isinstance(x, dict) and x.get(team) in secret)]
+    out = dict(data)
     if isinstance(data.get("llm"), dict):
         out["llm"] = {k: v for k, v in data["llm"].items() if k not in ("runs", "run_models")}
     return out
@@ -1649,8 +1638,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "no session in this thread yet"})
             return
         viewer = signed_user(self.headers, "GET", "/api/watch/events", read_hmac_key(), int(time.time()))
-        # A secret team's or a narrowed session: its team's admins only, as on the dashboard.
-        if (team_secret(found[2]) or found[3]) and not admin_for(viewer, found[2]):
+        # A narrowed session: its team's admins only, as on the dashboard.
+        if found[3] and not admin_for(viewer, found[2]):
             self._json(403, {"error": "this session is for team admins only"})
             return
         # A gated team or a gated channel: the team's own people and admins only.
@@ -1846,10 +1835,7 @@ class Handler(BaseHTTPRequestHandler):
                 if f is None:
                     continue
                 t_snap, t_age, t_err, _ = f.read()
-                # A secret team is left out for anyone but a team admin, even before its first read.
-                if recs[t].get("secret") is True and not admin:
-                    continue
-                teams[t] = {"snapshot": team_snapshot(t, t_snap, recs[t], admin, STATE_ROOT), "age_seconds": t_age,
+                teams[t] = {"snapshot": team_snapshot(t, t_snap, admin, STATE_ROOT), "age_seconds": t_age,
                             "error": t_err, "interval": f.interval}
             self._json(200, {
                 "teams": teams,
@@ -1940,12 +1926,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/runs/recent":
             lim, days, ended, src = arg("limit"), arg("days"), arg("ended") == "1", arg("src")
             rows = (STATS.read()[0] or {}).get("rows")
-            # A secret team's runs name its tickets: only a signed admin of that team sees them.
+            # A routine run's details: only a signed admin of its team sees them.
             user = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time()))
             admin = lambda t: admin_for(user, t)
             runs = recent_runs(rows, FULL.read()[0], int(time.time()), min(int(lim), 100) if lim.isdigit() and int(lim) else 20,
                                min(int(days), 90) if days.isdigit() and int(days) else 7, os.path.dirname(ERRORS_FILE), str(SESSION_DIR),
-                               lambda t: (read_records().get(t) or {}).get("secret") is True and not admin(t), admin, ended, src if src in ("pipeline", "slack", "routine") else None,
+                               admin, ended, src if src in ("pipeline", "slack", "routine") else None,
                                {t: f.read()[0] for t, f in list(TEAM_FEEDS.items())})
             self._json(200, {"runs": runs, "error": None if rows is not None else "stats unavailable"})
         elif path == "/api/live":

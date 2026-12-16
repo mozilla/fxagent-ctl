@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Offline check that a narrowed or a secret team's session (history, tail, media, its request and last output in
-# /api/sessions and /api/snapshot) reaches only a signed team admin, nor a secret team's runners, errors and runs.
+# Offline check that a narrowed session (history, tail, media, its request and last output in /api/sessions and
+# /api/snapshot) reaches only a signed team admin, and that a secret team's sessions, runners, errors and runs do not
+# hide: a secret team (jira.secret) only routes tickets.
 #   bash lib/private-reads.check.sh
 set -u
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/private-reads.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
@@ -38,11 +39,12 @@ server.FULL = server.Feed("snapshot", [], 60, 30); server.STATS = server.Feed("s
 run = lambda k: {"name": k.lower(), "key": k, "branch": k.lower(), "stage": "watching", "detail": "d", "diffstat": "1 file", "agent": {"last_text": "out", "last_tool": "t", "num_turns": 3}}
 KEYS = ("FXA-1", "FXA-2", "SEC-1", "NONE-9")   # public, secured, a secret team's, no team's
 runners = {"runners": [run(k) for k in KEYS], "instances": [{"name": "agent-" + k.lower()} for k in KEYS] + [{"name": "agent-agent-sec001"}, {"name": "fxa-answer"}],
-           "pool": [{"slot": "s1", "branch": "fxa-1", "key": "FXA-1", "agent": "fxa-1", "busy": True}, {"slot": "s2", "branch": "sec-1", "key": "SEC-1", "agent": "sec-1", "busy": True}]}
+           "pool": [{"slot": "s1", "branch": "fxa-1", "key": "FXA-1", "agent": "fxa-1", "busy": True}, {"slot": "s2", "branch": "sec-1", "key": "SEC-1", "agent": "sec-1", "busy": True},
+                    {"slot": "s3", "branch": "none-9", "key": "NONE-9", "agent": "none-9", "busy": True}]}
 err = lambda sig, keys, last: {"sig": sig, "source": "session", "kind": "finish_died", "where": "w", "message": "the text", "log": "a.log", "count": 1, "first": "x", "last": "x", "keys": keys,
                                "last_key": last, "resolved": {"at": "x", "note": "a note"}, "status": "open"}
-errs = [err("pub", ["FXA-1", "agent-pub001"], "agent-pub001"), err("sec", ["agent-pub001", "agent-sec001"], "agent-pub001"), err("secured", ["FXA-2"], "FXA-2"), err("last", ["agent-pub001"], None),
-        err("cut", ["agent-pub001"], "agent-sec001")]
+errs = [err("pub", ["FXA-1", "agent-pub001"], "agent-pub001"), err("sec", ["agent-pub001", "agent-sec001"], "agent-sec001"), err("nar", ["agent-pub001", "agent-priv01"], "agent-pub001"),
+        err("secured", ["FXA-2"], "FXA-2"), err("last", ["agent-pub001"], None), err("cut", ["agent-pub001"], "agent-priv01")]
 server.STATS.data, server.STATS.fetched_at = {"rows": [{"key": "FXA-1", "profile": "fxa"}, {"key": "SEC-1", "profile": "secteam", "prn": 5}], "prs": None,
                                               "llm": {"runs": {"SEC-1": 2}, "run_models": {"SEC-1": {}}, "hour_usd": 1}}, time.time()
 server.cached_ctl = lambda *a: json.dumps(errs)
@@ -63,15 +65,17 @@ check("an upper-case key reaches the same session: AGENT-PRIV01 is refused on ta
 check("with no signed user too", [403, 403, 403], codes("agent-priv01"))
 check("a session whose record cannot be read counts as private", 403, get("/api/history?key=agent-none01")[0])
 check("a team admin reads them", [200, 200, 200], codes("agent-priv01", "admin@example.com"))
-check("a secret team's session, not narrowed: 403 for a non-admin", [403, 403, 403], codes("agent-sec001", "other@example.com"))
-check("a secret team's session: a team admin reads it", [200, 200, 200], codes("agent-sec001", "admin@example.com"))
+check("a secret team's session, not narrowed: a non-admin reads it", [200, 200, 200], codes("agent-sec001", "other@example.com"))
 check("a session that is not narrowed is open to any viewer", [200, 200, 200], codes("agent-pub001"))
 s = {r["key"]: r for r in get("/api/sessions?since=1")[1]["rows"]}
 check("/api/sessions: a narrowed session has no request, media or last text for a non-admin", [], [k for k in ("request", "media", "last_text") if k in s["agent-priv01"]])
 check("/api/sessions: a narrowed FxA session (a security review) has no request or wrap-up for a non-admin", [], [k for k in ("request", "wrap_reply") if k in s["agent-nar001"]])
-check("/api/sessions: a secret team's session has no request for a non-admin", None, s["agent-sec001"].get("request"))
+check("/api/sessions: a secret team's session keeps its request for a non-admin", "fix the hole", s["agent-sec001"].get("request"))
+watch = lambda: testkit.request(base + "/api/watch/events?thread=C1:1.1", headers=testkit.sig("other@example.com", "GET", "/api/watch/events"))
 server.watch_session = lambda thread: ("agent-sec001", "stopped", "secteam", False)
-check("a secret team's session: a signed non-admin cannot watch it", 403, get("/api/watch/events?thread=C1:1.1", "other@example.com")[0])
+check("Watch: a secret team's session is not refused as admin-only", False, b"team admins only" in watch()[2])
+server.watch_session = lambda thread: ("agent-priv01", "stopped", "privteam", True)
+check("Watch: a narrowed session is refused to a non-admin as admin-only", (403, True), (lambda r: (r[0], b"team admins only" in r[2]))(watch()))
 check("/api/sessions: a public session and a deleted row are as they were", ("fix the page", True), (s["agent-pub001"]["request"], s["agent-gone01"]["deleted"]))
 check("/api/sessions: an admin sees the request", "fix the secret", {r["key"]: r for r in get("/api/sessions?since=1", "admin@example.com")[1]["rows"]}["agent-priv01"]["request"])
 a = {x["key"]: x for x in get("/api/snapshot")[1]["agents"]["sessions"]}
@@ -87,23 +91,22 @@ check("/api/snapshot: an admin still has them", ("90001", "label", "example-writ
 check("/api/sessions: the same for a non-admin, and an admin keeps them", ([], "example-writer"),
       ([k for k in FIXK if k in s["agent-fix001"]], {r["key"]: r for r in get("/api/sessions?since=1", "admin@example.com")[1]["rows"]}["agent-fix001"].get("fix_actor")))
 g, ga = get("/api/snapshot", "other@example.com")[1]["agents"], get("/api/snapshot", "admin@example.com")[1]["agents"]
-check("/api/snapshot: a non-admin gets the public runner whole, a secured one without its agent's words, and no other",
-      [run("FXA-1"), dict(run("FXA-2"), detail="", diffstat="", agent={"num_turns": 3})], g["runners"])
-check("/api/snapshot: and no instance or slot label of a secret team's ticket", (["agent-fxa-1", "agent-fxa-2", "agent-agent-sec001", "fxa-answer"], [runners["pool"][0], {"slot": "s2", "branch": None, "key": None, "agent": None, "busy": True}]),
-      ([i["name"] for i in g["instances"]], g["pool"]))
+check("/api/snapshot: a non-admin gets the public and the secret team's runner whole, a secured one without its agent's words, and none of no known team",
+      [run("FXA-1"), dict(run("FXA-2"), detail="", diffstat="", agent={"num_turns": 3}), run("SEC-1")], g["runners"])
+check("/api/snapshot: and no instance or slot label of a ticket of no known team", (["agent-fxa-1", "agent-fxa-2", "agent-sec-1", "agent-agent-sec001", "fxa-answer"],
+      runners["pool"][:2] + [{"slot": "s3", "branch": None, "key": None, "agent": None, "busy": True}]), ([i["name"] for i in g["instances"]], g["pool"]))
 check("/api/snapshot: an admin gets every runner, instance and slot", runners, {k: ga[k] for k in runners})
 e, ea = ({r["sig"]: r for r in get("/api/errors", u)[1]} for u in ("other@example.com", "admin@example.com"))
 strip = lambda r: {k: v for k, v in r.items() if k != "last_key"}
-check("/api/errors: a public error is whole for a non-admin", strip(errs[0]), e["pub"])
+check("/api/errors: a public error and a secret team's error are whole for a non-admin", [strip(errs[0]), strip(errs[1])], [e["pub"], e["sec"]])
 check("/api/errors: the others keep their row but no text, log, note or private key", [(server.ERROR_HIDDEN, None, None, k) for k in (["agent-pub001"], [], ["agent-pub001"], ["agent-pub001"])],
-      [(e[s]["message"], e[s]["log"], e[s]["resolved"]["note"], e[s]["keys"]) for s in ("sec", "secured", "last", "cut")])
+      [(e[s]["message"], e[s]["log"], e[s]["resolved"]["note"], e[s]["keys"]) for s in ("nar", "secured", "last", "cut")])
 check("/api/errors: an admin gets every text", [strip(x) for x in errs], list(ea.values()))
-check("/api/stats: a non-admin gets no run of a secret team and no cost per run", ([{"key": "FXA-1", "profile": "fxa"}], {"hour_usd": 1}), tuple(get("/api/stats", "other@example.com")[1][k] for k in ("rows", "llm")))
+check("/api/stats: a non-admin gets a secret team's runs but no cost per run", (server.STATS.data["rows"], {"hour_usd": 1}), tuple(get("/api/stats", "other@example.com")[1][k] for k in ("rows", "llm")))
 check("/api/stats: an admin gets all", server.STATS.data, get("/api/stats", "admin@example.com")[1])
 # A team's record admin reads their own team's private session, and no other team's.
 server.team_record_admins = lambda team: frozenset({"sec@example.com"}) if team == "secteam" else frozenset()
-check("a secret team's record admin reads its session", [200, 200, 200], codes("agent-sec001", "sec@example.com"))
-check("but not another team's narrowed session", [403, 403, 403], codes("agent-priv01", "sec@example.com"))
+check("a team's record admin does not read another team's narrowed session", [403, 403, 403], codes("agent-priv01", "sec@example.com"))
 s = {r["key"]: r for r in get("/api/sessions?since=1", "sec@example.com")[1]["rows"]}
 check("/api/sessions: the record admin gets their team's row whole, and another's redacted", ("fix the hole", None), (s["agent-sec001"].get("request"), s["agent-priv01"].get("request")))
 sys.exit(fail)
