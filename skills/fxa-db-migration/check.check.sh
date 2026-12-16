@@ -33,9 +33,22 @@ reset; git -C "$r" rm -q "$d/fxa/patches/patch-204-203.sql"
 check "a deleted published patch is refused" "1" "$(run | grep -c 'patch-204-203.sql is a published patch')"
 
 reset; good_fxa; echo '{ "level": 206 }' > "$d/fxa/target-patch.json"
-check "a target two past base is refused, with the level it must be" "1" "$(run | grep -c 'it must be 205')"
+check "a target two past base with one pair is refused, naming the missing pair" "1" "$(run | grep -c 'add exactly patch-204-205.sql patch-205-204.sql patch-205-206.sql patch-206-205.sql')"
 reset; good_fxa; rm "$d/fxa/patches/patch-205-204.sql"
-check "a forward with no reverse is refused" "1" "$(run | grep -c 'add exactly patch-204-205.sql and patch-205-204.sql')"
+check "a forward with no reverse is refused" "1" "$(run | grep -c 'add exactly patch-204-205.sql patch-205-204.sql (added')"
+reset; good_fxa; echo '{ "level": 203 }' > "$d/fxa/target-patch.json"
+check "a target below base is refused" "1" "$(run | grep -c 'it must be past')"
+second_fxa() {
+  echo '{ "level": 206 }' > "$d/fxa/target-patch.json"
+  printf "CALL assertPatchLevel('205');\nALTER TABLE c ADD INDEX c_d (d), ALGORITHM=INPLACE, LOCK=NONE;\nUPDATE dbMetadata SET value = '206' WHERE name = 'schema-patch-level';\n" > "$d/fxa/patches/patch-205-206.sql"
+  printf -- "-- ALTER TABLE c DROP INDEX c_d;\n-- UPDATE dbMetadata SET value = '205' WHERE name = 'schema-patch-level';\n" > "$d/fxa/patches/patch-206-205.sql"
+}
+reset; good_fxa; second_fxa
+check "two levels, a column then its index, each with its pair: passes" "|0" "$(run)|$?"
+reset; good_fxa; second_fxa; sed -i.b '/assertPatchLevel/d' "$d/fxa/patches/patch-205-206.sql"; rm -f "$d"/fxa/patches/*.b
+check "the second level follows the pattern too" "1" "$(run | grep -c "patch-205-206.sql must start with CALL assertPatchLevel('205')")"
+reset; good_fxa; second_fxa; printf -- "-- UPDATE dbMetadata SET value = '206' WHERE name = 'schema-patch-level';\n" > "$d/fxa/patches/patch-206-205.sql"
+check "the second reverse goes back to its own level" "1" "$(run | grep -c "patch-206-205.sql must end with the commented line: -- UPDATE dbMetadata SET value = '205'")"
 reset; good_fxa; sed -i.b '/UPDATE dbMetadata/d' "$d/fxa/patches/patch-204-205.sql"; rm -f "$d"/fxa/patches/*.b
 check "a forward that does not end with the level update is refused" "1" "$(run | grep -c "must end with: UPDATE dbMetadata SET value = '205'")"
 reset; good_fxa; sed -i.b '/assertPatchLevel/d' "$d/fxa/patches/patch-204-205.sql"; rm -f "$d"/fxa/patches/*.b

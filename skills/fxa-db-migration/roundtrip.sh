@@ -22,7 +22,7 @@ _reverse_sql() {
 
 main() {
   bash "${here}/check.sh" "$repo" "$base" || { echo "Fix the rules above first." >&2; return 1; }
-  local mb list db old new fwd rev lv
+  local mb list db old new fwd rev lv k f
   mb="$(git -C "$repo" merge-base "$base" HEAD)"
   list="$( { git -C "$repo" diff --name-only --diff-filter=A "$mb" -- "$dbs"; git -C "$repo" ls-files --others --exclude-standard -- "$dbs"; } \
     | sed -nE "s#^${dbs}/([^/]+)/patches/.*#\1#p" | sort -u)"
@@ -30,8 +30,10 @@ main() {
   # A fresh folder: a snapshot from an earlier run must not stand in for this one's.
   rm -rf "$out"; mkdir -p "$out"
   for db in $list; do
-    old="$(git -C "$repo" show "${base}:${dbs}/${db}/target-patch.json" | jq -r .level)" new=$((old + 1))
-    rev="$(ls "${repo}/${dbs}/${db}/patches/" | grep -E "^patch-0*${new}-0*${old}\.sql$")"
+    old="$(git -C "$repo" show "${base}:${dbs}/${db}/target-patch.json" | jq -r .level)"
+    new="$(jq -r .level "${repo}/${dbs}/${db}/target-patch.json")"
+    # Each level's reverse, from the top level down.
+    rev=""; k=$new; while [ "$k" -gt "$old" ]; do rev="${rev} $(ls "${repo}/${dbs}/${db}/patches/" | grep -E "^patch-0*${k}-0*$((k - 1))\.sql$")"; k=$((k - 1)); done
     lv="$(sql level "$db" 2>/dev/null || true)"
     echo "== ${db}: ${old} -> ${new} (the sandbox is at ${lv:-no schema})"
     # At the old level: the schema before, to compare the reverse with.
@@ -39,7 +41,7 @@ main() {
     (cd "$repo" && node packages/db-migrations/bin/patcher.mjs > "${out}/patcher-1.log" 2>&1) || { tail -20 "${out}/patcher-1.log"; echo "FAIL ${db}: the forward patch failed."; ok=0; continue; }
     [ "$(sql level "$db")" = "$new" ] || { echo "FAIL ${db}: after the patcher, the level is $(sql level "$db"), not ${new}."; ok=0; continue; }
     sql snapshot "$db" > "${out}/${db}-after.sql"
-    _reverse_sql "${repo}/${dbs}/${db}/patches/${rev}" > "${out}/${db}-reverse.sql"
+    for f in $rev; do _reverse_sql "${repo}/${dbs}/${db}/patches/${f}"; done > "${out}/${db}-reverse.sql"
     sql exec "$db" "${out}/${db}-reverse.sql" || { echo "FAIL ${db}: the reverse patch failed. Its SQL, as run: ${out}/${db}-reverse.sql"; ok=0; continue; }
     [ "$(sql level "$db")" = "$old" ] || { echo "FAIL ${db}: after the reverse, the level is $(sql level "$db"), not ${old}."; ok=0; continue; }
     sql snapshot "$db" > "${out}/${db}-reversed.sql"

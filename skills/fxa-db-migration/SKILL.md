@@ -21,6 +21,8 @@ Production runs each migration by hand, and the host refuses a push that breaks 
      `-- `, ending with the commented `-- UPDATE dbMetadata SET value = 'N' ...`. Write prose in it as
      `-- -- text`, so the round trip can tell prose from SQL.
 3. Set `target-patch.json` to `N+1`. Never edit or delete a published patch: add a new one.
+   An index goes in its own patch: add it as the next level (`patch-(N+1)-(N+2).sql` and its reverse,
+   `target-patch.json` at `N+2`) in the same PR, so ops can time and run the index build on its own.
 4. A new version of a stored procedure keeps the old one; the next patch drops it (the README says why).
    Prefer a change that the running release tolerates: add a nullable column, not a rename. Say in the
    forward patch's comment why the change is safe for rows that production already has.
