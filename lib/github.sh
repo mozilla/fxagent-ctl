@@ -417,25 +417,11 @@ team_login_map() {
   awk -F'\t' '$0 !~ /^#/ && $2 ~ /^[A-Za-z0-9-]+$/ { print $3 "\t" $2 }' "${PIPE_STATE_DIR:-}/reporters.tsv" 2>/dev/null || true
 }
 
-# gh_admin_logins   The GitHub logins of the team's admins: the repo's admins on GitHub (cached),
-# and each admin email in the team record mapped to a login.
-# An unmapped admin has no login; never guess one.
+# gh_admin_logins   The GitHub logins of the team's admins: each admin in the team record mapped to a login.
+# Only the team record grants admin, never a GitHub role on the repo. An unmapped admin has no login; never guess one.
 gh_admin_logins() {
   local rec="${FXA_TEAMS_DIR:-}/${PIPE_PROFILE:-}.json"
-  # Per repo: a team that changes its repo must not trust the old repo's admins.
-  local cache="${PIPE_STATE_DIR:-}/repo-admins.$(printf '%s' "${PIPE_REPO_SLUG:-}" | tr / _).txt" got="" now
-  { if [ -n "${PIPE_REPO_SLUG:-}" ] && [ -n "${PIPE_STATE_DIR:-}" ]; then
-      now="$(date +%s)"
-      # A failed read keeps the last list: an empty cache would drop every admin until the next read.
-      # A backoff before the next try: a repo that refuses the read must not cost a read each pass.
-      if { [ ! -f "$cache" ] || [ $(( now - $(_mtime "$cache" 2>/dev/null || echo 0) )) -ge 86400 ]; } \
-         && [ $(( now - $(_mtime "${cache}.tried" 2>/dev/null || echo 0) )) -ge 3600 ]; then
-        got="$(gh api "repos/${PIPE_REPO_SLUG}/collaborators?permission=admin&per_page=100" --paginate --jq '.[].login' 2>/dev/null)" \
-          && [ -n "$got" ] && printf '%s\n' "$got" > "$cache" || touch "${cache}.tried"
-      fi
-      cat "$cache" 2>/dev/null || true
-    fi
-    # The first row for an email wins, so a person's own row beats the fallback.
+  { # The first row for an email wins, so a person's own row beats the fallback.
     [ -f "$rec" ] && jq -r '(.admins[]?.email // empty), (.people[]? | select(.admin == true) | .email // empty)' "$rec" 2>/dev/null | tr '[:upper:]' '[:lower:]' \
       | awk -F'\t' 'NR == FNR { a[$0] = 1; next } { e = tolower($1) } (e in a) && !(e in s) { s[e] = 1; print $2 }' - <(team_login_map)
     # A person marked admin names their own login, with or without an email.
