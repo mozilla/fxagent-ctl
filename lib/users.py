@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import team_record  # noqa: E402
 
 EMAIL = team_record.EMAIL
-FIELDS = {"name": re.compile(r"^[^\x00-\x1f]{0,80}$"), "slack": team_record.USER, "github": team_record.GH_LOGIN,
+FIELDS = {"name": re.compile(r"^[^\x00-\x1f]{0,80}$"), "slack": team_record.USER, "slack_dev": team_record.USER, "github": team_record.GH_LOGIN,
           "google": EMAIL, "status": re.compile(r"^(active|disabled)$")}
 ROLES = ("operator", "viewer")
 
@@ -52,7 +52,7 @@ def grants(folder):
 
 def cmd_list(folder):
     g, idents = grants(folder)
-    rows = {r["email"]: dict(r) for r in db().execute("SELECT email, name, slack, github, google, status, roles FROM users")}
+    rows = {r["email"]: dict(r) for r in db().execute("SELECT email, name, slack, slack_dev, github, google, status, roles FROM users")}
     out = []
     for who in sorted(set(rows) | set(g)):
         u = rows.get(who) or {"email": who if "@" in who else "", "name": "", "status": "", "roles": "[]",
@@ -66,18 +66,22 @@ def cmd_backfill(folder, write):
     """One user for each email the records name; an email with two Slack users or two GitHub logins, or a Slack user
     or login on two emails, is a conflict that a person settles. Bare Slack users (no email) are listed apart."""
     _, idents = grants(folder)
-    have = {r["email"] for r in db().execute("SELECT email FROM users")}
+    con = db()
+    have = {r["email"] for r in con.execute("SELECT email FROM users")}
+    # A Slack user the dev bot's workspace lists is the user's slack_dev; any other is their live one.
+    dev = {r[0] for r in con.execute("SELECT id FROM slack_users WHERE env = 'dev'")} - {r[0] for r in con.execute("SELECT id FROM slack_users WHERE env = 'live'")}
     users, conflicts, bare = {}, [], sorted(w for w in idents if "@" not in w)
     for email, rows in sorted((w, r) for w, r in idents.items() if "@" in w):
         u = {}
-        for k in ("slack", "github"):
+        rows = [{**r, "slack_dev": r["slack"] if r["slack"] in dev else None, "slack": None if r["slack"] in dev else r["slack"]} for r in rows]
+        for k in ("slack", "slack_dev", "github"):
             vals = sorted({str(r[k]) for r in rows if r[k]}, key=str.lower)
             if len({v.lower() for v in vals}) > 1:
                 conflicts.append({"email": email, "field": k, "values": {r["team"]: r[k] for r in rows if r[k]}})
             elif vals:
                 u[k] = vals[0]
         users[email] = u
-    for k in ("slack", "github"):
+    for k in ("slack", "slack_dev", "github"):
         seen = {}
         for e, u in users.items():
             if u.get(k):

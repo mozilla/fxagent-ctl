@@ -19,6 +19,11 @@ cat > "$FXA_TEAMS_DIR/two.json" <<'EOF'
   { "email": "two@example.com", "slack": "UTWO00002" }, { "email": "dup2@example.com", "slack": "USAME0001" } ] }
 EOF
 py() { python3 -I "$root/lib/users.py" "$@"; }
+# The dev bot's workspace lists UTWO00002, so two@ has one live and one dev Slack user, which is no conflict.
+sqlite3 "$FXA_DB" "INSERT INTO slack_users (env, id, name, handle, email, at) VALUES ('dev', 'UTWO00002', 'Two', 'two', 'two@example.com', 1);"
+b="$(py backfill "$FXA_TEAMS_DIR")"
+check "a dev workspace Slack user goes to slack_dev" '{"slack":"UTWO00001","slack_dev":"UTWO00002"}' "$(jq -c '.add["two@example.com"]' <<< "$b")"
+sqlite3 "$FXA_DB" "DELETE FROM slack_users;"
 b="$(py backfill "$FXA_TEAMS_DIR")"
 check "a dry run adds the clean user and lists the conflicts and bare Slack users, and writes nothing" \
   '["a@example.com"]|2|["UBARE0001"]|0' \

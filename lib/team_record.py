@@ -724,20 +724,21 @@ def users(db=None):
     try:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
         try:
-            rows = con.execute("SELECT email, slack, github, status FROM users").fetchall()
+            rows = con.execute("SELECT email, slack, github, status, slack_dev FROM users").fetchall()
         finally:
             con.close()
     except sqlite3.Error:
         return {}
-    return {e: {"slack": s, "github": g, "status": st} for e, s, g, st in rows}
+    return {e: {"slack": s, "github": g, "status": st, "slack_dev": d} for e, s, g, st, d in rows}
 
 
 def resolve(rec, known):
     """The record joined with the users table: a person's Slack user and GitHub login come from their user row, and
-    a disabled user has no role on the team, in people or in the old admins, access.users and pr.users."""
+    a disabled user has no role on the team, in people or in the old admins, access.users and pr.users. The dev bot
+    reads the same index, so a user with a dev Slack user gets a second row with the same roles."""
     if not known:
         return rec
-    off = {u["slack"] for u in known.values() if u["status"] == "disabled" and u["slack"]}
+    off = {s for u in known.values() if u["status"] == "disabled" for s in (u["slack"], u.get("slack_dev")) if s}
     gone = {e for e, u in known.items() if u["status"] == "disabled"}
     people = []
     for p in rec.get("people") or []:
@@ -749,6 +750,8 @@ def resolve(rec, known):
         if (u and u["status"] == "disabled") or p.get("slack") in off:
             continue
         people.append(p)
+        if u and u.get("slack_dev") and u["slack_dev"] != p.get("slack"):
+            people.append({**p, "slack": u["slack_dev"]})
     out = {**rec, "people": people}
     if "admins" in rec:
         out["admins"] = [a for a in rec["admins"] if isinstance(a, dict) and a.get("slack") not in off and str(a.get("email") or "").lower() not in gone]
@@ -789,7 +792,7 @@ def index(folder, known=None):
                               "repos": [r["slug"] for r in rec.get("repos", []) if isinstance(r, dict) and r.get("slug")],
                               "pending": sorted(rec.get("pending", {}))}
     # The bot answers none of these, whatever its env lists say.
-    return {"schema": 1, "teams": teams, "disabled": sorted(u["slack"] for u in known.values() if u["status"] == "disabled" and u["slack"])}
+    return {"schema": 1, "teams": teams, "disabled": sorted(s for u in known.values() if u["status"] == "disabled" for s in (u["slack"], u.get("slack_dev")) if s)}
 
 
 def load(path):

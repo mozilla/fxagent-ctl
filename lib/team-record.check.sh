@@ -100,6 +100,8 @@ ix() { FXA_DB="$D" FXA_RESERVED_TEAMS= python3 -I "$root/lib/team_record.py" ind
 check "an empty users table leaves the index as it was" '[["UOLDADM01","UROWA0001","UOFF00001"],["UOFF00001","UKEEP0001"],["UOFF00001"]]' "$(ix)"
 sqlite3 "$D" "INSERT INTO users (email, slack, status, at, actor) VALUES ('a@example.com', 'UUSERA001', 'active', 1, 't'), ('off@example.com', 'UOFF00001', 'disabled', 1, 't'), ('old@example.com', NULL, 'disabled', 1, 't');"
 check "a user row gives its Slack user; a disabled user leaves admins, access.users and pr.users, by email or Slack user" '[["UUSERA001"],["UKEEP0001"],[]]' "$(ix)"
+sqlite3 "$D" "UPDATE users SET slack_dev = 'UDEVA0001' WHERE email = 'a@example.com';"
+check "a user's dev Slack user gets the same roles, for the dev bot that reads the same index" '["UUSERA001","UDEVA0001"]' "$(ix | jq -c '.[0]')"
 check "the index lists the disabled Slack users for the bot" '["UOFF00001"]' "$(FXA_DB="$D" FXA_RESERVED_TEAMS= python3 -I "$root/lib/team_record.py" index "$U" | jq -c .disabled)"
 check "no store gives the stored record" '["UOLDADM01","UROWA0001","UOFF00001"]' "$(FXA_DB="$tmp/none.db" FXA_RESERVED_TEAMS= python3 -I "$root/lib/team_record.py" index "$U" | jq -c '.teams.crew.admins')"
 check "an approved egress host that takes data out is refused, with its subdomains; a normal one is fine" "1|1|0" \
