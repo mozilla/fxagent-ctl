@@ -2001,7 +2001,8 @@ if __name__ == "__main__":
     AGENTS = Feed("agents", ["--pipeline", PIPELINE, "snapshot", "--agents"], AGENTS_INTERVAL, 180)
     threading.Thread(target=FULL.loop, daemon=True).start()
     # The run logs grow once per run, so this interval is fresh enough; no request waits for a refresh.
-    STATS = Feed("stats", ["--pipeline", PIPELINE, "snapshot", "--stats"], 60, 30)
+    # The build takes 10 to 35 s while runs load the manager, so 30 s failed often.
+    STATS = Feed("stats", ["--pipeline", PIPELINE, "snapshot", "--stats"], 60, 120)
     for f in (FULL, AGENTS, STATS):
         f.gated = True
         GATED.append(f)
