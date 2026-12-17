@@ -173,7 +173,11 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
       # agent-env's NODE_ENV=development puts next/babel in dev mode, and then no suite transforms.
       add "${pre}$p tests" "$p" "NODE_ENV=test npx jest -c jest.config.ts --findRelatedTests $r" ;;
     packages/fxa-content-server)
-      add "${pre}$p tests" "." "echo 'content-server has no unit runner; covered by functional tests (/fxa-functional-local)'" ;;
+      # Mocha unit tests sit beside the server code as <name>.test.js; the rest is covered by functional tests.
+      ct=(); for f in "${code[@]}"; do g="${f#"$p"/}"
+        case "$g" in server/*.test.js) ct+=("$g") ;; server/*.js) [ -f "$p/${g%.js}.test.js" ] && ct+=("${g%.js}.test.js") ;; esac; done
+      if [ "${#ct[@]}" -gt 0 ]; then add "${pre}$p tests" "$p" "NODE_ENV=test npx mocha --reporter spec $(printf '%q ' $(printf '%s\n' "${ct[@]}" | sort -u))"
+      else add "${pre}$p tests" "." "echo 'content-server: no server/<name>.test.js for these files; covered by functional tests (/fxa-functional-local)'"; fi ;;
     packages/functional-tests)
       for f in "${code[@]}"; do case "$f" in *.spec.ts) add "${pre}$p $(basename "$f")" "." "bash ~/.claude/skills/fxa-functional-local/run.sh ${f#packages/functional-tests/}" ;; esac; done ;;
     libs/*|apps/*)
