@@ -605,6 +605,20 @@ def signed_user(headers, method, path, key, now):
     return None if email in disabled_users() and email not in team_admins() else email
 
 
+def users_for(user, rows):
+    """The Users page rows this user may read: all for a platform admin; for a team admin, the people of their
+    teams with only those teams' roles, and no global roles."""
+    if user in team_admins():
+        return rows
+    mine = set(admin_teams(user))
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        teams = {t: v for t, v in (r.get("teams") or {}).items() if t in mine}
+        if teams:
+            out.append({**r, "teams": teams, "roles": []})
+    return out
+
+
 _DISABLED = [0.0, frozenset()]
 
 
@@ -1195,6 +1209,33 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return user
 
+    def _user_write(self, path, email):
+        """POST /api/users/<email> {name, github, google, status, roles}: a platform admin adds or changes a user. The
+        Slack user comes from Slack by the email, never from the client; a new user with no Slack match is refused."""
+        user = self._admin("POST", path)
+        if not user:
+            return
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            self._json(415, {"error": "send JSON"})
+            return
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}") if 0 <= n <= 8192 else None
+        except ValueError:
+            body = None
+        email = email.strip().lower()
+        if not isinstance(body, dict) or not EMAIL.fullmatch(email):
+            self._json(400, {"error": "send {name, github, google, status, roles} for an email, at most 8 KB"})
+            return
+        fields = {k: body[k] for k in ("name", "github", "google", "status", "roles") if k in body}
+        if body.get("lookup") is True or email not in team_record.users():
+            slack, why = slack_lookup(email)
+            if not slack:
+                self._json(400, {"error": f"no Slack user for {email}: {why}"})
+                return
+            fields["slack"] = slack
+        self._team_ctl(user, ["set", email, None], fields, cmd="users")
+
     def _signed(self, method, path):
         """The signed user of this request, whoever it is, or None once the refusal is sent."""
         user = signed_user(self.headers, method, path, read_hmac_key(), int(time.time()))
@@ -1655,6 +1696,10 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             self._people("POST", path, m.group(1))
             return
+        m = re.fullmatch(r"/api/users/([^/]{3,254})", path)
+        if m:
+            self._user_write(path, unquote(m.group(1)))
+            return
         if path.startswith("/api/teams"):
             self._team_write(path)
             return
@@ -1743,6 +1788,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/team-admin":
             user = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time()))
             self._json(200, {"user": user, "admin": bool(user and user in team_admins()), "teams": admin_teams(user) if user else []})
+            return
+        # The Users page: a platform admin reads every user; a team admin, the people of the teams they admin.
+        if path == "/api/users":
+            user = self._admin("GET", path, team="*")
+            if user:
+                self._team_ctl(user, ["list"], read=True, cmd="users", post=lambda rows: users_for(user, rows))
+            return
+        m = re.fullmatch(r"/api/users/([^/]{3,254})/audit", path)
+        if m:
+            user = self._admin("GET", path)
+            if user:
+                self._team_ctl(user, ["audit", unquote(m.group(1))], read=True, cmd="users")
             return
         # Each team's routine counts and failures for the Teams page: admins only. A store that
         # cannot be read is an error, never an empty summary that would read as "no routines".
