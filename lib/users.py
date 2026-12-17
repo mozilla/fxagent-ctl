@@ -30,9 +30,20 @@ def db():
     return con
 
 
+def slack_emails():
+    """{Slack user: email}: from the users table, then from each bot's Slack workspace list (slack_users)."""
+    con, out = db(), {}
+    for sid, email in con.execute("SELECT id, email FROM slack_users WHERE email != ''"):
+        out.setdefault(sid, email.lower())
+    for email, s, d in con.execute("SELECT email, slack, slack_dev FROM users"):
+        out.update({x: email for x in (s, d) if x})
+    return out
+
+
 def grants(folder):
-    """{email or slack: {team: [roles]}} from every record's people, the old fields folded in."""
-    out, idents = {}, {}
+    """{email or slack: {team: [roles]}} from every record's people, the old fields folded in. A row with no email
+    takes the email its Slack user has in the users table or in Slack."""
+    out, idents, emails = {}, {}, slack_emails()
     for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if not f.endswith(".json") or f == "index.json":
             continue
@@ -42,7 +53,7 @@ def grants(folder):
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
         for p in rec.get("people") or []:
-            who = str(p.get("email") or "").lower() or p.get("slack")
+            who = str(p.get("email") or "").lower() or emails.get(p.get("slack")) or p.get("slack")
             if not who:
                 continue
             out.setdefault(who, {})[f[:-5]] = [r for r in ("admin", "start", "pr") if p.get(r) is True]

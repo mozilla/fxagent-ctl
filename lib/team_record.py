@@ -739,12 +739,14 @@ def resolve(rec, known):
     if not known:
         return rec
     off = {s for u in known.values() if u["status"] == "disabled" for s in (u["slack"], u.get("slack_dev")) if s}
+    by_slack = {s: u for u in known.values() for s in (u["slack"], u.get("slack_dev")) if s}
     gone = {e for e, u in known.items() if u["status"] == "disabled"}
     people = []
     for p in rec.get("people") or []:
         if not isinstance(p, dict):
             continue
-        u = known.get(str(p.get("email") or "").lower())
+        # A row with no email is the user whose Slack user it names.
+        u = known.get(str(p.get("email") or "").lower()) or (None if p.get("email") else by_slack.get(p.get("slack")))
         if u:
             p = {**p, **{k: u[k] for k in ("slack", "github") if u[k]}}
         if (u and u["status"] == "disabled") or p.get("slack") in off:

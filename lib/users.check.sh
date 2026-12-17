@@ -19,6 +19,11 @@ cat > "$FXA_TEAMS_DIR/two.json" <<'EOF'
   { "email": "two@example.com", "slack": "UTWO00002" }, { "email": "dup2@example.com", "slack": "USAME0001" } ] }
 EOF
 py() { python3 -I "$root/lib/users.py" "$@"; }
+# A row with no email takes the email Slack has for its Slack user.
+sqlite3 "$FXA_DB" "INSERT INTO slack_users (env, id, name, handle, email, at) VALUES ('live', 'UBARE0001', 'Bare', 'bare', 'Bare@example.com', 1);"
+check "a bare Slack user becomes a user by the email Slack gives it" '{"slack":"UBARE0001"}|[]' \
+  "$(py backfill "$FXA_TEAMS_DIR" | jq -c '.add["bare@example.com"], .bare_slack' | paste -sd'|' -)"
+sqlite3 "$FXA_DB" "DELETE FROM slack_users;"
 # The dev bot's workspace lists UTWO00002, so two@ has one live and one dev Slack user, which is no conflict.
 sqlite3 "$FXA_DB" "INSERT INTO slack_users (env, id, name, handle, email, at) VALUES ('dev', 'UTWO00002', 'Two', 'two', 'two@example.com', 1);"
 b="$(py backfill "$FXA_TEAMS_DIR")"
