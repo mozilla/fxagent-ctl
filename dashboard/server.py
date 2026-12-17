@@ -1515,7 +1515,37 @@ class Handler(BaseHTTPRequestHandler):
         elif not gen.isdigit():
             self._json(400, {"error": "send the generation you edited"})
         else:
-            self._team_ctl(user, ["set", name, None, "--generation", gen], rec)
+            rec = self._bind_people(name, rec)
+            if rec is not None:
+                self._team_ctl(user, ["set", name, None, "--generation", gen], rec)
+
+    def _bind_people(self, name, rec):
+        """The record with its people bound by the server, as /people does: a Slack user comes from the stored row or
+        from Slack, never from the client, so a full save cannot put another person's Slack user on an email.
+        None after an error answer."""
+        old = []
+        if name:
+            try:
+                out = ctl_run(["profile", "get", name], timeout=60)
+                stored = json.loads(out.stdout) if out.returncode == 0 else None
+            except (OSError, ValueError, TimeoutError, subprocess.SubprocessError):
+                stored = None
+            if not isinstance(stored, dict):
+                self._json(404, {"error": f"no team record {name}"})
+                return None
+            old = team_record.migrate(stored)["people"]
+        legacy = "people" in rec or "admins" in rec or "users" in (rec.get("access") or {}) or "users" in (rec.get("pr") or {})
+        rec = team_record.migrate(rec)
+        got, err = people_rows(rec["people"] if legacy else old, old)
+        if err:
+            self._json(400, {"error": err})
+            return None
+        rows = got[0]
+        lack = [r["email"] for r in rows if not r.get("slack") and any(r.get(k) for k in ("admin", "start", "pr"))]
+        if lack:
+            self._json(400, {"error": f"a team admin, or a person who may start or open a PR, needs a Slack user, and Slack has none for {', '.join(lack)}"})
+            return None
+        return {**rec, "people": rows}
 
     def _team_create(self, user, rec):
         """Create a team. A creator who is not a platform admin becomes the team's first admin, so the
@@ -1526,15 +1556,11 @@ class Handler(BaseHTTPRequestHandler):
             if me is None:
                 me = {"email": user}
                 people.append(me)
-            if not me.get("slack"):
-                slack, why = slack_lookup(user)
-                if not slack:
-                    self._json(400, {"error": f"you become the team's first admin, and that needs your Slack user: {why or 'Slack has none for your email'}"})
-                    return
-                me["slack"] = slack
             me["admin"] = True
             rec = {**rec, "people": people}
-        self._team_ctl(user, ["create", None], rec)
+        rec = self._bind_people(None, rec)
+        if rec is not None:
+            self._team_ctl(user, ["create", None], rec)
 
     def _live(self, since):
         """GET /api/live: the C1 event stream of dashboard/live.py, or one bye when the hub is off or full."""

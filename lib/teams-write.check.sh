@@ -29,7 +29,7 @@ fi
 [ "\$2" = list ] && { echo '[{"profile":"rusty"},{"profile":"crew"}]'; exit 0; }
 [ "\$2 \$3" = "get crew" ] && { echo '{"name":"crew","admins":[{"slack":"U1234567","email":"Crew@example.com"}]}'; exit 0; }
 case "\$2" in get) echo '{"name":"rusty","generation":"7"}' ;; options) echo '{"skills":["s"]}' ;; audit) echo '[{"action":"create"}]' ;; *) echo "done \$2" ;; esac
-[ "\$(cat "$tmp/rc" 2>/dev/null || echo 0)" = 0 ] || { echo "the store changed" >&2; exit "\$(cat "$tmp/rc")"; }
+[ "\$2" = get ] || [ "\$(cat "$tmp/rc" 2>/dev/null || echo 0)" = 0 ] || { echo "the store changed" >&2; exit "\$(cat "$tmp/rc")"; }
 EOF
 chmod +x "$tmp/ctl"; printf 'k1' > "$tmp/hmac"
 mkdir -p "$tmp/teams"; echo '{}' > "$tmp/teams/rusty.json"
@@ -84,7 +84,7 @@ check("a team's admin restores a generation: the ctl gets both generations; one 
 open(f"{tmp}/args", "w").close()
 s, b = call("POST", "/api/teams", {"record": rec}, sig(A, "POST", "/api/teams"))
 check("an admin's create runs profile create as that admin, with the record, then removes the file",
-      (200, "profile create", A, rec, False),
+      (200, "profile create", A, {**rec, "people": []}, False),
       (s, args().rsplit(" ", 1)[0], open(f"{tmp}/actor").read().split()[-1], json.load(open(f"{tmp}/record")), os.path.exists(open(f"{tmp}/recfile").read().strip())))
 check("an admin email matches whatever its case", 200, call("POST", "/api/teams", {"record": rec}, sig("Boss@Example.com", "POST", "/api/teams"))[0])
 check("a change with no generation is refused before any command", (400, "profile create"),
@@ -92,6 +92,18 @@ check("a change with no generation is refused before any command", (400, "profil
 s, _ = call("POST", "/api/teams/rusty", {"record": rec, "generation": "7"}, sig(A, "POST", "/api/teams/rusty"))
 check("a change runs profile set with the generation it edited", (200, "set rusty --generation 7"),
       (s, " ".join(w for w in args().split() if not w.endswith(".json"))[len("profile "):]))
+CW = "/api/teams/crew"
+forged = {**rec, "name": "crew", "people": [{"email": "crew@example.com", "slack": "UEVIL0001", "admin": True},
+                                            {"email": "new@example.com", "slack": "UEVIL0002", "start": True}]}
+s, _ = call("POST", CW, {"record": forged, "generation": "7"}, sig("crew@example.com", "POST", CW))
+check("a full save cannot set a Slack user: a kept email keeps its stored one, a new email gets Slack's",
+      (200, [{"email": "crew@example.com", "slack": "U1234567", "admin": True}, {"email": "new@example.com", "slack": "U0VIEWER01", "start": True}]),
+      (s, json.load(open(f"{tmp}/record")).get("people")))
+s, _ = call("POST", CW, {"record": {**rec, "name": "crew", "admins": [{"slack": "UEVIL0003"}]}, "generation": "7"}, sig("crew@example.com", "POST", CW))
+check("a full save cannot add a bare Slack user through the old admins list", 400, s)
+s, _ = call("POST", CW, {"record": {**rec, "name": "crew"}, "generation": "7"}, sig("crew@example.com", "POST", CW))
+check("a full save with no people keeps the stored people",
+      (200, [{"email": "crew@example.com", "slack": "U1234567", "admin": True}]), (s, json.load(open(f"{tmp}/record")).get("people")))
 open(f"{tmp}/rc", "w").write("2")
 check("a stale generation comes back as 409", 409, call("POST", "/api/teams/rusty", {"record": rec, "generation": "6"}, sig(A, "POST", "/api/teams/rusty"))[0])
 open(f"{tmp}/rc", "w").write("0")
