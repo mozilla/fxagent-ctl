@@ -43,6 +43,7 @@ export function railBadges(s: Store, sel: Sel, alerts: Alert[]): Record<ViewId, 
     errors: { n: errErr ? '?' : open ? String(open) : '', tone: errErr ? 'warn' : open ? 'bad' : '' },
     runners: { n: sb ? String(sb.n) : '', tone: sb?.tone ?? '', label: sb?.label || undefined },
     teams: { n: teams?.length ? String(teams.length) : '', tone: tb },
+    users: { n: '', tone: '' },
   };
 }
 

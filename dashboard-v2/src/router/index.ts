@@ -6,6 +6,7 @@ export const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 export const BELT_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 export const SESSION_RE = /^agent-[a-z0-9]{4,12}$/;
 export const TEAM_RE = /^[a-z][a-z0-9-]{1,30}$/;
+export const USER_RE = /^[^@\s/]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}$/;
 export const TEAM_TABS = ['overview', 'routines', 'memory', 'settings'] as const;
 const QUERY_KEYS: QueryKey[] = ['range', 'metric', 'src', 'team'];
 
@@ -43,6 +44,7 @@ export function parse(hash: string, prev: Route = HOME): Route {
   if (def.id === 'pipeline' && !BELT_KEY_RE.test(s)) s = '';
   if (def.id === 'sessions' && !SESSION_RE.test(s)) s = '';
   if (def.id === 'overview' || def.id === 'stats') s = '';
+  if (def.id === 'users' && !USER_RE.test(s)) s = '';
   return { view: def.id, tab, sel: s, rid: '', query };
 }
 

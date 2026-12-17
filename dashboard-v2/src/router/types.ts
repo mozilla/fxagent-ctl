@@ -1,4 +1,4 @@
-export type ViewId = 'overview' | 'pipeline' | 'sessions' | 'stats' | 'errors' | 'runners' | 'teams';
+export type ViewId = 'overview' | 'pipeline' | 'sessions' | 'stats' | 'errors' | 'runners' | 'teams' | 'users';
 
 // The keys that the hash query keeps. The router drops the others.
 export type QueryKey = 'range' | 'metric' | 'src' | 'team';

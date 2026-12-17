@@ -52,6 +52,10 @@ export const VIEWS: ViewDef[] = [
     id: 'teams', title: 'Teams', sub: 'Which teams exist, what each gets, who can start one, and how each is doing',
     tabs: [], side: true, right: false, bareTabs: [], load: () => import('../views/teams'),
   },
+  {
+    id: 'users', title: 'Users', sub: 'Each person, their Slack user and GitHub login, and their role on each team',
+    tabs: [], side: false, right: false, bareTabs: [], load: () => import('../views/users'),
+  },
 ];
 
 // An unknown view goes to Overview.

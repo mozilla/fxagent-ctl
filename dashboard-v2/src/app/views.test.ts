@@ -10,6 +10,7 @@ test('the registry has the views, titles, subs and tabs in order', () => {
     ['errors', 'Errors', 'Failures from the controller and the bot, grouped by signature', [['open', 'Open'], ['all', 'All']]],
     ['runners', 'Sandboxes', 'Where the agents run, who uses them, and what it costs', [['all', 'All'], ['pipeline', 'Pipeline'], ['slack', 'Slack'], ['routines', 'Routines']]],
     ['teams', 'Teams', 'Which teams exist, what each gets, who can start one, and how each is doing', []],
+    ['users', 'Users', 'Each person, their Slack user and GitHub login, and their role on each team', []],
   ]);
 });
 
