@@ -788,7 +788,8 @@ def index(folder, known=None):
                               "fxa_stack": rec.get("stack", {}).get("kind") == "fxa",
                               "repos": [r["slug"] for r in rec.get("repos", []) if isinstance(r, dict) and r.get("slug")],
                               "pending": sorted(rec.get("pending", {}))}
-    return {"schema": 1, "teams": teams}
+    # The bot answers none of these, whatever its env lists say.
+    return {"schema": 1, "teams": teams, "disabled": sorted(u["slack"] for u in known.values() if u["status"] == "disabled" and u["slack"])}
 
 
 def load(path):
