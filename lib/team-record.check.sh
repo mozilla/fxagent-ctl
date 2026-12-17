@@ -87,6 +87,20 @@ check "a folder with only boot.sh lets its record load; a folder with profile.co
 check "the index has no reserved names, so a host with the folder writes the index a host without writes; fxa-android is free" "Rec foldt|0" \
   "$(FXA_RESERVED_TEAMS= python3 -I "$root/lib/team_record.py" index "$T" | jq -r '.teams.foldt.label')|$(bad fxa-android '{ "schema": 1, "name": "fxa-android", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" } }' | grep -c reserved)"
 rm -f "$T/assets.json" "$T/foldt.json" "$T/fxa-android.json"
+# The users table: a row gives its Slack user to the team row of the same email, and a disabled user has no role.
+U="$tmp/users"; mkdir -p "$U"; D="$tmp/u.db"
+for f in "$root"/lib/db/[0-9][0-9][0-9]-*.sql; do sqlite3 "$D" < "$f"; done
+cat > "$U/crew.json" <<'EOF'
+{ "schema": 1, "name": "crew", "status": "active", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" },
+  "admins": [ { "slack": "UOLDADM01", "email": "old@example.com" } ], "access": { "users": [ "UOFF00001", "UKEEP0001" ] },
+  "people": [ { "email": "a@example.com", "slack": "UROWA0001", "admin": true },
+              { "email": "off@example.com", "slack": "UOFF00001", "admin": true, "pr": true } ] }
+EOF
+ix() { FXA_DB="$D" FXA_RESERVED_TEAMS= python3 -I "$root/lib/team_record.py" index "$U" | jq -c '.teams.crew | [.admins, .access.users, .pr_users]'; }
+check "an empty users table leaves the index as it was" '[["UOLDADM01","UROWA0001","UOFF00001"],["UOFF00001","UKEEP0001"],["UOFF00001"]]' "$(ix)"
+sqlite3 "$D" "INSERT INTO users (email, slack, status, at, actor) VALUES ('a@example.com', 'UUSERA001', 'active', 1, 't'), ('off@example.com', 'UOFF00001', 'disabled', 1, 't'), ('old@example.com', NULL, 'disabled', 1, 't');"
+check "a user row gives its Slack user; a disabled user leaves admins, access.users and pr.users, by email or Slack user" '[["UUSERA001"],["UKEEP0001"],[]]' "$(ix)"
+check "no store gives the stored record" '["UOLDADM01","UROWA0001","UOFF00001"]' "$(FXA_DB="$tmp/none.db" FXA_RESERVED_TEAMS= python3 -I "$root/lib/team_record.py" index "$U" | jq -c '.teams.crew.admins')"
 check "an approved egress host that takes data out is refused, with its subdomains; a normal one is fine" "1|1|0" \
   "$(bad e1 '{ "schema": 1, "name": "e1", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "egress": { "approved": ["pastebin.com"] } }' | grep -c 'take data out')|$(bad e2 '{ "schema": 1, "name": "e2", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "egress": { "approved": ["abc.ngrok-free.app"] } }' | grep -c 'take data out')|$(bad e3 '{ "schema": 1, "name": "e3", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "egress": { "approved": ["static.crates.io"] } }' | grep -c .)"
 rm -f "$T"/e1.json "$T"/e2.json "$T"/e3.json

@@ -86,6 +86,29 @@ teams_index() {
   FXA_RESERVED_TEAMS= python3 -I "${SANDBOX_ROOT}/lib/team_record.py" index "$FXA_TEAMS_DIR" > "${FXA_TEAMS_DIR}/index.json.$$" && mv -f "${FXA_TEAMS_DIR}/index.json.$$" "${FXA_TEAMS_DIR}/index.json"
 }
 
+# cmd_users list | backfill [--write] | set <email> <fields.json> | audit <email>   The users table (lib/users.py).
+# A set rebuilds the teams index, so the bot drops a disabled user's roles, and stops the sessions the user owns.
+cmd_users() {
+  _db_ready || return 1
+  local py=(python3 -I "${SANDBOX_ROOT}/lib/users.py")
+  case "${1:-}" in
+    list) "${py[@]}" list "$FXA_TEAMS_DIR" ;;
+    backfill) "${py[@]}" backfill "$FXA_TEAMS_DIR" ${2:+"$2"} || return 1; [ "${2:-}" != --write ] || teams_index ;;
+    audit) [ -n "${2:-}" ] || { echo "usage: users audit <email>" >&2; return 1; }
+      db_json "SELECT at, actor, field, old, new FROM user_audit WHERE email = $(db_q "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')") ORDER BY id DESC LIMIT 200;" ;;
+    set) [ -n "${2:-}" ] && [ -f "${3:-}" ] || { echo "usage: users set <email> <fields.json>" >&2; return 1; }
+      "${py[@]}" set "$2" "$3" || return 1
+      teams_index
+      local email slack k; email="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
+      slack="$(_db -list "SELECT slack FROM users WHERE email = $(db_q "$email") AND status = 'disabled';")"
+      [ -n "$slack" ] || return 0
+      for k in $(_session_records | jq -r --arg s "$slack" 'select(.owner == $s and (.state | IN("starting", "active", "wrapping"))) | .key // empty'); do
+        session_stop "$k" "user disabled" >&2 && echo "stopped ${k}" || echo "WARN: could not stop ${k}" ;
+      done ;;
+    *) echo "usage: fxa-sandbox-ctl users list | backfill [--write] | set <email> <fields.json> | audit <email>" >&2; return 1 ;;
+  esac
+}
+
 # _teams_cache <name> <file> <gen>   Put a record in the cache with its generation and prompts.
 _teams_cache() {
   mkdir -p "$FXA_TEAMS_DIR"

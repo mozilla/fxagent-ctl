@@ -598,7 +598,21 @@ def signed_user(headers, method, path, key, now):
     if not key or not EMAIL.fullmatch(email) or not ts.isdigit() or abs(now - int(ts)) > SIGN_WINDOW_S:
         return None
     want = hmac.new(key, f"{email}|{ts}|{method}|{path}".encode(), hashlib.sha256).hexdigest()
-    return email.lower() if hmac.compare_digest(want, sig) else None
+    if not hmac.compare_digest(want, sig):
+        return None
+    # A disabled user signs in as nobody; a TEAM_ADMINS email never does, so the platform admins cannot be locked out.
+    email = email.lower()
+    return None if email in disabled_users() and email not in team_admins() else email
+
+
+_DISABLED = [0.0, frozenset()]
+
+
+def disabled_users():
+    """The emails the users table marks disabled, read at most every 30 seconds."""
+    if time.time() - _DISABLED[0] > 30:
+        _DISABLED[:] = [time.time(), frozenset(e for e, u in team_record.users().items() if u["status"] == "disabled")]
+    return _DISABLED[1]
 
 
 def team_admins():

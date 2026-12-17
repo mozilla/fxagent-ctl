@@ -716,8 +716,51 @@ def stamp(rec, actor, at, old=None):
     return rec
 
 
-def index(folder):
+def users(db=None):
+    """The users table of fxa.db by email: {email: {slack, github, status}}. No store or no table gives {}, and
+    every record then reads as it is stored."""
+    import sqlite3
+    db = db or os.environ.get("FXA_DB") or os.path.expanduser("~/.claude/state/fxa.db")
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = con.execute("SELECT email, slack, github, status FROM users").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {}
+    return {e: {"slack": s, "github": g, "status": st} for e, s, g, st in rows}
+
+
+def resolve(rec, known):
+    """The record joined with the users table: a person's Slack user and GitHub login come from their user row, and
+    a disabled user has no role on the team, in people or in the old admins, access.users and pr.users."""
+    if not known:
+        return rec
+    off = {u["slack"] for u in known.values() if u["status"] == "disabled" and u["slack"]}
+    gone = {e for e, u in known.items() if u["status"] == "disabled"}
+    people = []
+    for p in rec.get("people") or []:
+        if not isinstance(p, dict):
+            continue
+        u = known.get(str(p.get("email") or "").lower())
+        if u:
+            p = {**p, **{k: u[k] for k in ("slack", "github") if u[k]}}
+        if (u and u["status"] == "disabled") or p.get("slack") in off:
+            continue
+        people.append(p)
+    out = {**rec, "people": people}
+    if "admins" in rec:
+        out["admins"] = [a for a in rec["admins"] if isinstance(a, dict) and a.get("slack") not in off and str(a.get("email") or "").lower() not in gone]
+    for k in ("access", "pr"):
+        if isinstance(rec.get(k), dict) and "users" in rec[k]:
+            out[k] = {**rec[k], "users": [s for s in rec[k]["users"] or [] if s not in off]}
+    return out
+
+
+def index(folder, known=None):
     """One entry for each valid record: what the bot and the dashboard read without loading a team."""
+    known = users() if known is None else known
     teams = {}
     for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if not f.endswith(".json") or f == "index.json":
@@ -728,7 +771,7 @@ def index(folder):
             continue
         if check(rec, f[:-5]):
             continue
-        rec = effective(rec)
+        rec = effective(resolve(rec, known))
         gen = ""
         try:
             with open(os.path.join(folder, f[:-5] + ".gen"), encoding="utf-8") as g:
