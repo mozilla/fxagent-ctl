@@ -48,6 +48,11 @@ check "sync copies the team file and the repo, and not the inbox" "profiles/moni
   "$(tar -tzf "$tmp/vm.tgz" | grep -c . >/dev/null; tar -tzf "$tmp/vm.tgz" | grep -x 'profiles/monitor.md')|$(tar -tzf "$tmp/vm.tgz" | grep -x 'repos/mozilla__fxa/')|$(tar -tzf "$tmp/vm.tgz" | grep -c inbox)"
 check "the runner copy is root-owned and read-only" "1" "$(grep -c 'chown -R root:root /home/agent/.fxa-memory && chmod -R a+rX,go-w' "$tmp/vm.cmd")"
 check "sync ships the command and links it" "1|1" "$(grep -c 'chmod 755 /home/agent/.fxa-memory/fxa-mem ' "$tmp/vm.cmd")|$(grep -c '/usr/local/bin/fxa-mem' "$tmp/vm.cmd")"
+# A batched line runs under `bash -s`: its tar would read the rest of the batch as the archive.
+vm_exec() { printf '%s\n' "${_VM_BATCH:-unbatched}" > "$tmp/vm.batch"; cat > /dev/null; }
+_VM_BATCH="$tmp/batch" memory_sync run1 monitor mozilla/fxa
+check "sync is never queued in a boot batch" "unbatched" "$(cat "$tmp/vm.batch")"
+vm_exec() { printf '%s\n' "$*" > "$tmp/vm.cmd"; cat > "$tmp/vm.tgz"; }
 check "the tar holds the command" "fxa-mem" "$(tar -tzf "$tmp/vm.tgz" | grep -x 'fxa-mem')"
 rm -rf "$tmp/clone/inbox"
 head -c 200000 /dev/urandom > "$FXA_MEMORY_DIR/repos/mozilla__fxa/big.md"; rm -f "$tmp/vm.cmd"; memory_sync r monitor mozilla/fxa 2>/dev/null

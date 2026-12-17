@@ -199,7 +199,8 @@ memory_sync() {
   size="$(wc -c < "$tgz" | tr -d ' ')"
   if [ "$rc" != 0 ]; then rm -f "$tgz"; echo "  WARN: could not pack the team memory" >&2; return 0; fi
   if [ "$size" -gt "$_MEMORY_SYNC_MAX" ]; then rm -f "$tgz"; echo "  WARN: the team memory is over ${_MEMORY_SYNC_MAX} bytes packed; not copied: ${paths[*]}" >&2; return 0; fi
-  vm_exec "$name" sudo bash -c "rm -rf /home/agent/.fxa-memory && mkdir -p /home/agent/.fxa-memory \
+  # Never in a boot batch: under `bash -s` the tar reads the rest of the batch as its archive.
+  _VM_BATCH= vm_exec "$name" sudo bash -c "rm -rf /home/agent/.fxa-memory && mkdir -p /home/agent/.fxa-memory \
     && tar -xzf - -C /home/agent/.fxa-memory --no-same-owner \
     && chown -R root:root /home/agent/.fxa-memory && chmod -R a+rX,go-w /home/agent/.fxa-memory \
     && chmod 755 /home/agent/.fxa-memory/fxa-mem && ln -sfn /home/agent/.fxa-memory/fxa-mem /usr/local/bin/fxa-mem" < "$tgz" >/dev/null 2>&1 \
