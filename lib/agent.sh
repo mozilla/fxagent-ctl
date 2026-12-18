@@ -203,7 +203,7 @@ _put_run_files() {
   local -a items=()
   for f in .fxa-jira-context.md .fxa-auto-prompt.txt .fxa-auto-launch.sh .fxa-auto-token \
            .fxa-auto-codex-auth.json .fxa-auto-handoff.schema.json .fxa-resume.patch .fxa-resume.bundle .fxa-resume-claude.tgz .fxa-resume-work.tgz .fxa-resume-media.tgz \
-           .fxa-resume-db.sql.gz .fxa-resume-stash.bundle .fxa-thread-notes.md .fxa-ci .fxa-inbox ai \
+           .fxa-resume-db.sql.gz .fxa-resume-stash.bundle .fxa-thread-notes.md .fxa-ci .fxa-inbox .fxa-pr.diff ai \
            $(worktree_secret_files) _dev/firebase/.config; do
     [ -e "${slot}/${f}" ] && items+=("$f")
   done

@@ -95,6 +95,19 @@ describe('the draft and the routine', () => {
     expect(rt.rtRoutine(rt.rtDraft(saved))).toEqual(saved);
     expect(rt.rtStarts(null).map((x) => x.template)).toContain('investigate');
   });
+  it('a review run line names the risk, the findings by severity and the counts; a bad review link is not shown', () => {
+    expect(rt.rtReviewLine({ risk: 'medium', severity: { minor: 2, major: 1 }, inline: 3, suggestions: 1, dropped: 2 })).toBe('Merge risk medium · 1 major, 2 minor · 3 inline · 1 suggested changes · 2 dropped as unsure');
+    expect(rt.rtReviewLine({ risk: '<b>', severity: {} })).toBe('no findings');
+    expect(rt.rtReviewUrl('https://github.com/example/app/pull/7#pullrequestreview-12')).toBeTruthy();
+    expect(rt.rtReviewUrl('javascript:alert(1)')).toBe('');
+  });
+  it('a PR review start saves the pr-comment shape with no channel, and an edit keeps the limits', () => {
+    const d = rt.rtFromTpl(rt.RT_REVIEW, [{ slug: 'example/app', role: 'work' }]);
+    expect(rt.rtRoutine({ ...d, channel: '' })).toEqual({ on: 'pr-comment', template: 'pr-review', name: 'PR reviews', repos: ['example/app'], mode: 'report', max_usd: 5, review: { repo: 'example/app' } });
+    const saved = { on: 'pr-comment', template: 'pr-review', name: 'n', repos: ['example/app'], channel: 'C1', mode: 'report', max_usd: 4, review: { repo: 'example/app', per_day: 3, cooldown_min: 5, sweep_min: 1 } };
+    expect(rt.rtRoutine(rt.rtDraft(saved))).toEqual(saved);
+    expect(rt.rtErrs('review: Repo x/y is not one of this team\'s work repos').errs).toEqual({ review_repo: 'Repo x/y is not one of this team\'s work repos' });
+  });
   it('the investigate refusals go to the label, repo and on fields', () => {
     const { errs } = rt.rtErrs('ERROR: jira: label must be a Jira label\nrepos: An investigation needs exactly one of this team\'s work repos\non: A team that takes secret tickets runs no investigations');
     expect(Object.keys(errs).sort()).toEqual(['jira_label', 'on', 'repos']);

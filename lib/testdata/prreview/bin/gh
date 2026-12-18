@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# A fake gh for lib/prreview.check.sh: answers from $PRC_DIR and logs each call to $PRC_DIR/log.
+d="$PRC_DIR"; printf '%s\n' "$*" >> "$d/log"
+jqf="" input="" method=GET accept="" path=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    api|--paginate) ;;
+    --jq) jqf="$2"; shift ;;
+    --input) input="$2"; shift ;;
+    -X) method="$2"; shift ;;
+    -H) accept="$2"; shift ;;
+    -f) printf '%s\n' "$2" >> "$d/fields"; shift ;;
+    *) path="$1" ;;
+  esac
+  shift
+done
+[ -z "${PRC_FAIL:-}" ] || ! grep -q "$PRC_FAIL" <<< "$method $path" || exit 1
+out() { if [ -n "$jqf" ]; then jq -r "$jqf"; else cat; fi; }
+case "$method $path" in
+  "GET repos/"*/collaborators/*/permission) l="${path%/permission}"; l="${l##*/}"
+    case "$l" in writer*|outsider*) echo '{"permission":"write"}' ;; *) echo '{"permission":"read"}' ;; esac | out ;;
+  "GET repos/"*/issues/comments*) cat "$d/comments.json" ;;
+  "GET repos/"*/pulls/*) n="${path##*/}"
+    if [ -n "$accept" ]; then cat "$d/$n.diff"; else cat "$d/$n.json" | out; fi ;;
+  "POST repos/"*/reviews) cp "$input" "$d/review.json"; echo '{"html_url":"https://github.com/example/app/pull/7#pullrequestreview-1"}' | out ;;
+  "POST "*) echo '{}' ;;
+  *) echo "fake gh: no answer for $method $path" >&2; exit 1 ;;
+esac

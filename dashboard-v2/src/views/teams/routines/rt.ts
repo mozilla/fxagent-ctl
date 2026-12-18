@@ -18,7 +18,7 @@ export const RT_MODES: [string, string, string][] = [
   ['pr', 'Draft PR', 'Opens a draft PR with the fixes. Nothing merges by itself.'],
   ['pr+notes', 'Draft PR with notes', 'The draft PR, plus every finding it did not fix, in the PR description.'],
 ];
-export const RT_FIELDS = ['template', 'name', 'prompt', 'schedule', 'zone', 'repos', 'branch', 'watch', 'channel', 'mode', 'draft', 'pr_ticket', 'max_usd', 'runtime', 'model', 'effort', 'skip_no_commits', 'pr_repo', 'pr_authors', 'pr_label', 'pr_mention', 'pr', 'jira_label', 'jira', 'on'];
+export const RT_FIELDS = ['template', 'name', 'prompt', 'schedule', 'zone', 'repos', 'branch', 'watch', 'channel', 'mode', 'draft', 'pr_ticket', 'max_usd', 'runtime', 'model', 'effort', 'skip_no_commits', 'pr_repo', 'pr_authors', 'pr_label', 'pr_mention', 'pr', 'jira_label', 'jira', 'review_repo', 'review', 'on'];
 // A copy of the server's models and efforts; '' is the host's default.
 export const RT_MODELS: [string, string][] = [['', 'Default (Opus 5.5)'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
 export const RT_EFFORTS: [string, string][] = [['', 'Default (Medium)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
@@ -41,13 +41,15 @@ export const RT_BLANK: Start = { template: 'blank', name: 'Write your own', abou
 export const RT_DEPFIX: Start = { template: 'depfix', on: 'pr-label', name: 'Fix dependency PRs', about: 'When a red Dependabot or BLEnder PR asks for help, pushes one fix commit to its branch and posts in Slack.', mode: 'pr' };
 // The Jira ticket start (on='jira-label'): no schedule and no prompt; a team admin's label on a ticket starts each run.
 export const RT_INVESTIGATE: Start = { template: 'investigate', on: 'jira-label', name: 'Investigate Jira tickets', about: 'When a team admin adds a label to a Jira ticket, finds the cause in the code and posts a fix plan on the ticket.', mode: 'report' };
+// The PR comment start (on='pr-comment'): no schedule and no prompt; a writer's '@fxagent-app review' on a PR starts each run.
+export const RT_REVIEW: Start = { template: 'pr-review', on: 'pr-comment', name: 'Review PRs on request', about: 'When a person on this team with write access comments "@fxagent-app review" on a PR, reviews it and posts one review on the PR.', mode: 'report' };
 export const RT_VERB: Record<string, string> = {
   'code-review': 'Reviews new commits on', 'perf-review': 'Looks for slow paths in', 'security-review': 'Looks for security defects in', 'ux-review': 'Checks the changed screens in',
 };
 // The dot of a run in the strip of last runs, as a tone with its word.
 export const RT_DOT: Record<string, Tone> = { ok: 'merged', report: 'info', failed: 'bad', missed: 'bad', stopped: 'warn' };
 
-export const rtStarts = (tpls: Start[] | null) => [...(tpls ?? []), RT_DEPFIX, RT_INVESTIGATE, RT_BLANK];
+export const rtStarts = (tpls: Start[] | null) => [...(tpls ?? []), RT_DEPFIX, RT_INVESTIGATE, RT_REVIEW, RT_BLANK];
 
 // A text's size against its limit, in bytes as the server counts.
 export const textSize = (s: unknown, max: number) => {
@@ -64,9 +66,14 @@ export function rtDraft(data?: J): J {
     branch: d.branch ?? '', watch: d.watch ?? '', channel: d.channel ?? '', draft: d.draft !== false,
     ...(d.on === 'pr-label' ? { pr_repo: pr.repo ?? '', pr_authors: (pr.authors ?? []).join(', '), pr_label: pr.label ?? 'agent-help', pr_mention: pr.blender_mention ?? '' } : {}),
     ...(d.on === 'jira-label' ? { jira_label: d.jira?.label ?? 'ai-investigate' } : {}),
+    ...(d.on === 'pr-comment' ? { review_repo: d.review?.repo ?? '' } : {}),
   };
 }
 export function rtRoutine(d: J): J {
+  // An edit keeps the review fields the form does not show (sweep_min, per_day, cooldown_min).
+  if (d.on === 'pr-comment')
+    return { on: 'pr-comment', template: 'pr-review', name: d.name, repos: d.review_repo ? [d.review_repo] : [], ...(String(d.channel).trim() ? { channel: String(d.channel).trim() } : {}),
+      mode: 'report', max_usd: Number(d.max_usd), review: { ...(d.review ?? {}), repo: d.review_repo }, ...own(d), ...(d.env ? { env: d.env } : {}) };
   // An edit keeps the jira fields the form does not show (sweep_min).
   if (d.on === 'jira-label')
     return { on: 'jira-label', template: 'investigate', name: d.name, repos: d.repos, channel: String(d.channel).trim(), mode: 'report', max_usd: Number(d.max_usd),
@@ -96,6 +103,8 @@ export function rtFromTpl(x: Start, repos: J[]): J {
     pr_repo: work.length === 1 ? work[0].slug : '', pr_authors: 'dependabot[bot]', pr_label: 'agent-help', pr_mention: '' };
   if (x.on === 'jira-label') return { ...d, template: 'investigate', on: 'jira-label', name: 'Investigate tickets', prompt: '', mode: 'report', max_usd: 10,
     repos: work.length === 1 ? [work[0].slug] : [], jira_label: 'ai-investigate' };
+  if (x.on === 'pr-comment') return { ...d, template: 'pr-review', on: 'pr-comment', name: 'PR reviews', prompt: '', mode: 'report', max_usd: 5,
+    review_repo: work.length === 1 ? work[0].slug : '' };
   return { ...d, template: x.template, name: x.template === 'blank' ? '' : x.name, prompt: x.prompt ?? '', mode: x.locked_mode || x.mode || 'report',
     skip_no_commits: x.skip_no_commits !== false, repos: repos.length === 1 ? [repos[0].slug] : [], max_usd: 5 };
 }
@@ -107,7 +116,7 @@ export function rtErrs(text: unknown): { errs: Record<string, string>; summary: 
   for (const l of String(text || '').split('\n').map((s) => s.replace(/^ERROR: /, '').trim()).filter(Boolean)) {
     const m = l.match(/^([a-z_]+): (.*)$/);
     if (!m || !RT_FIELDS.includes(m[1]!)) { other.push(l); continue; }
-    const sub = m[1] === 'pr' ? PR_SUB[m[2]!.match(/^(\w+)/)?.[1]?.toLowerCase() ?? ''] : m[1] === 'jira' ? 'jira_label' : undefined;
+    const sub = m[1] === 'pr' ? PR_SUB[m[2]!.match(/^(\w+)/)?.[1]?.toLowerCase() ?? ''] : m[1] === 'jira' ? 'jira_label' : m[1] === 'review' && /^(repo|Repo) /.test(m[2]!) ? 'review_repo' : undefined;
     errs[sub ?? m[1]!] ??= m[2]!;
   }
   const n = Object.keys(errs).length;
@@ -145,6 +154,15 @@ export const rtLine = (r: J): J[] => {
 };
 export const rtPrN = (f: J) => (/^\d{1,9}$/.test(String(f?.pr ?? '')) ? `#${f.pr}` : 'a PR');
 // Only a GitHub PR link becomes a link; anything else shows as text.
+// A posted review's link, as the host stores it in pr_url.
+export const rtReviewUrl = (u: unknown) => /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+#pullrequestreview-\d+$/.test(String(u || '')) ? String(u) : '';
+// One line of a review run's result: merge risk, findings by severity, inline comments, and what was dropped.
+export function rtReviewLine(r: J): string {
+  const sev = ['critical', 'major', 'minor', 'nit'].filter((s) => Number(r?.severity?.[s]) > 0).map((s) => `${Number(r.severity[s])} ${s}`);
+  const risk = ['low', 'medium', 'high'].includes(r?.risk) ? `Merge risk ${r.risk}` : '';
+  const n = (k: string, w: string) => (Number(r?.[k]) > 0 ? `${Number(r[k])} ${w}` : '');
+  return [risk, sev.length ? sev.join(', ') : 'no findings', n('inline', 'inline'), n('suggestions', 'suggested changes'), n('dropped', 'dropped as unsure')].filter(Boolean).join(' · ');
+}
 export const rtPr = (u: unknown) => {
   const m = String(u || '').match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/);
   return m && REPO_RE.test(m[1]!) ? String(u) : '';
