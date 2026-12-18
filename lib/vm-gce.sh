@@ -187,6 +187,7 @@ vm_clone() {
         --labels "fxa-agent=${name},fxa-controller=$(hostname -s | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | cut -c1-63)" \
         > "${LOG_DIR}/${name}-vm.log" 2>&1; then
       [ "$mt" = "$FXA_GCE_MACHINE_TYPE" ] || echo "  Created as ${mt}: ${FXA_GCE_MACHINE_TYPE} is stocked out." >&2
+      _gce_list_forget
       printf '%s' "$zone" > "${LOG_DIR}/${name}.zone"
       printf '%s' "$zone" > "${LOG_DIR}/last-good-zone"
       # The IAP ProxyCommand needs the zone too; a per-host entry wins over the wildcard.
@@ -245,6 +246,7 @@ vm_start() {
   local name="$1"
   vm_is_running "$name" && return 0
   _gce_zone instances start "$(vm_name "$name")" >/dev/null
+  _gce_list_forget
 }
 
 vm_wait_ready() {
@@ -341,11 +343,48 @@ vm_forward() {
 # ssh resolves the instance name through the ProxyCommand.
 vm_ip() { vm_name "$1"; }
 
+# _gce_list_all   name, status and creation time of each runner. Every process on this host shares
+# one list for 20 s: each gcloud start costs about a CPU second, and the dashboard feeds and every
+# run asking on their own held a 4 vCPU manager at 100%.
+_GCE_LIST_TTL="${FXA_GCE_LIST_TTL:-20}"
+_gce_list_file() { printf '%s' "${LOG_DIR}/gce-list-${VM_PREFIX}.tsv"; }
+_gce_list_fresh() { local f; f="$(_gce_list_file)"; [ -f "$f" ] && [ $(( $(date +%s) - $(_mtime "$f" 2>/dev/null || echo 0) )) -lt "$_GCE_LIST_TTL" ]; }
+_gce_list_all() {
+  local f lock gen out="" i own=0 rc=0 part=""
+  f="$(_gce_list_file)"; lock="${f}.lock"
+  _gce_list_fresh && { cat "$f"; return 0; }
+  mkdir -p "$LOG_DIR" 2>/dev/null || true
+  if mkdir "$lock" 2>/dev/null; then own=1
+  else
+    # Another process lists now: wait for its file, then list alone. A lock a killed process left goes after 60 s.
+    for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; _gce_list_fresh && { cat "$f"; return 0; }; done
+    _lock_take_stale "$lock" 60
+  fi
+  gen="$(cat "${f}.gen" 2>/dev/null || true)"
+  if out="$(_gce compute instances list --zones "$(_gce_zones_csv)" --filter "name~^${VM_PREFIX}-" \
+       --format 'value(name,status,creationTimestamp)' 2>/dev/null)"; then
+    # A create or delete during the list makes it old: answer with it, but do not share it.
+    if [ "$gen" = "$(cat "${f}.gen" 2>/dev/null || true)" ] && part="$(mktemp "${f}.XXXXXX" 2>/dev/null)"; then
+      { [ -z "$out" ] || printf '%s\n' "$out"; } > "$part" && mv -f "$part" "$f" || rm -f "$part"
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+  else rc=1
+  fi
+  [ "$own" = 0 ] || rmdir "$lock" 2>/dev/null || true
+  return "$rc"
+}
+# After this host creates, starts, stops or deletes a runner, the next list asks GCE.
+_gce_list_forget() {
+  local f; f="$(_gce_list_file)"
+  rm -f "$f"; echo "$$.${RANDOM}.$(date +%s)" > "${f}.gen" 2>/dev/null || true; _GCE_RUNNING_AT=0
+}
+
 # One instance list answers every vm_is_running for a short time. A snapshot asks this
 # many times, and each describe through gcloud is slow.
 _GCE_RUNNING=""; _GCE_RUNNING_AT=0
 _gce_list_running() {
-  _gce compute instances list --zones "$(_gce_zones_csv)" --filter "name~^${VM_PREFIX}- AND status=RUNNING" --format 'value(name)' 2>/dev/null
+  local all; all="$(_gce_list_all)" || return 1
+  printf '%s\n' "$all" | awk -F'\t' '$2 == "RUNNING" { print $1 }'
 }
 vm_is_running() {
   local now out; now="$(date +%s)"
@@ -365,6 +404,7 @@ vm_is_running() {
 vm_stop() {
   echo "Stopping instance '$(vm_name "$1")'..."
   _gce_zone instances stop "$(vm_name "$1")" >/dev/null 2>&1 || true
+  _gce_list_forget
 }
 
 vm_delete() {
@@ -375,6 +415,7 @@ vm_delete() {
   local out try
   for try in 1 2 3; do
     if out="$(_gce_zone instances delete "$(vm_name "$name")" 2>&1)" || grep -qiE 'not found|notFound' <<< "$out"; then
+      _gce_list_forget
       rm -f "${LOG_DIR}/${name}.pid" "${LOG_DIR}/${name}-vm.log" "${LOG_DIR}/${name}.zone" "${LOG_DIR}/${name}.ssh-ok"
       _gce_ssh_forget "$name"
       return 0
@@ -413,8 +454,7 @@ vm_gc() {
 # `instances list` takes --zones, not --zone, so it does not go through _gce_zone.
 vm_list() {
   local n st ts
-  _gce compute instances list --zones "$(_gce_zones_csv)" --filter "name~^${VM_PREFIX}-" \
-       --format 'value(name,status,creationTimestamp)' 2>/dev/null \
+  _gce_list_all 2>/dev/null \
   | while IFS=$'\t' read -r n st ts; do
       printf '%s\t%s\t%s\n' "$n" "$st" "$(( $(date +%s) - $(_epoch_of "$ts" 2>/dev/null || echo 0) ))"
     done || true

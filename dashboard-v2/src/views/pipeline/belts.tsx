@@ -4,7 +4,7 @@ import { Belt, Spark } from '../../charts';
 import { ago, days, jiraHref, plainMd, plural, prUrl, usd } from '../../format';
 import { beltCount, boardItems, beltGroups } from '../../model';
 import { LANE_ST, type J } from '../../model/base';
-import { SNAP, hasChecks, jiraSite, laneTitle, openPrCounts, pipe, teamRepo } from '../../model/pipeline';
+import { SNAP, boardState, hasChecks, snapOld, jiraSite, laneTitle, openPrCounts, pipe, teamRepo } from '../../model/pipeline';
 import { teamAdmin } from '../../model/teams';
 import { postJson } from '../../live/api';
 import { badPipeLink, sessTabOf } from '../../router';
@@ -93,19 +93,21 @@ export function Belts() {
   }, [sel]);
 
   if (!snap) return <EmptyBox>Loading the pipeline…</EmptyBox>;
-  const n = beltCount(g), anyLive = !!snap && g.working.some((r: J) => r.t.agent_alive);
+  // An old feed still shows its rows, with its age above them: a page of "?" helps nobody while the feed catches up.
+  const stale = snapOld(s), u = stale ? { ...g.unknown, working: boardState(s, 'running', true), needs: boardState(s, 'blocked', true) } : g.unknown;
+  const n = beltCount({ ...g, unknown: u }), anyLive = !!snap && g.working.some((r: J) => r.t.agent_alive);
   const old = g.outside.filter((r: J) => r.age >= 3).length;
   const repo = teamRepo(s, ''), lbl = snap.team?.pr_label;
   const prHref = repo && lbl ? `https://github.com/${repo}/pulls?q=is%3Apr+state%3Aopen+label%3A${encodeURIComponent(lbl)}` : '';
   // Needs you is the Overview's number: the belts only a person can move. Review waits on a reviewer, so it is named apart.
-  const you = g.unknown.needs ? null : g.needs.length, pc = openPrCounts(s);
+  const you = u.needs ? null : g.needs.length, pc = openPrCounts(s);
   const done = doneRows(snap), merged = snap.merged_prs == null ? null : snap.merged_prs.filter((p: J) => p.key && (days(p.merged) ?? 99) <= 7).length;
   // Blocked tickets that wait on a reporter or another ticket have no belt: the header still counts them.
-  const offBelts = g.unknown.needs ? 0 : boardItems(s).filter((i: J) => i.column === 'blocked' && i.group === 'wait').length;
+  const offBelts = u.needs ? 0 : boardItems(s).filter((i: J) => i.column === 'blocked' && i.group === 'wait').length;
   const all = [...GROUPS.flatMap((k) => g[k]), ...g.outside] as J[];
   const ageMax = Math.max(1, ...all.map((r) => ageSecs(r) ?? 0));
   // A change to what sits above a row moves it, so the row repaints and motion moves it; else a row with the same data skips its repaint.
-  const at = JSON.stringify([sel, bad, g.unknown, all.map((r) => `${r.group}:${r.tone}:${r.t.key}`)]);
+  const at = JSON.stringify([sel, bad, u, all.map((r) => `${r.group}:${r.tone}:${r.t.key}`)]);
   const row = (r: J) => (
     <BeltRow key={r.t.key} r={r} open={r.t.key === sel} ageMax={ageMax} at={at}
       jh={jiraHref(r.t.key, jiraSite(s, r.t.key))} ph={prUrl(r.t.pr, teamRepo(s, r.t.key))} />
@@ -113,7 +115,7 @@ export function Belts() {
 
   // Working now always shows, so an empty belt says no agent runs; the other groups show only with rows.
   const sub = ([k, who, name, pick]: (typeof BELT_SUBS)[number]) => {
-    if (g.unknown[k]) return null;
+    if (u[k]) return null;
     const rs = g[k].filter(pick);
     return rs.length || k === 'working' ? (
       <div key={name} role="group" aria-label={name}>
@@ -130,14 +132,14 @@ export function Belts() {
     ) : null;
   };
   const groups = BELT_SUBS.map(sub).filter(Boolean);
-  const unknown = GROUPS.filter((k) => g.unknown[k]).map((k) => <EmptyBox key={k}>{GROUP_NAME[k]}: {g.unknown[k]}</EmptyBox>);
+  const unknown = GROUPS.filter((k) => u[k]).map((k) => <EmptyBox key={k}>{GROUP_NAME[k]}: {u[k]}</EmptyBox>);
 
   return (
     <div id="s-lanes">
       <div className="ptiles">
         <Tile label="Needs you" value={q(you)} tone={you ? 'warn' : undefined}
-          sub={you == null ? g.unknown.needs : `to decide or fix${g.unknown.review ? '' : ` · ${g.review.length} more wait on a review`}${offBelts ? ` · ${offBelts} wait off the belts` : ''}`} />
-        <Tile label="Agents working" value={q(g.unknown.working ? null : g.working.length)}
+          sub={you == null ? u.needs : `to decide or fix${u.review ? '' : ` · ${g.review.length} more wait on a review`}${offBelts ? ` · ${offBelts} wait off the belts` : ''}`} />
+        <Tile label="Agents working" value={q(u.working ? null : g.working.length)}
           sub={<>{anyLive && <><span aria-hidden="true" className="ds-live ds-run inline-flex text-info" /> live · </>}{n == null ? '?' : n} belt{n === 1 ? '' : 's'} in all</>} />
         <Tile label="Open PRs" value={pc ? pc.total : '—'} sub={pc ? pc.parts : 'GitHub did not answer'} href={pc ? prHref || undefined : undefined} />
         <Tile label="Merged, 7 days" value={merged ?? '—'}
@@ -146,6 +148,7 @@ export function Belts() {
       <Where g={g} s={s} sel={sel} bad={bad} done={done} />
       <div className="pcols">
         <div className="bwrap" ref={box} tabIndex={-1} onFocus={onFocus} aria-label="Belts">
+          {stale && <EmptyBox>Old data: {stale}. New data shows when the next build ends.</EmptyBox>}
           {unknown}
           {groups}
           {g.outside.length > 0 && (

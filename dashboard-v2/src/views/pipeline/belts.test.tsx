@@ -56,11 +56,14 @@ it('repaints every row when the open row changes, so motion moves the rows below
   expect(title.n).toBe(rows);
 });
 
-it('an old snapshot gives the Needs you tile the same reason as the lanes, not a failed feed', () => {
+it('an old snapshot still shows its counts and rows, with its age above the belts', () => {
+  cleanup();
+  const fresh = render(<Belts />), want = fresh.container.querySelector('[data-stat="Needs you"]')!.textContent!, rows = fresh.container.querySelectorAll('[data-belt]').length;
   cleanup();
   snapshotActions({ ...fixture['/api/snapshot'], age_seconds: 3600, interval: 300 }).forEach(d);
   const { container } = render(<Belts />);
-  const tile = container.querySelector('[data-stat="Needs you"]')!.textContent!;
-  expect(tile).toContain('the snapshot is 60 min old');
-  expect(tile).not.toContain('a feed failed');
+  expect(container.querySelector('[data-stat="Needs you"]')!.textContent).toBe(want);
+  expect(container.querySelectorAll('[data-belt]').length).toBe(rows);
+  expect(container.textContent).toContain('Old data: the snapshot is 60 min old.');
+  expect(container.textContent).not.toContain('unknown, the snapshot');
 });

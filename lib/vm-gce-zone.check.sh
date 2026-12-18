@@ -6,8 +6,8 @@ fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 here="$(cd "$(dirname "$0")" && pwd)"
-LOG_DIR="$tmp/logs" FXA_GCE_ZONE=z-a FXA_GCE_ZONES="z-a z-b" _GCE_SSH_HOSTS="$tmp"; mkdir -p "$LOG_DIR"
-for f in _vm_zone _gce_zone vm_delete vm_exists; do pat="/^${f}() {/,/^}/p"; eval "$(sed -n "$pat" "$here/vm-gce.sh")"; done
+LOG_DIR="$tmp/logs" VM_PREFIX=agent FXA_GCE_ZONE=z-a FXA_GCE_ZONES="z-a z-b" _GCE_SSH_HOSTS="$tmp"; mkdir -p "$LOG_DIR"
+for f in _vm_zone _gce_zone vm_delete vm_exists _gce_list_file _gce_list_forget; do pat="/^${f}() {/,/^}/p"; eval "$(sed -n "$pat" "$here/vm-gce.sh")"; done
 vm_name() { echo "agent-$1"; }; _gce_ssh_forget() { :; }
 # The instance lives in z-b; HERE names the zone it is in, or none.
 _gce() { local a z=""; for a in "$@"; do case "$a" in --zone=*) z="${a#--zone=}" ;; esac; done; prev=""; for a in "$@"; do [ "$prev" = --zone ] && z="$a"; prev="$a"; done

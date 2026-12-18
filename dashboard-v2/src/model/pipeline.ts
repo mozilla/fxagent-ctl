@@ -161,16 +161,22 @@ export const boardItems = memo((s) => [merged(s), pipe(s)], (s): J[] => {
 });
 export const boardAct = (items: J[]) => items.filter((i) => i.column === 'blocked' && i.group === 'act').length + items.filter((i) => i.column === 'running' && i.fault).length;
 
+const snapAge = (st: J) => (st.age_seconds != null && st.interval && st.age_seconds > 3 * st.interval ? `the snapshot is ${Math.round(st.age_seconds / 60)} min old` : '');
+const agentsAge = (st: J) => (st.agents_age_seconds != null && st.agents_interval && st.agents_age_seconds > 3 * st.agents_interval ? `agents feed ${Math.round(st.agents_age_seconds / 60)} min old` : '');
+// The ages of the snapshot and the agents feed past three intervals, or '' when both are fresh.
+export const snapOld = (s: Store): string => [snapAge(STATE(s)), agentsAge(STATE(s))].filter(Boolean).join(' and the ');
+
 // Why a column cannot be read, or "": a column that cannot be read says so, never a zero.
-export function boardState(s: Store, col: string): string {
+// With old, an old feed still counts, and the caller shows snapOld beside the counts.
+export function boardState(s: Store, col: string, old = false): string {
   const snap = SNAP(s), st = STATE(s), g = AGENTS(s);
   if (!snap) return 'Loading the pipeline…';
-  // An old snapshot is history: every count from it is unknown.
-  if (st.age_seconds != null && st.interval && st.age_seconds > 3 * st.interval) return `unknown, the snapshot is ${Math.round(st.age_seconds / 60)} min old`;
+  // An old snapshot is history: every count from it is unknown, unless the caller names its age.
+  if (!old && snapAge(st)) return `unknown, ${snapAge(st)}`;
   if (col !== 'running' && (snap.queue?.fetch_failed || snap.blocked == null)) return 'unknown, Jira fetch failed';
   if (col === 'running') {
     if (!g || st.agents_error) return 'unknown, agents feed fetch failed';
-    if (st.agents_age_seconds != null && st.agents_interval && st.agents_age_seconds > 3 * st.agents_interval) return `unknown, agents feed ${Math.round(st.agents_age_seconds / 60)} min old`;
+    if (!old && agentsAge(st)) return `unknown, ${agentsAge(st)}`;
   }
   return '';
 }
