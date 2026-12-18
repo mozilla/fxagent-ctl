@@ -21,4 +21,11 @@ check "the named build log's error is in the postmortem and its kept file" "1|1"
 rm -f "$tmp/run/failed" "$tmp/errors"
 _runner_postmortem agent-y >/dev/null 2>&1
 check "a good boot records nothing" "0" "$( [ -f "$tmp/errors" ] && grep -c profile_boot "$tmp/errors" || echo 0)"
+# A logged sudo line quotes this script's grep for the kernel line: it is not an OOM.
+vm_exec() { echo 'sudo: fxa : COMMAND=/usr/bin/bash -c dmesg | grep -E "Out of memory: Killed process" | tail -3'; }
+_runner_postmortem agent-q >/dev/null 2>&1
+check "a quoted grep is not an OOM" "0" "$( [ -f "$tmp/errors" ] && grep -c ' oom ' "$tmp/errors" || echo 0)"
+vm_exec() { echo '[123.4] Out of memory: Killed process 4242 (node) total-vm:9GB'; }
+_runner_postmortem agent-k >/dev/null 2>&1
+check "the kernel's kill line is an OOM" "1" "$(grep -c '^runner oom agent-k' "$tmp/errors")"
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

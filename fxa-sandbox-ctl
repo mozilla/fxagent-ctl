@@ -2114,7 +2114,9 @@ cmd_feedback_bundle() {
     f="$(git -C "$repo" ls-tree -r --name-only "$rev" 2>/dev/null | grep -E "(^|/)$(printf '%s' "$want" | sed 's/[.[\*^$]/\\&/g')$" | head -1 || true)"
     [ -n "$f" ] || { echo "      (not found on ${rev})"; return 0; }
     echo "      ${rev}:${f}"
-    git -C "$repo" show "${rev}:${f}" 2>/dev/null | sed -n "${lo},${hi}p" | awk -v s="$lo" '{printf "      %5d | %s\n", NR+s-1, $0}'
+    # A cited line 0 is not a sed address: it failed the whole bundle under pipefail.
+    [ "$lo" -ge 1 ] 2>/dev/null || lo=1; [ "$hi" -ge "$lo" ] 2>/dev/null || hi="$lo"
+    git -C "$repo" show "${rev}:${f}" 2>/dev/null | sed -n "${lo},${hi}p" | awk -v s="$lo" '{printf "      %5d | %s\n", NR+s-1, $0}' || true
   }
   {
     echo "# ${key} review feedback bundle, PR #${pr}, branch ${br}, rounds used $(gh_feedback "$key" rounds 2>/dev/null)"
@@ -3333,6 +3335,13 @@ _finish_session() {
   echo "${key} wrapping"
 }
 
+# _session_finish_stopped <key>   A stop during the wrap-up took the runner: an unreachable runner reads as a
+# running turn, so without this the finish waited out its 45 min. The stop's state stays.
+_session_finish_stopped() {
+  case "$(session_get "$1" state)" in stopped|paused) ;; *) return 1 ;; esac
+  echo "ERROR: ${1} stopped during the wrap-up; nothing was pushed." >&2
+}
+
 _session_finish_fail() {
   # || true: no ERROR line is common, and under pipefail and set -e a grep that
   # finds nothing ended the job here, before it recorded why it stopped.
@@ -3389,6 +3398,7 @@ _session_finish_one() {
   sleep 20
   deadline=$(( $(date +%s) + 2700 ))
   while _session_turn_running "$key"; do
+    _session_finish_stopped "$key" && return 1
     [ "$(date +%s)" -lt "$deadline" ] || { _session_finish_fail "$key" "the wrap-up ran past 45 min" "$mode"; return 1; }
     sleep 15
   done
@@ -3427,6 +3437,7 @@ $( [ -n "${FXA_TREE_NAME:-}" ] && _tree_agent_path || echo "$at")/.fxa-auto-done
 $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key" "the repair turn did not start" "$mode"; return 1; }
     sleep 20
     while _session_turn_running "$key"; do
+      _session_finish_stopped "$key" && return 1
       [ "$(date +%s)" -lt "$deadline" ] || { _session_finish_fail "$key" "the wrap-up ran past 45 min" "$mode"; return 1; }
       sleep 15
     done

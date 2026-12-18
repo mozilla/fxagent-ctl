@@ -1618,7 +1618,8 @@ _runner_postmortem() {
   # Kept, since callers often send this output to /dev/null; a session's copy is pruned with it.
   local keep="${LOG_DIR}/${name}.postmortem"; [ -f "${SESSION_DIR:-/nonexistent}/${name}.json" ] && keep="${SESSION_DIR}/${name}.postmortem"
   { date -u +%FT%TZ; printf '%s\n' "$out"; } > "$keep" 2>/dev/null || true
-  local oom; oom="$(printf '%s\n' "$out" | grep -m1 'Out of memory' || true)"
+  # The kernel's line only: a logged sudo line that quotes this script's own grep also says "Out of memory".
+  local oom; oom="$(printf '%s\n' "$out" | grep -m1 -E 'Out of memory: Killed process [0-9]+' || true)"
   [ -z "$oom" ] || errors_record runner oom "$name" "runner memory" "${oom}" "" 2>/dev/null || true
   # A team profile's boot failure is on the runner only, and goes with it.
   local pb; pb="$(printf '%s\n' "$out" | grep -m1 '^profile boot failed:' || true)"
