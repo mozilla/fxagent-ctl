@@ -23,6 +23,7 @@ case "$method $path" in
   "GET repos/"*/pulls/*) n="${path##*/}"
     if [ -n "$accept" ]; then cat "$d/$n.diff"; else cat "$d/$n.json" | out; fi ;;
   "POST repos/"*/reviews) cp "$input" "$d/review.json"; echo '{"html_url":"https://github.com/example/app/pull/7#pullrequestreview-1"}' | out ;;
-  "POST "*) echo '{}' ;;
+  "POST repos/"*/issues/*/comments) echo '{"id": 900}' | out ;;
+  "POST "*|"PATCH "*) echo '{}' ;;
   *) echo "fake gh: no answer for $method $path" >&2; exit 1 ;;
 esac

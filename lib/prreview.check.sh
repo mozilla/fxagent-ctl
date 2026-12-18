@@ -61,6 +61,9 @@ check "the queued run holds the PR, the asker, the comment, the head and the foc
   "$(db_value "SELECT json_extract(heads, '$.review.pr') || '|' || json_extract(heads, '$.review.by') || '|' || json_extract(heads, '$.review.comment_id') || '|' || json_extract(heads, '$.review.head_sha') || '|' || actor || '|' || trigger || '|' || json_extract(heads, '$.review.focus') FROM routine_runs WHERE period = 'prc-101';")"
 check "the App reacts 👀 to the writer and 😕 to the outsider, and replies only to the outsider" "eyes|confused|1|0" \
   "$(grep -c 'comments/101/reactions' "$PRC_DIR/log" | sed 's/1/eyes/')|$(grep -c 'comments/105/reactions' "$PRC_DIR/log" | sed 's/1/confused/')|$(grep -c 'outsider1 I review only for the people of team fxa' "$PRC_DIR/fields")|$(grep -c 'reader1' "$PRC_DIR/fields")"
+q1="$(db_value "SELECT id FROM routine_runs WHERE period = 'prc-101';")"
+check "the queued run keeps its team and its one status comment, which says that it is queued" 'fxa|900|queued|1' \
+  "$(db_value "SELECT json_extract(heads, '$.review.team') || '|' || json_extract(heads, '$.review.status.id') || '|' || json_extract(heads, '$.review.status.shown') FROM routine_runs WHERE id = $q1;")|$(grep -c '^body=⏳ Review for @writer1 is queued' "$PRC_DIR/fields")"
 check "the sweep moves swept_at" "$N" "$(db_value "SELECT swept_at FROM routines WHERE id = $rid;")"
 : > "$PRC_DIR/log"
 FXA_ROUTINE_NOW=$((N + 60)) prc_sweep live $((N + 60)) > /dev/null 2>&1
@@ -128,18 +131,39 @@ check "a review the PII guard flags posts nothing" "1|0" "$(_prc_done 1 "$tmp/se
 
 # routine done: the review posts and Slack gets its link; a run that posts nothing tells the asker on the PR.
 run="$(db_value "SELECT id FROM routine_runs WHERE period = 'prc-101';")"
-db_exec "UPDATE routine_runs SET state = 'started', session = '$K' WHERE id = $run;" >/dev/null
+db_exec "UPDATE routine_runs SET state = 'claimed' WHERE id = $run;" >/dev/null; : > "$PRC_DIR/log"; : > "$PRC_DIR/fields"
+routine_run_start "$run" "$K"
+check "the start edits the status comment to running" "1|1" "$(grep -c 'PATCH repos/example/app/issues/comments/900' "$PRC_DIR/log")|$(grep -c '^body=🔍 Review for @writer1 is running' "$PRC_DIR/fields")"
+# A deleted routine: the review still posts, with the team from its own row.
+db_exec "CREATE TABLE keep AS SELECT * FROM routines; DELETE FROM routines;" >/dev/null
+: > "$PRC_DIR/log"; : > "$PRC_DIR/fields"
+PRC_FAIL="PATCH"; export PRC_FAIL
 d="$(routine_done "$run" --state report --session "$K" --report-file "$tmp/rep.md" 2>&1)"
 check "done posts the review and answers a report with the link" "true|report|Review posted on https://github.com/example/app/pull/7#pullrequestreview-1 for writer1: 1 inline comments." \
   "$(jq -r '"\(.changed)|\(.state)|\(.report)"' <<< "$d")"
 check "done keeps the review's link and details for analysis: author, risk, severity, counts, commit" \
   "https://github.com/example/app/pull/7#pullrequestreview-1|author1|low|1|1|1|1|false|$H|github:writer1" \
   "$(db_value "SELECT pr_url || '|' || json_extract(heads, '$.review.result.author') || '|' || json_extract(heads, '$.review.result.risk') || '|' || json_extract(heads, '$.review.result.severity.major') || '|' || json_extract(heads, '$.review.result.inline') || '|' || json_extract(heads, '$.review.result.dropped') || '|' || json_extract(heads, '$.review.result.suggestions') || '|' || CASE json_extract(heads, '$.review.result.tests') WHEN 0 THEN 'false' ELSE 'x' END || '|' || json_extract(heads, '$.review.result.sha') || '|' || actor FROM routine_runs WHERE id = $run;")"
+unset PRC_FAIL
+check "an edit GitHub refuses leaves the comment behind, and posts no second comment" "running|0" \
+  "$(db_value "SELECT json_extract(heads, '$.review.status.shown') FROM routine_runs WHERE id = $run;")|$(grep -c 'POST repos/example/app/issues/7/comments' "$PRC_DIR/log")"
+db_exec "UPDATE routine_runs SET ended_at = $N WHERE id = $run;" >/dev/null; : > "$PRC_DIR/fields"
+_prc_status_sweep dev "$N"; dv="$(wc -l < "$PRC_DIR/fields" | tr -d ' ')"; _prc_status_sweep live $((N + 4000)); old="$(wc -l < "$PRC_DIR/fields" | tr -d ' ')"
+_prc_status_sweep live $((N + 60)); _prc_status_sweep live $((N + 120))
+check "the next tick of its own env repairs it once, with the link, the risk and the count, and no cost" "0|0|1|1|0" \
+  "$dv|$old|$(wc -l < "$PRC_DIR/fields" | tr -d ' ')|$(grep -c '^body=✅ Review for @writer1 is done: \[see the review\](https://github.com/example/app/pull/7#pullrequestreview-1)\. Merge risk: low\. 3 findings\.$' "$PRC_DIR/fields")|$(grep -ciE 'cost|usd|\$' "$PRC_DIR/fields")"
+db_exec "INSERT INTO routines SELECT * FROM keep;" >/dev/null
 r2="$(db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, session, heads, started_at) VALUES ($rid, 'prc-110', 'pr-comment', 'started', 'agent-rv02',
-  json('{\"review\":{\"pr\":7,\"url\":\"https://github.com/example/app/pull/7\",\"by\":\"writer1\"}}'), $N); SELECT last_insert_rowid();")"
+  json('{\"review\":{\"pr\":7,\"url\":\"https://github.com/example/app/pull/7\",\"by\":\"writer1\",\"team\":\"fxa\"}}'), $N); SELECT last_insert_rowid();")"
 : > "$PRC_DIR/fields"
 d="$(routine_done "$r2" --state failed --session agent-rv02 --reason "the turn failed" 2>&1)"
-check "a failed run posts no review and tells the asker" "failed|false|1" \
-  "$(jq -r '"\(.state)|\(.post)"' <<< "$d")|$(grep -c '^body=@writer1 The review did not finish' "$PRC_DIR/fields")"
+check "a failed run with no status comment posts no review and tells the asker" "failed|false|1" \
+  "$(jq -r '"\(.state)|\(.post)"' <<< "$d")|$(grep -c '^body=⚠️ Review for @writer1 did not finish' "$PRC_DIR/fields")"
+r3="$(db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, config, heads, started_at) VALUES ($rid, 'prc-112', 'pr-comment', 'claimed', '{\"env\":\"live\"}',
+  json('{\"review\":{\"pr\":7,\"url\":\"https://github.com/example/app/pull/7\",\"by\":\"writer1\",\"team\":\"fxa\",\"status\":{\"id\":901,\"shown\":\"running\"}}}'), $N); SELECT last_insert_rowid();")"
+: > "$PRC_DIR/log"; : > "$PRC_DIR/fields"
+routine_run_fail "$r3" "no runner" >/dev/null; _prc_status_sweep live "$(date +%s)"
+check "a run that never started a session: the tick edits its comment to failed, without the reason" "1|1|0" \
+  "$(grep -c 'PATCH repos/example/app/issues/comments/901' "$PRC_DIR/log")|$(grep -c '^body=⚠️ Review for @writer1 did not finish' "$PRC_DIR/fields")|$(grep -c 'no runner' "$PRC_DIR/fields")"
 check "every GitHub call of the sweep, the context, the post and the replies carries the App token of the review's repo" "tok-example/app" "$(sort -u "$PRC_DIR/tokens")"
 exit $fail

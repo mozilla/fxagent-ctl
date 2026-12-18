@@ -188,6 +188,8 @@ routine_run_read() {
 routine_run_start() {
   local n; n="$(db_value "UPDATE routine_runs SET state = 'started', session = $(db_q "$2"), started_at = $(date +%s) WHERE id = $1 AND state = 'claimed' AND session IS NULL; SELECT changes();")" || n=""
   case "$n" in 1) ;; 0) echo "ERROR: routine run $1 is not claimed" >&2; return 1 ;; *) echo "$_ROUTINE_STORE" >&2; return 1 ;; esac
+  # A PR review run's status comment says that it runs; the tick repairs a failed edit.
+  [ -z "$(db_value "SELECT json_extract(heads, '$.review.status.id') FROM routine_runs WHERE id = $1;" 2>/dev/null)" ] || _prc_status "$1" >/dev/null 2>&1 || true
 }
 
 # routine_run_fail <run> <reason>   A started run whose session could not start.
@@ -798,8 +800,43 @@ _prc_react() { [ -n "${GH_TOKEN:-}" ] || return 0; _with_timeout 20 gh api -X PO
 # _prc_token <team> <repo>   An App token minted for the repo with the team loaded: the host's own token covers only
 # the pipeline's repo, so it cannot read a permission or post on another work repo.
 _prc_token() { ( pipeline_load "$1" >/dev/null 2>&1 && github_app_enabled && PIPE_REPO_SLUG="$2" && github_app_token 2>/dev/null ); }
-# _prc_run_team <run>   The team of a review run's routine.
-_prc_run_team() { db_value "SELECT t.team FROM routine_runs r JOIN routines t ON t.id = r.routine_id WHERE r.id = $1;"; }
+# _prc_run_team <run>   The team of a review run, from its row: a deleted routine keeps its reviews' team.
+_prc_run_team() { db_value "SELECT json_extract(heads, '$.review.team') FROM routine_runs WHERE id = $1;"; }
+
+# _prc_status <run>   Bring the run's status comment on the PR (heads.review.status: {id, shown}) to the run's state:
+# queued, running, done or failed. The text is the host's own and names no cost and no reason. Exit 2 when the run has
+# no status comment, 1 when GitHub refused the edit (the tick repairs it).
+_prc_status() {
+  local r repo t GH_TOKEN
+  r="$(db_json "SELECT state, heads FROM routine_runs WHERE id = $1;" | jq -c '.[0] | (.heads | fromjson | .review) + {state}
+    | .want = (if .state == "queued" then "queued" elif (.state | IN("claimed", "started")) then "running"
+        elif .result.url then "done" else "failed" end)')" || return 1
+  jq -e '.status.id' <<< "$r" >/dev/null || return 2
+  jq -e '.status.shown != .want' <<< "$r" >/dev/null || return 0
+  t="$(_prc_status_text "$r")" && [ -n "$t" ] || return 1
+  repo="$(jq -r '.url | split("/") | .[3:5] | join("/")' <<< "$r")"
+  GH_TOKEN="$(_prc_token "$(jq -r .team <<< "$r")" "$repo")" && [ -n "$GH_TOKEN" ] || return 1; export GH_TOKEN
+  _with_timeout 20 gh api -X PATCH "repos/${repo}/issues/comments/$(jq -r .status.id <<< "$r")" -f body="$t" >/dev/null 2>&1 || return 1
+  db_exec "UPDATE routine_runs SET heads = json_set(heads, '$.review.status.shown', $(db_q "$(jq -r .want <<< "$r")")) WHERE id = $1;" >/dev/null
+}
+# _prc_status_text <{want, by, result}>
+_prc_status_text() {
+  jq -r 'if .want == "queued" then "⏳ Review for @\(.by) is queued. It starts when a session is free."
+    elif .want == "running" then "🔍 Review for @\(.by) is running. I will update this comment when it is done."
+    elif .want == "done" then .result as $r | (($r.inline // 0) + ($r.other // 0)) as $n
+      | "✅ Review for @\(.by) is done: [see the review](\($r.url)). Merge risk: \($r.risk // "not said"). \(if $n == 0 then "No findings" elif $n == 1 then "1 finding" else "\($n) findings" end)."
+    else "⚠️ Review for @\(.by) did not finish, so nothing was posted. A team admin can see why in the routine'"'"'s History." end' <<< "$1"
+}
+# _prc_status_sweep <env> <now>   Edit each status comment that is behind its run, whatever ended the run. An edit that
+# GitHub keeps refusing (a person deleted the comment) stops an hour after the run ended.
+_prc_status_sweep() {
+  local id
+  for id in $(db_value "SELECT id FROM routine_runs WHERE json_extract(heads, '$.review.status.id') IS NOT NULL
+      AND coalesce(json_extract(config, '$.env'), 'live') = $(db_q "$1") AND (ended_at IS NULL OR ended_at > $2 - 3600)
+      AND json_extract(heads, '$.review.status.shown') NOT IN ('done', 'failed') ORDER BY id;"); do
+    _prc_status "$id" || true
+  done
+}
 
 # _prc_reply <repo> <pr> <text>   One App comment on the PR. A post is not retried, so it never doubles.
 _prc_reply() { [ -n "${GH_TOKEN:-}" ] || return 0; _with_timeout 20 gh api -X POST "repos/$1/issues/$2/comments" -f body="$3" >/dev/null 2>&1 || true; }
@@ -851,13 +888,17 @@ _prc_consider() {
   fi
   n="$(db_value "INSERT OR IGNORE INTO routine_runs (routine_id, period, trigger, actor, state, config, heads, started_at)
       VALUES (${rid}, $(db_q "prc-${cid}"), 'pr-comment', $(db_q "github:${login}"), 'queued', json($(db_q "$cfg")),
-      json($(db_q "$(jq -nc --argjson p "$num" --arg u "$url" --arg b "$login" --argjson c "$cid" --arg e "$email" --arg h "$head" \
-        '{review: {pr: $p, url: $u, by: $b, comment_id: $c, email: $e, head_sha: $h}}')")), ${now});
+      json($(db_q "$(jq -nc --argjson p "$num" --arg u "$url" --arg b "$login" --argjson c "$cid" --arg e "$email" --arg h "$head" --arg t "$team" \
+        '{review: {pr: $p, url: $u, by: $b, team: $t, comment_id: $c, email: $e, head_sha: $h}}')")), ${now});
       SELECT changes() || '|' || last_insert_rowid();")" || return 3
   [ "${n%%|*}" = 1 ] || return 0
   [ -z "$focus" ] || db_exec "UPDATE routine_runs SET heads = json_set(heads, '$.review.focus', $(db_q "$focus")) WHERE id = ${n#*|};" >/dev/null || true
   echo "routine ${rid}: queued run ${n#*|} for #${num} (asked by ${login})"
   _prc_react "$repo" "$cid" eyes
+  # The status comment. The post is not retried, so it never doubles; with no comment, only a failed run replies.
+  local sid; sid="$(_with_timeout 20 gh api -X POST "repos/${repo}/issues/${num}/comments" -f body="$(_prc_status_text "$(jq -nc --arg b "$login" '{want: "queued", by: $b}')")" --jq .id 2>/dev/null)" || sid=""
+  [[ "$sid" =~ ^[1-9][0-9]*$ ]] || return 0
+  db_exec "UPDATE routine_runs SET heads = json_set(heads, '$.review.status', json('{\"id\": ${sid}, \"shown\": \"queued\"}')) WHERE id = ${n#*|};" >/dev/null || true
 }
 
 # _prc_sweep_one <routine row json> <now>   The comments of the routine's repo since its last sweep (2 min back, so a
@@ -1242,6 +1283,7 @@ routine_tick() {
   done <<< "$dues"
   rm -f "$f"
   # After the answer is built: the sweeps queue new rows for a later tick, and their logs go to stderr.
+  _prc_status_sweep "$env" "$now" >&2 || true
   prc_sweep "$env" "$now" >&2 || true
   prfix_sweep "$env" "$now" >&2 || true
   inv_sweep "$env" "$now" >&2 || true
@@ -1462,7 +1504,7 @@ routine_done() {
     rm -f "$f.err"
   fi
   # A PR review run: its result is one review on the PR, posted by the host from the agent's block; Slack gets the link.
-  # A run that posts nothing tells the asker on the PR.
+  # Its status comment on the PR is edited after the row ends, below.
   local rv="" rres=""
   rv="$(jq -c '.rv // empty | fromjson? // empty' <<< "$r")"
   if [ -n "$rv" ] && [[ "$(jq -r .state <<< "$r")" =~ ^(queued|claimed|started)$ ]]; then
@@ -1474,9 +1516,6 @@ routine_done() {
       else state=failed post=false reason="review not posted: $(head -1 "$f.err" | sed 's/^ERROR: //' | cut -c1-200)"; fi
       rm -f "$f.err"
     fi
-    [ -n "$rres" ] || GH_TOKEN="$(_prc_token "$(jq -r '.team // ""' <<< "$r")" "$(cut -d/ -f4-5 <<< "$(jq -r .url <<< "$rv")")")" \
-      _prc_reply "$(cut -d/ -f4-5 <<< "$(jq -r .url <<< "$rv")")" "$(jq -r .pr <<< "$rv")" \
-      "@$(jq -r .by <<< "$rv") The review did not finish, so nothing was posted. A team admin can see why in the routine's History."
   fi
   [ -z "$nochan" ] || post=false
   rm -f "$f"
@@ -1488,6 +1527,13 @@ routine_done() {
       WHERE id = ${run} AND ${guard}; SELECT changes();")" || n=""
   [ "$n" != 1 ] || [ -n "$sess" ] || _inv_no_start "$run"
   [ "$n:$state" != 1:ok ] || [ -z "$pr" ] || _routine_pr_ticket "$run" "$sess" "$(jq -r '.team // ""' <<< "$r")" "$(jq -r '.cfg // "{}"' <<< "$r")" >/dev/null
+  # A review's status comment follows the end at once. With no status comment, a run that posted nothing replies.
+  if [ "$n" = 1 ] && [ -n "$rv" ]; then
+    local src=0; _prc_status "$run" >/dev/null 2>&1 || src=$?
+    [ "$src" != 2 ] || [ -n "$rres" ] || GH_TOKEN="$(_prc_token "$(jq -r .team <<< "$rv")" "$(cut -d/ -f4-5 <<< "$(jq -r .url <<< "$rv")")")" \
+      _prc_reply "$(cut -d/ -f4-5 <<< "$(jq -r .url <<< "$rv")")" "$(jq -r .pr <<< "$rv")" \
+      "$(_prc_status_text "$(jq -c '{want: "failed", by}' <<< "$rv")")"
+  fi
   # The PR comment follows the end at once; a failure is repaired by the next tick.
   [ -z "$fix" ] || prfix_report "$run" >/dev/null 2>&1 || true
   local add='{}'
