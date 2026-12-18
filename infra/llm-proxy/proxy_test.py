@@ -17,6 +17,8 @@ SEEN = []  # the headers the fake upstream received
 BODIES = []  # the request bodies the fake upstream received
 PEERS = []  # the client address of each call, one per upstream connection
 DROP = []  # when set, the fake upstream closes the connection after its answer
+PATHS = []  # the path of each call the fake upstream received
+TOKEN_GETS = []  # metadata server token reads
 
 
 class Upstream(http.server.BaseHTTPRequestHandler):
@@ -25,11 +27,21 @@ class Upstream(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def do_GET(self):  # the fake metadata server
+        TOKEN_GETS.append(self.headers.get("Metadata-Flavor"))
+        data = json.dumps({"access_token": "ya29.fake", "expires_in": 3599, "token_type": "Bearer"}).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         SEEN.append(dict(self.headers))
         BODIES.append(body)
         PEERS.append(self.client_address)
+        PATHS.append(self.path)
         if DROP:
             DROP.clear()
             self.close_connection = True  # silently, as a server that times out an idle socket
@@ -44,7 +56,8 @@ class Upstream(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         else:
-            data = json.dumps({"model": "claude-opus-5-5", "usage": {"input_tokens": 500000, "output_tokens": 0}}).encode()
+            doc = {"model": "claude-opus-5-5"} if body.get("nousage") else {"model": "claude-opus-5-5", "usage": {"input_tokens": 500000, "output_tokens": 0}}
+            data = json.dumps(doc).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
@@ -61,6 +74,8 @@ def free_port():
 
 
 class ProxyTest(unittest.TestCase):
+    EXTRA = {}  # more env for the proxy under test
+
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp()
@@ -70,7 +85,8 @@ class ProxyTest(unittest.TestCase):
         cls.port = free_port()
         env = dict(os.environ, LLM_PROXY_DIR=cls.dir, LLM_PROXY_UPSTREAM="http://127.0.0.1:%d" % up.server_port,
                    ANTHROPIC_API_KEY="sk-real-key", LLM_PROXY_LISTEN="127.0.0.1:%d" % cls.port,
-                   LLM_PROXY_WARM_SECONDS="1", LLM_PROXY_WARM_TICK="0.2", LLM_PROXY_WARM_MAX="2")
+                   LLM_PROXY_WARM_SECONDS="1", LLM_PROXY_WARM_TICK="0.2", LLM_PROXY_WARM_MAX="2",
+                   LLM_PROXY_TOKEN_URL="http://127.0.0.1:%d/token" % up.server_port, **cls.EXTRA)
         cls.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "proxy.py")], env=env, stderr=subprocess.DEVNULL)
         # A long wait: a busy CI runner starts the proxy late, and the first tests then meet a closed port.
         for _ in range(300):
@@ -110,6 +126,7 @@ class ProxyTest(unittest.TestCase):
         status, _ = self.call(tok)
         self.assertEqual(status, 200)
         self.assertEqual(SEEN[-1].get("x-api-key"), "sk-real-key")  # the upstream never sees the run token
+        self.assertEqual((PATHS[-1], BODIES[-1]), ("/v1/messages", {"stream": False}))  # Anthropic mode: no rewrite
         # Uncompressed: a compressed answer would hide its usage. http.client sends identity itself.
         self.assertEqual(SEEN[-1].get("Accept-Encoding", "identity"), "identity")
         self.assertAlmostEqual(self.spent(tok), 2.0)  # 0.5 M input at $4
@@ -127,6 +144,11 @@ class ProxyTest(unittest.TestCase):
         with open(os.path.join(self.dir, "usage.jsonl")) as f:
             line = [json.loads(ln) for ln in f if '"run": "t"' in ln][-1]
         self.assertEqual(line["thread"], "C0AB12CD3:1791135361.015169")
+
+    def test_a_200_with_no_usage_is_logged_as_usage_missing(self):
+        self.assertEqual(self.call(self.token("nu"), body={"stream": False, "nousage": True})[0], 200)
+        rows = [r for r in self.usage_rows("nu")]
+        self.assertEqual([(r.get("usage_missing"), r["usd"]) for r in rows], [(True, 0)])
 
     def test_unknown_token_is_refused(self):
         self.assertEqual(self.call("fxl_" + "z" * 32)[0], 401)
@@ -266,6 +288,64 @@ class ProxyTest(unittest.TestCase):
             json.dump(dict(rec, expires=0), f)  # the session stopped
         time.sleep(2.5)
         self.assertEqual(self.warm_calls(n), [])
+
+
+class VertexTest(ProxyTest):
+    """The same checks in Vertex mode, plus the rewrite. Prices are 10% over global in a regional endpoint."""
+    EXTRA = {"LLM_PROXY_VERTEX_PROJECT": "proj-1", "LLM_PROXY_VERTEX_REGION": "us-east5"}
+    BASE = "/v1/projects/proj-1/locations/us-east5/publishers/anthropic/models/"
+
+    def assertAlmostEqual(self, a, b, *args, **kw):  # noqa: N802  the inherited cost checks, with the premium
+        return super().assertAlmostEqual(a, b * 1.1 if isinstance(b, (int, float)) and not isinstance(b, bool) else b, *args, **kw)
+
+    def test_json_answer_swaps_the_key_and_charges(self):
+        tok = self.token("va")
+        self.assertEqual(self.call(tok, body={"model": "claude-opus-5-5", "max_tokens": 5})[0], 200)
+        self.assertEqual(PATHS[-1], self.BASE + "claude-opus-5-5:rawPredict")
+        self.assertEqual(BODIES[-1], {"max_tokens": 5, "anthropic_version": "vertex-2023-10-16"})
+        self.assertEqual({k.lower(): v for k, v in SEEN[-1].items()}.get("authorization"), "Bearer ya29.fake")
+        self.assertNotIn("x-api-key", {k.lower() for k in SEEN[-1]})  # never the key, never the run token
+        self.assertAlmostEqual(self.spent(tok), 2.0)  # non-streamed usage is counted in Vertex mode too
+
+    def test_stream_goes_to_stream_raw_predict(self):
+        tok = self.token("vs")
+        self.assertEqual(self.call(tok, body={"model": "claude-opus-5-5", "stream": True})[0], 200)
+        self.assertEqual(PATHS[-1], self.BASE + "claude-opus-5-5:streamRawPredict")
+        self.assertAlmostEqual(self.spent(tok), 6.0)
+
+    def test_dated_ids_take_an_at_sign(self):
+        self.call(self.token("vd"), body={"model": "claude-haiku-4-5-20251001"})
+        self.assertEqual(PATHS[-1], self.BASE + "claude-haiku-4-5@20251001:rawPredict")
+
+    def test_count_tokens_keeps_the_model_and_charges_nothing(self):
+        tok = self.token("vc")
+        self.assertEqual(self.call(tok, path="/v1/messages/count_tokens?beta=true", body={"model": "claude-opus-5-5", "messages": []})[0], 200)
+        self.assertEqual(PATHS[-1], self.BASE + "count-tokens:rawPredict")
+        self.assertEqual(BODIES[-1]["model"], "claude-opus-5-5")
+        self.assertEqual((self.spent(tok), self.usage_rows("vc")), (0, []))
+
+    def test_the_bearer_token_is_read_once(self):
+        n = len(TOKEN_GETS)
+        for _ in range(3):
+            self.call(self.token("vb"))
+        self.assertLessEqual(len(TOKEN_GETS) - n, 0)  # cached from the first call of this class
+        self.assertTrue(TOKEN_GETS and set(TOKEN_GETS) == {"Google"})
+
+    def test_models_are_answered_here(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        n = len(PATHS)
+        c.request("GET", "/v1/models", headers={"x-api-key": self.token("vm")})
+        r = c.getresponse()
+        ids = [m["id"] for m in json.loads(r.read())["data"]]
+        self.assertEqual((r.status, "claude-opus-5-5" in ids, len(PATHS)), (200, True, n))
+
+    def test_the_warm_resend_goes_to_raw_predict(self):
+        tok, n = self.token("vw", run="agent-vwarm"), len(BODIES)
+        self.call(tok, body={"model": "claude-opus-5-5", "stream": True, "max_tokens": 10, "messages": []})
+        self.wait_warm(n, 1)
+        i = next(i for i in range(n, len(BODIES)) if BODIES[i].get("max_tokens") == 0)
+        self.assertEqual(PATHS[i], self.BASE + "claude-opus-5-5:rawPredict")
+        self.assertNotIn("model", BODIES[i])
 
 
 class PriceTest(unittest.TestCase):

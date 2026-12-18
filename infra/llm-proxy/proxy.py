@@ -5,6 +5,14 @@ On the manager the key is in Secret Manager and in this process's own env file
 (llm-proxy.env, written by fxa-secrets as root); infra/gce/fxa-secrets.check.sh
 fails when another file gets it.
 
+Vertex mode (off unless LLM_PROXY_VERTEX_PROJECT is set): Claude on Vertex AI in
+place of the Anthropic API. Runners do not change. The proxy moves the model from
+the body into a rawPredict or streamRawPredict URL, adds anthropic_version, and
+sends a bearer token of the VM's service account from the metadata server, never
+the key. LLM_PROXY_VERTEX_REGION (default global) picks the endpoint;
+LLM_PROXY_VERTEX_PREMIUM (default 0.1 off global) adds to the price of each call.
+The Models API has no Vertex form: the proxy answers it from its price table.
+
 Runners reach Claude through here with a per-run token (ANTHROPIC_API_KEY in
 the runner is that token; ANTHROPIC_BASE_URL points here). The proxy checks
 the token, allows only the Messages and Models API, swaps in the real key, and
@@ -26,12 +34,20 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lib"))
 import fxadb  # noqa: E402  the controller's store
 
 DIR = os.environ.get("LLM_PROXY_DIR", os.path.expanduser("~/.claude/state/llm-proxy"))
-UPSTREAM = urllib.parse.urlsplit(os.environ.get("LLM_PROXY_UPSTREAM", "https://api.anthropic.com"))
+VERTEX = os.environ.get("LLM_PROXY_VERTEX_PROJECT", "")
+REGION = os.environ.get("LLM_PROXY_VERTEX_REGION", "global")
+_VHOST = {"global": "aiplatform.googleapis.com", "us": "aiplatform.us.rep.googleapis.com",
+          "eu": "aiplatform.eu.rep.googleapis.com"}.get(REGION, REGION + "-aiplatform.googleapis.com")
+UPSTREAM = urllib.parse.urlsplit(os.environ.get("LLM_PROXY_UPSTREAM") or ("https://" + _VHOST if VERTEX else "https://api.anthropic.com"))
+# Vertex bills multi-region and regional endpoints 10% over global (Claude 4.5 and later).
+PREMIUM = float(os.environ.get("LLM_PROXY_VERTEX_PREMIUM") or (0.1 if VERTEX and REGION != "global" else 0))
+TOKEN_URL = os.environ.get("LLM_PROXY_TOKEN_URL", "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token")
 KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 MAX_BODY = 32 << 20  # the API's own limit
 LISTEN = os.environ.get("LLM_PROXY_LISTEN", "0.0.0.0:8788")
@@ -87,6 +103,54 @@ def cache_write_usd(p, u):
 def cost(model, u):
     p = price(model or "", prompt_tokens(u))
     return (u.get("input_tokens", 0) * p[0] + u.get("output_tokens", 0) * p[1] + u.get("cache_read_input_tokens", 0) * p[3]) / 1e6 + cache_write_usd(p, u)
+
+
+bearer, bearer_guard = {"token": "", "until": 0}, threading.Lock()
+
+
+def vertex_token():
+    """The service account's access token from the metadata server, kept until a minute before it expires."""
+    with bearer_guard:
+        if time.time() >= bearer["until"]:
+            req = urllib.request.Request(TOKEN_URL, headers={"Metadata-Flavor": "Google"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                doc = json.load(r)
+            bearer.update(token=doc["access_token"], until=time.time() + int(doc.get("expires_in", 0)) - 60)
+        return bearer["token"]
+
+
+def vertex_model(model):
+    """Vertex ids put @ before the date of a model older than 4.6: claude-haiku-4-5-20251001 -> claude-haiku-4-5@20251001."""
+    return re.sub(r"-(\d{8})$", r"@\1", model)
+
+
+def upstream(kind, path, body, headers):
+    """The request to send upstream: method path, body and headers, with the credential added."""
+    headers = dict(headers)
+    if not VERTEX:
+        headers["x-api-key"] = KEY
+        return path, body, headers
+    headers.pop("anthropic-version", None)  # Vertex takes it in the body
+    headers["authorization"] = "Bearer " + vertex_token()
+    doc = json.loads(body)
+    doc.setdefault("anthropic_version", "vertex-2023-10-16")
+    base = "/v1/projects/%s/locations/%s/publishers/anthropic/models/" % (VERTEX, REGION)
+    if kind == "count":
+        doc["model"] = vertex_model(doc.get("model") or "")
+        upath = base + "count-tokens:rawPredict"
+    else:
+        upath = base + vertex_model(doc.pop("model", "") or "") + (":streamRawPredict" if doc.get("stream") else ":rawPredict")
+    return upath, json.dumps(doc).encode(), headers
+
+
+def models_doc(path):
+    """The Models API answered from the price table: Vertex has no list of models."""
+    m = re.match(r"^/v1/models/([\w.-]+)$", path)
+    one = lambda i: {"type": "model", "id": i, "display_name": i, "created_at": "2025-01-01T00:00:00Z"}  # noqa: E731
+    if m:
+        return (200, one(m.group(1))) if any(m.group(1).startswith(p) for p, _ in PRICES) else (404, None)
+    data = [one(p) for p, _ in PRICES]
+    return 200, {"data": data, "has_more": False, "first_id": data[0]["id"], "last_id": data[-1]["id"]}
 
 
 TEAM_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
@@ -182,7 +246,7 @@ def remember(tok, rec, path, body, headers):
 def warm_once(tok, w):
     conn = connect()
     try:
-        conn.request("POST", "/v1/messages", body=w["body"], headers=w["headers"])
+        conn.request("POST", *upstream("messages", "/v1/messages", w["body"], w["headers"]))
         resp = conn.getresponse()
         doc = json.loads(resp.read())
     except (http.client.HTTPException, OSError, ValueError):
@@ -191,7 +255,10 @@ def warm_once(tok, w):
         conn.close()
     if resp.status != 200:
         return False
-    charge(tok, doc.get("model"), doc.get("usage", {}), warm=True)
+    if doc.get("usage"):
+        charge(tok, doc.get("model"), doc["usage"], warm=True)
+    else:
+        usage_missing(tok, doc.get("model"))
     return True
 
 
@@ -214,8 +281,22 @@ def warm_loop():
                     del warm[tok]
 
 
+def log_line(line):
+    with open(os.path.join(DIR, "usage.jsonl"), "a") as f:
+        f.write(json.dumps(line) + "\n")
+    fxadb.ingest("llm_calls", line)
+
+
+def usage_missing(tok, model):
+    """A 200 Messages answer with no usage: nothing to charge, so say so loudly instead of charging $0 in silence."""
+    rec = load(tok) or {}
+    sys.stderr.write("fxa-llm-proxy: usage_missing run=%s model=%s\n" % (rec.get("run"), model))
+    log_line({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "run": rec.get("run"), "thread": rec.get("thread"),
+              "team": rec.get("team"), "model": model, "usd": 0, "usage_missing": True})
+
+
 def charge(tok, model, usage, warm=False):
-    usd = cost(model, usage)
+    usd = cost(model, usage) * (1 + PREMIUM)
     with token_lock(tok):
         rec = load(tok)
         if rec is not None:
@@ -229,12 +310,10 @@ def charge(tok, model, usage, warm=False):
     line = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "run": (rec or {}).get("run"), "thread": (rec or {}).get("thread"), "team": team, "model": model,
             "usd": round(usd, 6), **({"warm": True} if warm else {}),
             # The cache-write part on its own: the largest share of spend, and what an idle gap costs.
-            "usd_cache_write": round(cache_write_usd(price(model or "", prompt_tokens(usage)), usage), 6),
+            "usd_cache_write": round(cache_write_usd(price(model or "", prompt_tokens(usage)), usage) * (1 + PREMIUM), 6),
             **{k: usage.get(k, 0) for k in ("input_tokens", "output_tokens",
                                                                    "cache_creation_input_tokens", "cache_read_input_tokens")}}
-    with open(os.path.join(DIR, "usage.jsonl"), "a") as f:
-        f.write(json.dumps(line) + "\n")
-    fxadb.ingest("llm_calls", line)
+    log_line(line)
 
 
 def connect():
@@ -305,25 +384,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not 0 <= size <= MAX_BODY:
             return self.refuse(413, "request_too_large", "fxa-llm-proxy: the request body is over 32 MB")
         body = self.rfile.read(size)
+        # The kind comes from the runner's request, not the upstream URL, which Vertex mode rewrites.
+        kind = "models" if path.startswith("/v1/models") else "count" if path.endswith("count_tokens") else "messages"
+        if VERTEX and kind == "models":
+            code, doc = models_doc(path)
+            if doc is None:
+                return self.refuse(404, "not_found_error", "fxa-llm-proxy: unknown model")
+            out = json.dumps(doc).encode()
+            self.send_response(code)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            return self.wfile.write(out)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in DROP}
-        headers["x-api-key"] = KEY
+        try:
+            upath, ubody, uheaders = upstream(kind, self.path, body, headers)
+        except (OSError, ValueError, KeyError) as e:
+            sys.stderr.write("fxa-llm-proxy: upstream request not built: %s\n" % type(e).__name__)
+            return self.refuse(502, "api_error", "fxa-llm-proxy: could not build the upstream request")
         for attempt in (1, 2):  # a pooled connection the far end closed: retry once on a new one
             conn = take() if attempt == 1 else connect()
             try:
-                conn.request(self.command, self.path, body=body or None, headers=headers)
+                conn.request(self.command, upath, body=ubody or None, headers=uheaders)
                 resp = conn.getresponse()
                 break
             except (http.client.HTTPException, OSError):
                 conn.close()
                 if attempt == 2:
-                    return self.refuse(502, "api_error", "fxa-llm-proxy: could not reach the Anthropic API")
+                    return self.refuse(502, "api_error", "fxa-llm-proxy: could not reach the upstream API")
         self.send_response(resp.status)
         for k, v in resp.getheaders():
             if k.lower() not in HOP:
                 self.send_header(k, v)
         self.end_headers()
         try:
-            self.relay(resp, auth, path)
+            self.relay(resp, auth, kind)
         except (http.client.HTTPException, OSError):
             conn.close()
             raise
@@ -331,7 +425,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if resp.status == 200:
             remember(auth, rec, path, body, headers)
 
-    def relay(self, resp, tok, path):
+    def relay(self, resp, tok, kind):
         """Pass the answer through as it arrives, and read its usage on the way."""
         stream = "text/event-stream" in (resp.getheader("content-type") or "")
         model, usage, buf, whole = None, {}, b"", []
@@ -362,7 +456,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 whole.append(chunk)
         resp.read()  # drain, so the connection can go back to the pool
-        if not stream and path.startswith("/v1/messages") and not path.endswith("count_tokens"):
+        if not stream and kind == "messages":
             try:
                 doc = json.loads(b"".join(whole))
                 model, usage = doc.get("model"), doc.get("usage", {})
@@ -370,6 +464,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
         if usage:
             charge(tok, model, usage)
+        elif kind == "messages" and resp.status == 200:
+            usage_missing(tok, model)
 
     do_GET = do_POST = handle_any
 
@@ -380,7 +476,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def main():
-    if not KEY:
+    if not KEY and not VERTEX:
         sys.exit("fxa-llm-proxy: ANTHROPIC_API_KEY is not set")
     os.makedirs(os.path.join(DIR, "tokens"), exist_ok=True)
     host, port = LISTEN.rsplit(":", 1)

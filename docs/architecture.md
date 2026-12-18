@@ -143,6 +143,10 @@ The image is built by Packer from `packer/scripts/` (`fxa-sandbox-ctl image buil
 - **Does:** checks the run token, allows only the Messages and Models API (`ALLOWED`), puts the real
   key in the request, streams the answer back, counts the tokens and the cost of each run, and
   refuses a run past its cap. It also applies a team's day and month caps (module docstring).
+  A 200 Messages answer with no usage gets a `usage_missing` line in `usage.jsonl`.
+- **Vertex mode:** off by default. With `LLM_PROXY_VERTEX_PROJECT` set, the proxy sends Claude calls
+  to Vertex AI (`rawPredict` or `streamRawPredict`) with the manager service account's bearer token,
+  not the key. Runners do not change (module docstring).
 - **State:** `~/.claude/state/llm-proxy/` (`tokens/`, `runs/`, `teams/`, `usage.jsonl`), and usage
   rows in the store through `lib/fxadb.py`.
 
