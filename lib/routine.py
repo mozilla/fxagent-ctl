@@ -679,7 +679,7 @@ REVIEW_RULE = (
     "\"confidence\": 0 to 10 (how sure you are, after you checked the code; the host drops a comment under 6), \"also\": "
     "[{\"path\": str, \"line\": int}] (other places with the same problem, at most 5), \"suggestion\": str (optional: the "
     "exact new text of lines start_line to line, at most 10 lines, only when that is the whole fix), \"start_line\": int "
-    "(optional: the first line that the suggestion replaces; the default is line)}], \"tests\": true | false (the PR adds "
+    "(optional: the first line that the suggestion replaces; the default is line. One click applies the suggestion, so the range must cover each line that the new text replaces or makes dead)}], \"tests\": true | false (the PR adds "
     "or changes tests), \"checked\": [str] (at most 8 short lines: what you checked, such as \"Token expiry in the session "
     "handler\")}. At most 10 comments, each a real problem: no "
     "praise and no style a linter checks. Put no URL and no @mention in the block. The host posts the block as one review "
