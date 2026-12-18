@@ -794,9 +794,15 @@ _PRREVIEW_PY() { python3 -I "${SANDBOX_ROOT}/lib/prreview.py" "$@"; }
 _prc_left() { [ $((SECONDS - ${_PRC_T0:-$SECONDS})) -lt "$_PRC_SWEEP_S" ]; }
 
 # _prc_react <repo> <comment id> <content>   One reaction from the App on the asking comment. Never fails its caller.
-_prc_react() { _with_timeout 20 gh api -X POST "repos/$1/issues/comments/$2/reactions" -f content="$3" >/dev/null 2>&1 || true; }
+_prc_react() { [ -n "${GH_TOKEN:-}" ] || return 0; _with_timeout 20 gh api -X POST "repos/$1/issues/comments/$2/reactions" -f content="$3" >/dev/null 2>&1 || true; }
+# _prc_token <team> <repo>   An App token minted for the repo with the team loaded: the host's own token covers only
+# the pipeline's repo, so it cannot read a permission or post on another work repo.
+_prc_token() { ( pipeline_load "$1" >/dev/null 2>&1 && github_app_enabled && PIPE_REPO_SLUG="$2" && github_app_token 2>/dev/null ); }
+# _prc_run_team <run>   The team of a review run's routine.
+_prc_run_team() { db_value "SELECT t.team FROM routine_runs r JOIN routines t ON t.id = r.routine_id WHERE r.id = $1;"; }
+
 # _prc_reply <repo> <pr> <text>   One App comment on the PR. A post is not retried, so it never doubles.
-_prc_reply() { _with_timeout 20 gh api -X POST "repos/$1/issues/$2/comments" -f body="$3" >/dev/null 2>&1 || true; }
+_prc_reply() { [ -n "${GH_TOKEN:-}" ] || return 0; _with_timeout 20 gh api -X POST "repos/$1/issues/$2/comments" -f body="$3" >/dev/null 2>&1 || true; }
 
 # _prc_skip <rid> <cid> <login> <now> <why>   A skipped row for the comment: History shows it, and UNIQUE period keeps
 # the next sweep from reading it again.
@@ -861,6 +867,7 @@ _prc_sweep_one() {
   local r="$1" now="$2" rid cfg team repo last since got c rc
   rid="$(jq -r .id <<< "$r")"; team="$(jq -r .team <<< "$r")"; cfg="$(jq -c '.data | fromjson' <<< "$r")"
   repo="$(jq -r '.review.repo // ""' <<< "$cfg")"; [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 0
+  local GH_TOKEN; GH_TOKEN="$(_prc_token "$team" "$repo")" && [ -n "$GH_TOKEN" ] || return 0; export GH_TOKEN
   last="$(jq -r '.swept_at // 0' <<< "$r")"; [[ "$last" =~ ^[0-9]+$ ]] && [ "$last" -gt 0 ] || last=$((now - 600))
   since=$((last - 120))
   _prc_left || return 3
@@ -902,6 +909,7 @@ prc_context() {
   run="$(session_get "$key" routine_run)"; url="$(session_get "$key" prreview_pr)"
   _routine_id "$run" && [[ "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)$ ]] || { echo "ERROR: ${key} is not a review run" >&2; return 1; }
   repo="${BASH_REMATCH[1]}"; num="${BASH_REMATCH[2]}"
+  local GH_TOKEN; GH_TOKEN="$(_prc_token "$(_prc_run_team "$run")" "$repo")" && [ -n "$GH_TOKEN" ] || { echo "ERROR: no GitHub App token for ${repo}" >&2; return 1; }; export GH_TOKEN
   pr="$(_with_timeout 30 gh api "repos/${repo}/pulls/${num}")" && [ "$(jq -r .state <<< "$pr")" = open ] || { echo "ERROR: ${url} is not open, or GitHub did not answer" >&2; return 1; }
   head="$(jq -r .head.sha <<< "$pr")"; [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
   _with_timeout 60 gh api -H "Accept: application/vnd.github.diff" "repos/${repo}/pulls/${num}" > "${SESSION_DIR}/${key}.pr.diff" 2>/dev/null \
@@ -930,6 +938,7 @@ _prc_done() {
   local run="$1" rf="$2" rv="$3" sess="$4" repo num by sha out f rc=0 got
   [[ "$(jq -r '.url // ""' <<< "$rv")" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)$ ]] || { echo "ERROR: the run has no valid PR" >&2; return 1; }
   repo="${BASH_REMATCH[1]}"; num="${BASH_REMATCH[2]}"; by="$(jq -r '.by // ""' <<< "$rv")"; sha="$(session_get "$sess" prreview_sha)"
+  local GH_TOKEN; GH_TOKEN="$(_prc_token "$(_prc_run_team "$run")" "$repo")" && [ -n "$GH_TOKEN" ] || { echo "ERROR: no GitHub App token for ${repo}" >&2; return 1; }; export GH_TOKEN
   [ -s "${SESSION_DIR}/${sess}.pr.diff" ] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: the session has no diff or head" >&2; return 1; }
   out="$(_PRREVIEW_PY render "$rf" "${SESSION_DIR}/${sess}.pr.diff" "$sha" "$by" "$5" 2>&1)" || { echo "$out" | head -1 >&2; return 1; }
   out="$(_session_mask_json <<< "$out" 2>/dev/null)" && [ -n "$out" ] || { echo "ERROR: the host could not read a runtime secret to mask the review, so it is not posted" >&2; return 1; }
@@ -1465,7 +1474,8 @@ routine_done() {
       else state=failed post=false reason="review not posted: $(head -1 "$f.err" | sed 's/^ERROR: //' | cut -c1-200)"; fi
       rm -f "$f.err"
     fi
-    [ -n "$rres" ] || _prc_reply "$(cut -d/ -f4-5 <<< "$(jq -r .url <<< "$rv")")" "$(jq -r .pr <<< "$rv")" \
+    [ -n "$rres" ] || GH_TOKEN="$(_prc_token "$(jq -r '.team // ""' <<< "$r")" "$(cut -d/ -f4-5 <<< "$(jq -r .url <<< "$rv")")")" \
+      _prc_reply "$(cut -d/ -f4-5 <<< "$(jq -r .url <<< "$rv")")" "$(jq -r .pr <<< "$rv")" \
       "@$(jq -r .by <<< "$rv") The review did not finish, so nothing was posted. A team admin can see why in the routine's History."
   fi
   [ -z "$nochan" ] || post=false
