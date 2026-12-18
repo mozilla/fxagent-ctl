@@ -55,16 +55,17 @@ test('People is folded by default and names the counts in its summary', async ()
   expect((container.querySelector('details') as HTMLDetailsElement).open).toBe(false);
 });
 
-test('the roles: off for a viewer who may not change them; sent on save for one who may; no start column for an open team', async () => {
+test('the roles: off for a viewer who may not change them; sent on save for one who may; no start column for an open team; no PR column', async () => {
   let can = false;
   const posts = stub(() => [{ email: 'a@example.com', slack: 'U0AAAA01', admin: true }, { slack: 'U0BBBB02', start: true }], { can: () => can });
   render(<People p="crew" />);
   expect(((await screen.findByLabelText('Team admin: a@example.com')) as HTMLInputElement).disabled).toBe(true);
   cleanup(); useTs.setState({ ppl: null }); can = true;
   render(<People p="crew" />);
-  fireEvent.click(await screen.findByLabelText('Can open PRs: a@example.com'));
+  expect(screen.queryByText('Can open PRs')).toBeNull();
+  fireEvent.click(await screen.findByLabelText('Can start: U0BBBB02'));
   await act(async () => { fireEvent.click(screen.getByText('Save changes')); });
-  expect(posts[0]).toEqual({ people: [{ email: 'a@example.com', github: '', admin: true, pr: true }, { email: '', github: '', slack: 'U0BBBB02', start: true }], generation: '7' });
+  expect(posts[0]).toEqual({ people: [{ email: 'a@example.com', github: '', admin: true }, { email: '', github: '', slack: 'U0BBBB02' }], generation: '7' });
   cleanup(); useTs.setState({ ppl: null });
   render(<People p="crew" open />);
   await screen.findByLabelText('Team admin: a@example.com');

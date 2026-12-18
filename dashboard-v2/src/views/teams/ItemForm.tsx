@@ -379,7 +379,7 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
           <Field k="labels" label={<>Extra labels, beside auto {opt('· comma separated, optional')}</>}>
             <input id="tf-labels" className="input mono" value={d.labels} placeholder="coderabbit" onChange={set('labels')} />
           </Field>
-          <p className="hint">Who can open a PR from Slack: tick Can open PRs in the People section. Nobody ticked: anyone who can steer the session. Team admins always can.</p>
+          <p className="hint">Anyone who can steer a session opens a PR from Slack. A person approves each PR before it merges.</p>
           <span className="tlab">
             <label><input type="checkbox" checked={d.title_key} onChange={check('title_key')} /> Put the ticket's key first in the PR title</label>
             <Info>The title reads "[KEY-1] fix(x): ...". Use it for a repo whose PR template asks for the key.</Info>

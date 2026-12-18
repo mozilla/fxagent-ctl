@@ -437,7 +437,8 @@ function Setup({ t, admin }: { t: J; admin: boolean }) {
 }
 
 // The team's people, one list. That team's admins only.
-const ROLES: [string, string][] = [['admin', 'Team admin'], ['start', 'Can start'], ['pr', 'Can open PRs']];
+// Anyone who can start a session opens PRs: the channels are public and a person approves each merge.
+const ROLES: [string, string][] = [['admin', 'Team admin'], ['start', 'Can start']];
 export function People({ p, open, active = true }: { p: string; open?: boolean; active?: boolean }) {
   const P = useTs((s) => (s.ppl?.team === p ? s.ppl : null)), names = useTs((s) => s.names);
   const tb = useRef<HTMLTableSectionElement>(null);
