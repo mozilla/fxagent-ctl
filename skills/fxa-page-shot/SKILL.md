@@ -27,9 +27,9 @@ What it does:
 
 1. It runs `bash ~/.claude/skills/fxa-stack/stack.sh ensure`.
 2. It loads the helpers from `packages/functional-tests`: `create('local')`,
-   `getFirefoxUserPrefs`, `getReactFeatureFlagUrl` and `getTotpCode`.
-3. It opens the route in Firefox with the same base URL, prefs and React flags
-   as the functional tests.
+   `getFirefoxUserPrefs` and `getTotpCode`.
+3. It opens the route in Firefox with the same base URL and prefs as the
+   functional tests. It sets `force_passwordless=false` unless the route sets it.
 4. It writes `<route>-<account>-<WxH>[-<locale>][-dark][-hc][-forced].png` to
    `/workspace/.fxa-auto-media/` and prints each path. That folder posts to the thread.
 

@@ -53,6 +53,13 @@ export function splitRoute(route) {
   return { path: p.startsWith('/') ? p : `/${p}`, params: new URLSearchParams(q) };
 }
 
+// The same URL as goto() in the functional tests' pages/signin.ts.
+export function pageUrl(baseUrl, route) {
+  const { path: p, params } = splitRoute(route);
+  if (!params.get('force_passwordless')) params.set('force_passwordless', 'false');
+  return `${baseUrl}${p}?${params}`;
+}
+
 export function shotName(o, vp) {
   const slug = splitRoute(o.target).path.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'root';
   return [slug, o.account, `${vp.width}x${vp.height}`, o.locale, o.dark && 'dark', o.contrast && 'hc', o.forced && 'forced'].filter(Boolean).join('-') + '.png';
@@ -73,7 +80,6 @@ function fxaHelpers() {
     firefox: req('@playwright/test').firefox,
     createTarget: req('./lib/targets/index.ts').create, // index first: base.ts and index.ts import each other
     getFirefoxUserPrefs: req('./lib/targets/firefoxUserPrefs.ts').getFirefoxUserPrefs,
-    getReactFeatureFlagUrl: req('./lib/react-flag.ts').getReactFeatureFlagUrl,
     getTotpCode: req('./lib/totp.ts').getTotpCode,
   };
 }
@@ -123,14 +129,7 @@ async function shot(o) {
   let file = path.join(MEDIA, shotName(o, o.viewports[0]));
   try {
     if (o.account !== 'none') await signIn(page, target, h, o);
-    let url = o.target;
-    if (!/^https?:/.test(url)) {
-      const { path: p, params } = splitRoute(url);
-      params.set('forceExperiment', 'generalizedReactApp');
-      params.set('forceExperimentGroup', 'react');
-      if (!params.get('force_passwordless')) params.set('force_passwordless', 'false');
-      url = h.getReactFeatureFlagUrl(target, p, params.toString());
-    }
+    const url = /^https?:/.test(o.target) ? o.target : pageUrl(target.contentServerUrl, o.target);
     await page.goto(url, { waitUntil: 'load' });
     for (const vp of o.viewports) {
       file = path.join(MEDIA, shotName(o, vp));
@@ -184,6 +183,9 @@ function selfTest() {
   const r = splitRoute('signin?force_passwordless=true');
   assert.equal(r.path, '/signin');
   assert.equal(r.params.get('force_passwordless'), 'true');
+  assert.equal(pageUrl('http://localhost:3030', '/'), 'http://localhost:3030/?force_passwordless=false');
+  assert.equal(pageUrl('http://localhost:3030', 'signin?x=1'), 'http://localhost:3030/signin?x=1&force_passwordless=false');
+  assert.equal(pageUrl('http://localhost:3030', '/signin?force_passwordless=true'), 'http://localhost:3030/signin?force_passwordless=true');
   assert.equal(parseArgs(['frames', 'a.webm', '--every', '0.5']).every, 0.5);
   bad(['shot']); bad(['shot', '--dark']); bad(['nope', 'x']); bad(['shot', '/', '--account', 'admin']);
   bad(['shot', '/', '--viewport', '390']); bad(['shot', '/', '--locale']); bad(['shot', '/', '--zoom', '2']);
