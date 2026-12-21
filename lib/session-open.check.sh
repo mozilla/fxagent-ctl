@@ -280,6 +280,15 @@ session_set agent-own1 quiet_uuid q-old handoff done handoff_at 9
 check "a failed quiet send leaves the handoff as it was" "1|q-old|done|9" \
   "$(_session_turn agent-own1 "notes" quiet >/dev/null 2>&1; echo $?)|$(session_get agent-own1 quiet_uuid)|$(session_get agent-own1 handoff)|$(session_get agent-own1 handoff_at)"
 eval "$(declare -f _real_send | sed '1s/^_real_send/runtime_send/')"
+# A turn that a steer starts after the helper closed the last one is not closed again by the poll.
+eval "$(declare -f _session_open_own | sed '1s/^_session_open_own/_real_own_f3/')"
+_session_open_own() { _real_own_f3 "$@"; session_set "$1" turn_open 1 turn_uuid u2; }
+own_rec; session_set agent-own1 turn_open 1 turn_uuid host-1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"done\nstatus: ready","user_message_uuids":["host-1"]}' > "$d/.fxa-auto-claude.jsonl"
+ev="$(cmd_events agent-own1 --since 0)"
+check "a turn opened after the helper closed the last one is still open after the poll" "1|u2|1" \
+  "$(session_get agent-own1 turn_open)|$(session_get agent-own1 turn_uuid)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
+eval "$(declare -f _real_own_f3 | sed '1s/^_real_own_f3/_session_open_own/')"
 
 # A self-started result takes no target and no role from the record.
 session_target() { echo "$2" >> "$T/tcalls"; echo switched; }

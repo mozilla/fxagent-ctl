@@ -3164,7 +3164,8 @@ cmd_events() {
         [ "$(jq -r .last <<< "$fold")" = "$prev" ] || session_set "$key" last_say "$(jq -r .last <<< "$fold")"
         [ "$isopen" = 1 ] && { events="$(_session_open_own "$key" "$events")"; open="$(session_get "$key" turn_open)"; }
         if jq -e 'any((.type == "turn_end" or .type == "question") and (._self | not))' <<< "$events" >/dev/null; then
-          session_set "$key" turn_open 0; open=0
+          # An open session's turn is closed by _session_open_own only: a second write could close a turn a steer just started.
+          [ "$isopen" = 1 ] || { session_set "$key" turn_open 0; open=0; }
         elif [ "$open" = 1 ] && [ "$open0" = 1 ] && [ "$gone" = 1 ]; then
           # The process is gone and never wrote a result: auth, resume, or a crash.
           # The turn's stderr lands in the transcript as plain lines: an expired token says so there.
