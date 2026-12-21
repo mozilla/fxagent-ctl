@@ -3131,6 +3131,8 @@ cmd_events() {
       tmp="$(mktemp)"
       # An open session is probed on every poll: its process outlives a turn.
       local probe='echo -' probed=0; { [ "$open" = 1 ] || [ "$isopen" = 1 ]; } && { probed=1; probe="pgrep -cf '${_SESSION_AGENT_PAT}' || true"; }
+      # An open claude whose output split is gone reads as gone: its results are lost, so it is restarted.
+      [ "$isopen" = 1 ] && probe="{ pgrep -f '${_SESSION_SPLIT_PAT}' >/dev/null && pgrep -cf '${_SESSION_AGENT_PAT}' || echo 0; }"
       # The background jobs come first (base64: sudo -i blanks the script's $vars), then the count line.
       local jb; jb="$(printf '%s' "$_SESSION_JOBS" | base64 | tr -d '\n')"
       if vm_exec_as_agent "$name" "echo ${jb} | base64 -d | env -i PATH=/usr/bin:/bin bash; echo \"@@run \$(${probe} | tail -1)\"; tail -n +$(( since + 1 )) /workspace/.fxa-auto-claude.jsonl" > "$tmp" 2>/dev/null; then

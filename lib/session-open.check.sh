@@ -6,6 +6,8 @@ fake="$(cd "$(dirname "$0")" && pwd)/testdata/fake-claude-stream.sh"
 # This trap replaces the head's: it ends the feeder and the fake, and removes $tmp itself.
 trap 'pkill -f "tail .*-f $tmp/" 2>/dev/null; fake_kill; rm -rf "$tmp"' EXIT
 fake_pid=""
+# Every runner shell inherits this: a pkill that does not name this check's own dir signals nothing (a real claude may run here).
+eval "pkill() { case \"\$*\" in *'$tmp/'*) command pkill \"\$@\" ;; *) echo \"\$*\" >> '$tmp/pkill-blocked' ;; esac; }"; export -f pkill
 # Signal the fake only while the pid is still a claude -p process: an old pid may have been reused.
 fake_kill() { case "$(ps -o command= -p "${fake_pid:-0}" 2>/dev/null)" in "claude -p"*) kill "$fake_pid" 2>/dev/null ;; esac; }
 fake_start() { # fake_start <dir>: the fake reads <dir>/.fxa-in.jsonl and appends to <dir>/.fxa-auto-claude.jsonl
@@ -423,6 +425,33 @@ check "a turn opened after the probe stops the restart and leaves proc_restart_a
 session_set agent-rst1 turn_open 0 proc_restart_at "$(( $(date +%s) - 30 ))"; old="$(session_get agent-rst1 proc_restart_at)"
 cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null
 check "two polls inside 60 s give one restart" "$n0|$old" "$(starts)|$(session_get agent-rst1 proc_restart_at)"
+# The probe of an open session also needs the output split. pgrep is a stub that reads marker files.
+eval "$(declare -f vm_exec_as_agent | sed '1s/^vm_exec_as_agent/_rst_vexa/')"
+vm_exec_as_agent() { local c="${2#*bash; }"; bash -c "pgrep() { local n=0; case \"\$*\" in *awk*) [ -e $T/split_up ] && n=1 ;; *) [ -e $T/claude_up ] && n=1 ;; esac; [ \"\$1\" != -cf ] || echo \$n; [ \$n -gt 0 ]; }; ${c//\/workspace/$x}"; }
+f5_poll() { session_set agent-rst1 proc "$1" turn_open 1 turn_started "$(( $(date +%s) - 100 ))" proc_restart_at "$(( $(date +%s) - 100 ))"
+  cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" | jq '[.events[] | select(.type == "error")] | length'; }
+mkdir "$SESSION_DIR/agent-rst1.lock"; touch "$T/claude_up"; rm -f "$T/split_up" # the lock keeps the poll from a restart
+check "claude up with its split gone reads as gone: the turn ends with an error" "1|0" "$(f5_poll open)|$(session_get agent-rst1 turn_open)"
+touch "$T/split_up"
+check "claude and its split up read as running" "0|1" "$(f5_poll open)|$(session_get agent-rst1 turn_open)"
+rm -f "$T/split_up"
+check "a legacy session's probe counts claude only" "0|1" "$(f5_poll "")|$(session_get agent-rst1 turn_open)"
+rmdir "$SESSION_DIR/agent-rst1.lock"; session_set agent-rst1 proc open turn_open 0
+eval "$(declare -f _rst_vexa | sed '1s/^_rst_vexa/vm_exec_as_agent/')"
+# The restart ends a claude whose split is gone and starts a new one; with both up it starts nothing.
+eval "$(declare -f _session_sh_in | sed '1s/^_session_sh_in/_rst_shin/')"
+_session_sh_in() { local sc="${4//nohup setsid bash /nohup bash $x/delay.sh }"
+  bash -c "pgrep() { local n=0; case \"\$*\" in *awk*) [ -e $T/split_up ] && n=1 ;; *) kill -0 \$(cat $x/.pid) 2>/dev/null && n=1 ;; esac; [ \"\$1\" != -cf ] || echo \$n; [ \$n -gt 0 ]; }
+    pkill() { echo \"\$*\" >> $T/f5pk; case \"\$*\" in *claude*) p=\$(cat $x/.pid); case \"\$(ps -o command= -p \$p)\" in 'claude -p $fake'*) kill -KILL \$p ;; esac ;; *'$x/'*) command pkill \"\$@\" ;; esac; }
+    ${sc//\/workspace/$x}"; }
+n0="$(starts)"; _session_open_restart agent-rst1 force >/dev/null; wait_starts "$((n0 + 1))"; sleep 0.3; old="$(cat "$x/.pid")"
+_session_open_restart agent-rst1 force >/dev/null; wait_starts "$((n0 + 2))"; sleep 0.3; fake_pid="$(cat "$x/.pid")"
+check "a restart with claude up and its split gone ends that claude and starts a new one" "$((n0 + 2))|down|up|1" \
+  "$(starts)|$(kill -0 "$old" 2>/dev/null && echo up || echo down)|$(kill -0 "$fake_pid" 2>/dev/null && echo up || echo down)|$(grep -c -- '-KILL -f ^claude -p' "$T/f5pk")"
+touch "$T/split_up"; _session_open_restart agent-rst1 force >/dev/null; sleep 0.5
+check "a restart with claude and its split up starts nothing" "$((n0 + 2))|up|1" \
+  "$(starts)|$(kill -0 "$fake_pid" 2>/dev/null && echo up || echo down)|$(grep -c -- '-KILL -f ^claude -p' "$T/f5pk")"
+eval "$(declare -f _rst_shin | sed '1s/^_rst_shin/_session_sh_in/')"
 # An interrupt goes to the open process as a control line; a process that ignores it is killed and started again.
 fake_kill; pkill -f "tail .*-f $tmp/rst/" 2>/dev/null
 x="$tmp/int"; mkdir -p "$x/home"; d="$x"; fake_start "$x"
@@ -540,4 +569,5 @@ check "session_stop ends the process once the state is stopped, before the save"
 end_rec; session_set agent-end1 turn_open 0; rm -f "$T/order"; out="$(session_pause agent-end1)"
 check "session_pause ends the process while the state is stopped, then sets paused" "end:stopped|save|stop|paused|paused agent-end1" \
   "$(paste -sd'|' "$T/order")|$(session_get agent-end1 state)|$out"
+check "no pkill in this check named a process outside its own dir" "0" "$(cat "$tmp/pkill-blocked" 2>/dev/null | wc -l | tr -d ' ')"
 exit "$fail"

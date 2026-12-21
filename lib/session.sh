@@ -1435,6 +1435,8 @@ _session_cap() {
 # No single quotes: the steer script runs inside a bash -c '...'.
 _SESSION_CLAUDE_PARTIAL=' --include-partial-messages'
 _SESSION_CLAUDE_SPLIT='awk -v s=/workspace/.fxa-auto-stream.jsonl -v t=/workspace/.fxa-auto-claude.jsonl "/^[{]\"type\":\"stream_event\"/ { print >> s; fflush(s); next } { print >> t; fflush(t); print; fflush(); if (/^[{]\"type\":\"result\"/) { close(s); printf \"\" > s; close(s) } }"'
+# The split's command line; the brackets keep pgrep from matching its own.
+_SESSION_SPLIT_PAT='^awk -v s=/workspace/[.]fxa-auto-stream[.]jsonl'
 
 # _session_open <key>   Succeeds when the session keeps one open claude process.
 _session_open() {
@@ -1457,7 +1459,11 @@ _session_open_restart() {
   # The bracket in the pkill pattern keeps it from matching this script's own command line.
   # The feeder starts at the next line after the count, so a line appended before tail opens the file is still read.
   out="$(printf '%s\n' "$tok" | _session_sh_in "$name" 60 100 "umask 077; t=/workspace/.fxa-auto-token.\$\$; cat > \"\$t\"
-    if [ \"\$(pgrep -cf '^claude -p' || true)\" -gt 0 ]; then rm -f \"\$t\"; echo running; exit 0; fi
+    # A claude with no output split loses every result: end it, so a whole new pipeline starts.
+    if [ \"\$(pgrep -cf '^claude -p' || true)\" -gt 0 ]; then
+      if pgrep -f '${_SESSION_SPLIT_PAT}' >/dev/null; then rm -f \"\$t\"; echo running; exit 0; fi
+      pkill -KILL -f '^claude -p'
+    fi
     mv \"\$t\" /workspace/.fxa-auto-token
     pkill -f 'tail -n [+0-9]* -f /workspace/[.]fxa-in.jsonl' || true
     { nohup setsid bash /workspace/.fxa-auto-launch.sh ${sid} \$(( \$(wc -l < /workspace/.fxa-in.jsonl) + 1 )) >/dev/null 2>&1 < /dev/null & }
