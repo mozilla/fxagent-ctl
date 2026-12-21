@@ -129,15 +129,15 @@ runtime_send() {
   line="$(jq -cn --arg u "$uuid" --rawfile t "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}')" || return 1
   [ -n "$line" ] || return 1
   # The line goes to a temp file first: a cut transfer has no final newline and is refused, so claude never sees half a line.
-  # The mkdir lock keeps two sends from interleaving; a lock older than the wait is stale and is taken over.
+  # The mkdir lock keeps two sends from interleaving; a lock older than a minute is stale and is taken over.
   # The runner counts results first, so the caller knows which result is the reply. Empty output means the call failed.
   IFS= read -r -d '' s <<'EOS' || true
-    t=/workspace/.fxa-in.$$.tmp; l=/workspace/.fxa-in.lock
-    trap 'rm -f "$t"' EXIT
+    t=/workspace/.fxa-in.$$.tmp; l=/workspace/.fxa-in.lock; h=
+    trap 'rm -f "$t"; [ -z "$h" ] || rmdir "$l"' EXIT; trap 'exit 1' TERM INT HUP
     cat > "$t" && [ -s "$t" ] && [ -z "$(tail -c 1 "$t")" ] || exit 1
-    i=0; until mkdir "$l" 2>/dev/null; do i=$((i+1)); [ $i -le ${FXA_IN_LOCK_TRIES:-50} ] || rmdir "$l" 2>/dev/null; sleep 0.2; done
+    i=0; until mkdir "$l" 2>/dev/null; do i=$((i+1)); if [ $i -gt ${FXA_IN_LOCK_TRIES:-50} ]; then [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ] || exit 1; rmdir "$l" 2>/dev/null; fi; sleep 0.2; done; h=1
     n=$(grep -c "\"type\":\"result\"" /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true)
-    cat "$t" >> /workspace/.fxa-in.jsonl; rc=$?; rmdir "$l"
+    cat "$t" >> /workspace/.fxa-in.jsonl; rc=$?; rmdir "$l"; h=
     [ $rc = 0 ] || exit 1; echo "${n:-0}"
 EOS
   out="$(printf '%s\n' "$line" | _session_sh_in "$(worktree_branch_for "$key")" 60 100 "$s")" || return 1

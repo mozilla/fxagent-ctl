@@ -115,7 +115,17 @@ ps=""; for i in 1 2 3 4 5 6 7 8 9 10; do runtime_send agent-open1 "$tmp/k100" > 
 check "ten parallel sends of 100 KB leave only whole lines and ten ledger lines" "11|11|0" \
   "$(grep -c . "$c/.fxa-in.jsonl")|$(jq -c . "$c/.fxa-in.jsonl" | wc -l | tr -d ' ')|$(ls -A "$c" | grep -c 'tmp$\|lock')"
 check "the ledger has ten more lines" "13" "$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
-mkdir "$c/.fxa-in.lock"
-check "a stale lock is taken over" "0|0" \
-  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(ls -A "$c" | grep -c 'tmp$\|lock')"
+mkdir "$c/.fxa-in.lock"; before="$(grep -c . "$c/.fxa-in.jsonl")"; lg="$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+check "a fresh lock is not taken: send fails, nothing appended, no ledger line, the lock stays" "1|$before|$lg|yes" \
+  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")|$([ -d "$c/.fxa-in.lock" ] && echo yes)"
+_session_sh_in() { printf '%s' "$4" > "$tmp/runner.sh"; cat >/dev/null; return 1; }
+runtime_send agent-open1 "$tmp/m" >/dev/null || true
+printf 'x\n' | FXA_IN_LOCK_TRIES=1000 bash -c "$(sed "s#/workspace#$c#g" "$tmp/runner.sh")" & sp=$!
+sleep 0.6; kill -TERM $sp; wait $sp 2>/dev/null
+check "a send killed while it waits for the lock leaves no temp file" "0|yes" \
+  "$(ls -A "$c" | grep -c 'tmp$')|$([ -d "$c/.fxa-in.lock" ] && echo yes)"
+touch -t 202001010000 "$c/.fxa-in.lock"
+_session_sh_in() { bash -c "${4//\/workspace/$c}"; }
+check "an old lock is taken over, the line is appended and the lock is gone" "0|$((before + 1))|$((before + 1))|0" \
+  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(jq -c . "$c/.fxa-in.jsonl" | wc -l | tr -d ' ')|$(ls -A "$c" | grep -c 'tmp$\|lock')"
 exit "$fail"
