@@ -3169,8 +3169,15 @@ cmd_events() {
         # The agent asked to work on another target: the host checks and switches it, once for each line read,
         # before the facts read the PR.
         local thc; thc="$(session_get "$key" history_cursor)"
+        if [ "$isopen" = 1 ]; then
+          # The target handler sees only the host's own turns; the self-started results are put back after it.
+          local own_ev; own_ev="$(jq -c 'map(select(._self | not))' <<< "$events")"
+          [ "$state" = active ] && [ "$lines" -gt 0 ] && [ "$since" -ge "${thc:-0}" ] && jq -e 'any(.type == "turn_end" and (.asks // [] | length > 0))' <<< "$own_ev" >/dev/null \
+            && events="$(jq -c --argjson s "$(jq -c 'map(select(._self))' <<< "$events")" '. + $s' <<< "$(targets_events "$key" "$own_ev")")"
+        else
         [ "$state" = active ] && [ "$lines" -gt 0 ] && [ "$since" -ge "${thc:-0}" ] && jq -e 'any(.type == "turn_end" and (.asks // [] | length > 0))' <<< "$events" >/dev/null \
           && events="$(targets_events "$key" "$events")"
+        fi
         if jq -e 'any(.type == "turn_end" or .type == "question")' <<< "$events" >/dev/null; then
           local facts tcost nchg nbg=""; facts="$(_session_end_facts "$key")"
           tcost="${facts%%$'\t'*}"; nchg="${facts#*$'\t'}"

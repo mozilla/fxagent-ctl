@@ -254,9 +254,9 @@ check "a legacy session's result closes the turn and its asks keep the person's 
   "$(session_get agent-own1 turn_open)|$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
 
 # A self-started result takes no target and no role from the record.
-session_target() { echo "$2" >> "$tmp/tcalls"; echo switched; }
+session_target() { echo "$2" >> "$T/tcalls"; echo switched; }
 targets_current() { echo 1; }
-own_rec; session_set agent-own1 turn_open 0 turn_admin 1 turn_asker Ana turn_uuid host-1 history_cursor 0; rm -f "$tmp/tcalls"
+own_rec; session_set agent-own1 turn_open 0 turn_admin 1 turn_asker Ana turn_uuid host-1 history_cursor 0; rm -f "$T/tcalls"
 raw="$(jq -nc '{type:"turn_end",status:"ready",text:"t",asks:["target feat/x","merge https://github.com/o/r/pull/5"],uuids:[]}' | jq -sc .)"
 check "the helper takes target asks from a self-started event with no host turn open, and keeps the others" "target-free|1" \
   "$(session_set agent-own1 turn_open 0; _session_open_own agent-own1 "$raw" | jq -r '.[0].asks | map(select(test("^target"))) | if length == 0 then "target-free" else "target" end')|$(_session_open_own agent-own1 "$raw" | jq '.[0].asks | length')"
@@ -264,15 +264,15 @@ session_set agent-own1 turn_open 1
 check "the helper takes all asks from a self-started event while a host turn is open" "null|true" \
   "$(_session_open_own agent-own1 "$raw" | jq -r '.[0].asks')|$(_session_open_own agent-own1 "$raw" | jq -r '.[0]._self')"
 session_set agent-own1 turn_open 0
-printf '%s\n' '{"type":"result","subtype":"success","result":"bg\ntarget feat/x\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
+printf '%s\n' '{"type":"result","subtype":"success","result":"bg\nhost: target feat/x\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
 cmd_events agent-own1 --since 0 > /dev/null
-check "a self-started target ask does not switch the target" "no" "$([ -e "$tmp/tcalls" ] && echo yes || echo no)"
+check "a self-started target ask does not switch the target" "no" "$([ -e "$T/tcalls" ] && echo yes || echo no)"
 # user_message_uuids that is no array: fail closed, no ask runs with the record's role.
 own_rec; session_set agent-own1 turn_open 0 turn_admin 1 turn_asker Ana quiet_uuid q-1 handoff running history_cursor 0
-printf '%s\n' '{"type":"result","subtype":"success","result":"x\nhost: merge https://github.com/o/r/pull/6\ntarget feat/y\nstatus: ready","user_message_uuids":"q-1"}' > "$d/.fxa-auto-claude.jsonl"
+printf '%s\n' '{"type":"result","subtype":"success","result":"x\nhost: merge https://github.com/o/r/pull/6\nhost: target feat/y\nstatus: ready","user_message_uuids":"q-1"}' > "$d/.fxa-auto-claude.jsonl"
 cmd_events agent-own1 --since 0 > /dev/null
 check "a string for user_message_uuids during a quiet handoff runs no ask as the record's admin and no target" "false|host|no" \
-  "$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")|$([ -e "$tmp/tcalls" ] && echo yes || echo no)"
+  "$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")|$([ -e "$T/tcalls" ] && echo yes || echo no)"
 own_rec; session_set agent-own1 turn_open 1 turn_uuid host-1 history_cursor 0
 printf '%s\n' '{"type":"result","subtype":"success","result":"x\nhost: merge https://github.com/o/r/pull/6\nstatus: ready","user_message_uuids":7}' > "$d/.fxa-auto-claude.jsonl"
 cmd_events agent-own1 --since 0 > /dev/null
@@ -287,4 +287,13 @@ printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":tr
 ev="$(cmd_events agent-own1 --since 0)"
 check "an aborted empty result for the open turn closes it and gives no event" "0|0" \
   "$(session_get agent-own1 turn_open)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
+# The target handler gets no self-started event, even if the helper let a target ask through.
+eval "$(declare -f _session_open_own | sed '1s/^_session_open_own/_real_open_own/')"
+_session_open_own() { jq -c 'map(if .type == "turn_end" then . + {_self: true} else . end)' <<< "$2"; }
+own_rec; session_set agent-own1 turn_open 0 history_cursor 0; rm -f "$T/tcalls"
+printf '%s\n' '{"type":"result","subtype":"success","result":"bg\nhost: target feat/z\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
+ev="$(cmd_events agent-own1 --since 0)"
+check "a self-started event with a target ask never reaches the target handler, and is still shown" "no|1" \
+  "$([ -e "$T/tcalls" ] && echo yes || echo no)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
+eval "$(declare -f _real_open_own | sed '1s/^_real_open_own/_session_open_own/')"
 exit "$fail"
