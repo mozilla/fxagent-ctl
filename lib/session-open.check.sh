@@ -82,4 +82,19 @@ wait_results "$r" 2
 check "a restart with a session id answers only the new line" "boot|u9|2" \
   "$(jq -rs '[.[] | select(.type == "result")] | map(.user_message_uuids[0]) | join("|")' "$r/.fxa-auto-claude.jsonl")|$(grep -c '"type":"result"' "$r/.fxa-auto-claude.jsonl")"
 pkill -f "tail .*-f $r/" 2>/dev/null; wait "$lp"
+
+# runtime_send: one runner call counts the results, then appends one JSON line.
+w="$tmp/send"; mkdir -p "$w"; fake_start "$w"; d="$w"
+_session_sh_in() { bash -c "${4//\/workspace/$d}"; }
+printf 'it'"'"'s "q" \\ back\nline2 $(touch '"$d"'/pwned)\n' > "$tmp/m"
+out="$(runtime_send agent-open1 "$tmp/m")"; wait_results "$d" 1
+check "send appends one valid line with the text word for word" "$(cat "$tmp/m")|no" \
+  "$(tail -1 "$d/.fxa-in.jsonl" | jq -r .message.content)|$([ -e "$d/pwned" ] && echo yes || echo no)"
+check "send prints the uuid and the result count before the send, and writes the ledger" "0|1" \
+  "${out#* }|$(grep -c "\"${out%% *}\"" "$SESSION_DIR/agent-open1.ledger.jsonl")"
+head -c 200000 /dev/zero | tr '\0' x > "$tmp/big"; runtime_send agent-open1 "$tmp/big" >/dev/null; wait_results "$d" 2
+check "a 200 KB message is one line and gets a result" "2" "$(grep -c '"type":"result"' "$d/.fxa-auto-claude.jsonl")"
+_session_sh_in() { return 255; }
+check "a runner that cannot be reached: send fails and the ledger is unchanged" "1|2" \
+  "$(runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
 exit "$fail"

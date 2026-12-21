@@ -121,3 +121,16 @@ runtime_attach_hook() {
   _inject_claude_auth "$workspace_dir" "${2:-}"
   return 0
 }
+
+# runtime_send <key> <message file>: append one user line to the open process; prints "<uuid> <results so far>".
+runtime_send() {
+  local key="$1" uuid out
+  uuid="$(uuidgen | tr A-Z a-z)"
+  # The runner counts first, so the caller knows which result is the reply. Empty output means the call failed.
+  out="$(jq -cn --arg u "$uuid" --rawfile t "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}' \
+    | _session_sh_in "$(worktree_branch_for "$key")" 20 100 \
+      'n=$(grep -c "\"type\":\"result\"" /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true); cat >> /workspace/.fxa-in.jsonl || exit 1; echo "${n:-0}"')" || return 1
+  [[ "$out" =~ ^[0-9]+$ ]] || return 1
+  jq -cn --arg u "$uuid" --argjson ts "$(date +%s)" '{uuid:$u,ts:$ts}' >> "${SESSION_DIR}/${key}.ledger.jsonl"
+  echo "$uuid $out"
+}

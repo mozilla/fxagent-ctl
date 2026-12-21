@@ -219,3 +219,5 @@ runtime_prompt_max_chars() { printf '0'; }
 # Nothing to do on attach. Only the launch consumes and deletes the staged
 # auth.json; re-staging it here would leave the tokens at rest in the worktree.
 runtime_attach_hook() { return 0; }
+
+runtime_send() { return 1; }
