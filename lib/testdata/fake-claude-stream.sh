@@ -30,12 +30,12 @@ while IFS= read -r line; do
         done ;;
       esac
       if [ -n "$cut" ]; then
-        jq -cn --arg u "$u" '{type:"result",subtype:"error_during_execution",is_error:true,result:"",user_message_uuids:[$u]}'
+        jq -cn --arg u "$u" '{duration_ms:1,type:"result",subtype:"error_during_execution",is_error:true,result:"",user_message_uuids:[$u]}'
       else
         # The text goes by stdin: Linux caps one argument at 128 KB.
-        printf '%s' "$t" | jq -Rsc --arg u "$u" '{type:"result",subtype:"success",result:("echo: "+.),user_message_uuids:[$u],total_cost_usd:0.01}'
+        printf '%s' "$t" | jq -Rsc --arg u "$u" '{duration_ms:1,type:"result",subtype:"success",result:("echo: "+.),user_message_uuids:[$u],total_cost_usd:0.01}'
       fi
-      case "$t" in BG*) echo "$init"; echo '{"type":"result","subtype":"success","result":"bg done","user_message_uuids":[]}' ;; esac ;;
+      case "$t" in BG*) echo "$init"; echo '{"duration_ms":1,"type":"result","subtype":"success","result":"bg done","user_message_uuids":[]}' ;; esac ;;
     *) bad ;;
   esac
 done

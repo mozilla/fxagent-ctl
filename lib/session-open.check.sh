@@ -73,10 +73,15 @@ check "without the flag, the launch is today's" "1|0" \
 
 # The open split empties the stream file at each result; a partial line after it stays.
 s="$tmp/split-open0"; mkdir -p "$s"
-printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"success"}' '{"type":"stream_event","n":2}' \
+printf '%s\n' '{"type":"stream_event","n":1}' '{"duration_api_ms":9233,"stop_reason":"end_turn","subtype":"success","result":"x","type":"result","user_message_uuids":["boot"]}' '{"type":"stream_event","n":2}' \
   | bash -c "${_SESSION_OPEN_SPLIT//\/workspace/$s}" > /dev/null
 check "a result empties the stream file" '{"type":"stream_event","n":2}|1' \
   "$(cat "$s/.fxa-auto-stream.jsonl")|$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
+# A quoted result key inside a JSON string is not a result.
+s="$tmp/split-open1"; mkdir -p "$s"
+printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"assistant","text":"{\"type\":\"result\"}"}' '{"type":"stream_event","n":2}' \
+  | bash -c "${_SESSION_OPEN_SPLIT//\/workspace/$s}" > /dev/null
+check "an escaped result key in an assistant line keeps the stream file" "2" "$(grep -c stream_event "$s/.fxa-auto-stream.jsonl")"
 # The legacy split keeps every stream line, and sends the rest to the transcript.
 s="$tmp/split-legacy"; mkdir -p "$s"
 printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"success"}' '{"type":"stream_event","n":2}' \
