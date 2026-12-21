@@ -303,9 +303,10 @@ FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'first' "$tmp/slot"
 printf '%s\n' '#!/usr/bin/env bash' "echo \$\$ > $x/.pid; echo \"\$*\" >> $x/args" "exec -a 'claude -p' bash $fake \"\$@\"" > "$x/claude-wrap"
 sed -e '/agent-env.sh/d' -e "s#| claude -p#| bash $x/claude-wrap -p#" -e "s#/home/agent#$x/home#g" -e "s#/workspace#$x#g" "$tmp/slot/.fxa-auto-launch.sh" > "$x/.fxa-auto-launch.sh"
 alive() { kill -0 "$(cat "$x/.pid" 2>/dev/null)" 2>/dev/null && echo 1 || echo 0; }
-vm_exec_as_agent() { printf '@@run %s\n' "$(alive)"; tail -n +"$(( $(session_get agent-rst1 history_cursor | tr -dc 0-9) + 1 ))" "$x/.fxa-auto-claude.jsonl"; }
+vm_exec_as_agent() { printf '@@run %s\n' "$(alive)"; [ -z "${RST_OPEN_AFTER:-}" ] || session_set agent-rst1 turn_open 1 turn_started "$(date +%s)"; tail -n +"$(( $(session_get agent-rst1 history_cursor | tr -dc 0-9) + 1 ))" "$x/.fxa-auto-claude.jsonl"; }
 # The runner's pgrep is the pid file (the host may run a real claude -p), and macOS has no setsid.
-_session_sh_in() { printf '%s' "$4" > "$T/rscript"; bash -c "pgrep() { [ \"\$(cat $x/.pid 2>/dev/null)\" ] && kill -0 \$(cat $x/.pid) 2>/dev/null && echo 1 || echo 0; }; $(sed "s#nohup setsid#nohup#; s#/workspace#$x#g" <<< "$4")"; }
+printf '%s\n' 'sleep "${RST_DELAY:-0}"; exec bash "$@"' > "$x/delay.sh"
+_session_sh_in() { local sc="${4//nohup setsid bash /nohup bash $x/delay.sh }"; printf '%s' "$4" > "$T/rscript"; bash -c "pgrep() { [ \"\$(cat $x/.pid 2>/dev/null)\" ] && kill -0 \$(cat $x/.pid) 2>/dev/null && echo 1 || echo 0; }; ${sc//\/workspace/$x}"; }
 circleci_digests() { return 0; }
 _claude_auth_line() { echo 'export ANTHROPIC_API_KEY=restart-key'; }
 errors_record() { echo "$2" >> "$T/rerrs"; }
@@ -359,4 +360,23 @@ rst_rec fake-sid-0001; session_set agent-rst1 proc "" turn_open 0
 ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"
 check "a legacy session with no process and no turn gets no restart and no error" "0|3" \
   "$(jq '[.events[] | select(.type == "error")] | length' <<< "$ev")|$(starts)"
+# A message appended after the restart call and before the new feeder opens the file is still read.
+rst_rec fake-sid-0001; session_set agent-rst1 turn_open 0 proc_restart_at "$(( $(date +%s) - 100 ))"; n0="$(starts)"
+RST_DELAY=1 cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null
+jq -cn '{type:"user",uuid:"late-1",message:{role:"user",content:"late"}}' >> "$x/.fxa-in.jsonl"
+for i in $(seq 100); do grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | grep -q late-1 && break; sleep 0.1; done
+check "a line appended before the new feeder opens the file is answered" "yes" \
+  "$(grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | grep -q late-1 && echo yes)"
+fake_pid="$(cat "$x/.pid")"; kill "$fake_pid"; sleep 0.3
+# A busy session lock: the poll starts nothing and leaves proc_restart_at alone.
+n0="$(starts)"; old="$(( $(date +%s) - 100 ))"; session_set agent-rst1 turn_open 0 proc_restart_at "$old"
+mkdir "$SESSION_DIR/agent-rst1.lock"; cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null; rmdir "$SESSION_DIR/agent-rst1.lock"
+check "a poll that finds the process gone while the session lock is held starts nothing" "$n0|$old" "$(starts)|$(session_get agent-rst1 proc_restart_at)"
+# A turn that opens after the probe: the poll starts nothing.
+RST_OPEN_AFTER=1 cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null
+check "a turn opened after the probe stops the restart and leaves proc_restart_at alone" "$n0|$old" "$(starts)|$(session_get agent-rst1 proc_restart_at)"
+# Past the 20 s grace and under 60 s after the last restart: no second restart.
+session_set agent-rst1 turn_open 0 proc_restart_at "$(( $(date +%s) - 30 ))"; old="$(session_get agent-rst1 proc_restart_at)"
+cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null
+check "two polls inside 60 s give one restart" "$n0|$old" "$(starts)|$(session_get agent-rst1 proc_restart_at)"
 exit "$fail"

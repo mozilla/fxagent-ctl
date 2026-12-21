@@ -43,8 +43,8 @@ source /etc/agent-env.sh
 ${_MCP_LAUNCH_SNIPPET}
 cd /workspace
 ${trees:+export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1}
-# An id restarts the process after a crash: resume it, and skip the lines it already answered.
-if [ -n "\${1:-}" ]; then n=0; r="--resume \$1"; else n=+1; r="${FXA_CLAUDE_RESUME:+--resume ${FXA_CLAUDE_RESUME}}"; fi
+# An id restarts the process after a crash: resume it. The second argument is the first line to read; without it, only new lines.
+if [ -n "\${1:-}" ]; then n=0; [[ "\${2:-}" =~ ^[0-9]+\$ ]] && n="+\$2"; r="--resume \$1"; else n=+1; r="${FXA_CLAUDE_RESUME:+--resume ${FXA_CLAUDE_RESUME}}"; fi
 tail -n "\$n" -f /workspace/.fxa-in.jsonl | claude -p --input-format stream-json --replay-user-messages --settings '{"apiKeyHelper":"cat /home/agent/.fxa-key"}' \$r${_CLAUDE_TOOLS_FLAG} --permission-mode bypassPermissions${_MCP_CLAUDE_FLAGS}${trees} \\
   --model ${FXA_AGENT_MODEL:-claude-opus-5-5}${effort} --output-format stream-json --verbose${partial} 2>&1 \\
   | { ${out}; }

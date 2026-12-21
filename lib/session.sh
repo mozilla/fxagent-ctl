@@ -1432,15 +1432,19 @@ _session_open_restart() {
   runcap="$(_session_run_cap "$key")" || return 1
   name="$(worktree_branch_for "$key")"
   tok="$(FXA_LLM_RUN_CAP_USD="$runcap" _FXA_SESSION_MCP="$(session_get "$key" mcp)" _FXA_MCP_WORK_ONLY="$(session_get "$key" fix_pr)" _claude_auth_line "$name")" || return 1
-  errors_record session proc_restart "$key" "session process" "the open process was gone; restarted with --resume" "agent-sessions/${key}.log"
   # The bracket in the pkill pattern keeps it from matching this script's own command line.
+  # The feeder starts at the next line after the count, so a line appended before tail opens the file is still read.
   out="$(printf '%s\n' "$tok" | _session_sh_in "$name" 60 100 "umask 077; t=/workspace/.fxa-auto-token.\$\$; cat > \"\$t\"
-    if [ \"\$(pgrep -cf '^claude -p' || true)\" -gt 0 ]; then rm -f \"\$t\"; echo ok; exit 0; fi
+    if [ \"\$(pgrep -cf '^claude -p' || true)\" -gt 0 ]; then rm -f \"\$t\"; echo running; exit 0; fi
     mv \"\$t\" /workspace/.fxa-auto-token
     pkill -f 'tail -n [+0-9]* -f /workspace/[.]fxa-in.jsonl' || true
-    { nohup setsid bash /workspace/.fxa-auto-launch.sh ${sid} >/dev/null 2>&1 < /dev/null & }
-    echo ok")" || return 1
-  [ "$out" = ok ]
+    { nohup setsid bash /workspace/.fxa-auto-launch.sh ${sid} \$(( \$(wc -l < /workspace/.fxa-in.jsonl) + 1 )) >/dev/null 2>&1 < /dev/null & }
+    echo started")" || { errors_record session proc_restart_failed "$key" "session process" "the runner call to restart the open process failed" "agent-sessions/${key}.log"; return 1; }
+  case "$out" in
+    started) errors_record session proc_restart "$key" "session process" "the open process was gone; restarted with --resume" "agent-sessions/${key}.log" ;;
+    running) ;;
+    *) errors_record session proc_restart_failed "$key" "session process" "the runner call to restart the open process failed" "agent-sessions/${key}.log"; return 1 ;;
+  esac
 }
 
 # _session_open_own <key> <events json>   Open process only: match each turn end to the turn the host started. Prints the events.

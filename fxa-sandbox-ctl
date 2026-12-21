@@ -3125,7 +3125,7 @@ cmd_events() {
       # The reason stays on the record, so the dashboard tells a failed boot from a person's stop.
       session_set "$key" state stopped stop_reason "boot failed" ;;
     active|wrapping)
-      open="$(session_get "$key" turn_open)"
+      open="$(session_get "$key" turn_open)"; local open0="$open" # the turn state at the probe
       # Ask before reading: once the process is gone, every line it wrote is on disk.
       # One ssh for both: the process count first, then the new transcript lines.
       tmp="$(mktemp)"
@@ -3139,7 +3139,7 @@ cmd_events() {
         # A count that did not come back reads as running.
         [ "$probed" = 1 ] && { [ -z "$nrun" ] || [ "$nrun" -gt 0 ]; } && running=1
         # gone: no process, and 20 s since the turn or the last restart (claude may not have started yet).
-        local gone=0 t0 ts
+        local gone=0 t0="" ts=""
         if [ "$probed" = 1 ] && [ "$running" = 0 ]; then
           t0="$(session_get "$key" turn_started | tr -dc 0-9)"; t0="${t0:-0}"
           if [ "$isopen" = 1 ]; then
@@ -3165,7 +3165,7 @@ cmd_events() {
         [ "$isopen" = 1 ] && { events="$(_session_open_own "$key" "$events")"; open="$(session_get "$key" turn_open)"; }
         if jq -e 'any((.type == "turn_end" or .type == "question") and (._self | not))' <<< "$events" >/dev/null; then
           session_set "$key" turn_open 0; open=0
-        elif [ "$open" = 1 ] && [ "$gone" = 1 ]; then
+        elif [ "$open" = 1 ] && [ "$open0" = 1 ] && [ "$gone" = 1 ]; then
           # The process is gone and never wrote a result: auth, resume, or a crash.
           # The turn's stderr lands in the transcript as plain lines: an expired token says so there.
           local why; why="$(grep -v '^[[:space:]]*[{]' "$tmp" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-240 || true)"
@@ -3174,8 +3174,13 @@ cmd_events() {
           _session_turn_log "$key"
           session_set "$key" turn_open 0; open=0
         fi
-        if [ "$isopen" = 1 ] && [ "$gone" = 1 ]; then
-          local rrc=0; _session_open_restart "$key" || rrc=$?
+        # Under the session lock, so a turn that starts now is not missed. A busy lock skips this poll.
+        if [ "$isopen" = 1 ] && [ "$gone" = 1 ] && _session_lock "$key"; then
+          local rrc=0 pra; pra="$(session_get "$key" proc_restart_at | tr -dc 0-9)"
+          case "$(session_get "$key" state)" in active|wrapping)
+            [ "$(session_get "$key" turn_open)" != 1 ] && [ $(( $(date +%s) - ${pra:-0} )) -gt 20 ] && { _session_open_restart "$key" || rrc=$?; } ;;
+          esac
+          _session_unlock "$key"
           [ "$rrc" = 2 ] && events="$(jq '. + [{type: "error", text: "I cannot continue this session, because it has no saved conversation to resume. Start a new session."}]' <<< "$events")"
         fi
         # Every turn end carries the cost so far, for the status line and the cap,
