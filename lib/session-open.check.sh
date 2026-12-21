@@ -67,6 +67,12 @@ printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"succe
   | bash -c "${_SESSION_CLAUDE_SPLIT//\/workspace/$s}" > /dev/null
 check "a result empties the stream file" '{"type":"stream_event","n":2}|1' \
   "$(cat "$s/.fxa-auto-stream.jsonl")|$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
+# An awk that holds piped input would keep a result out of the transcript while the process stays open.
+: > "$s/.fxa-auto-claude.jsonl"
+{ printf '%s\n' '{"type":"result"}'; sleep 3; } | bash -c "${_SESSION_CLAUDE_SPLIT//\/workspace/$s}" > /dev/null &
+hp=$!; sleep 1.5
+check "the split writes a line while the pipe stays open" "1" "$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
+kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null
 
 # Run the open launch against the fake: first start, then a restart with a session id.
 r="$tmp/run"; mkdir -p "$r/home"
@@ -521,7 +527,7 @@ for i in $(seq 50); do [ "$(grep -c . "$x/args")" -ge 1 ] && break; sleep 0.1; d
 check "a process that ignores the interrupt is killed and started again, and the turn ends" "agent-int1 interrupted|0|down|1|yes" \
   "$out|$(session_get agent-int1 turn_open)|$(kill -0 "$fake1" 2>/dev/null && echo up || echo down)|$(grep -c . "$x/args" | tr -d ' ')|$(grep -q -- '--resume fake-sid-0001' "$x/args" && echo yes)"
 check "the kill sequence ran through the runner shell" "yes" "$(grep -q -- '-INT' "$T/pkills" && echo yes)"
-fake_pid="$(cat "$x/.pid")"; _session_turn agent-int1 "after kill"; wait_results "$x" 1
+fake_pid="$(cat "$x/.pid")"; n="$(grep -c '"type":"result"' "$x/.fxa-auto-claude.jsonl")"; _session_turn agent-int1 "after kill"; wait_results "$x" $((n + 1))
 check "the process that started again answers the next message" "echo: after kill" \
   "$(grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | tail -1 | jq -r .result)"
 # A legacy session keeps today's kill and no control line.
