@@ -61,14 +61,18 @@ check "the launch keeps the partial-message flag" "1" "$(grep -c -- '--include-p
 check "without the flag, the launch is today's" "1|0" \
   "$(FXA_SESSION_MODE=1 runtime_write_prompt x "$tmp/slot"; grep -c 'cat /workspace/.fxa-auto-prompt.txt' "$L")|$(grep -c 'input-format' "$L")"
 
-# The split empties the stream file at each result; a partial line after it stays.
-for sp in _SESSION_CLAUDE_SPLIT _SESSION_OPEN_SPLIT; do
-  s="$tmp/split-$sp"; mkdir -p "$s"; v="${!sp}"
-  printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"success"}' '{"type":"stream_event","n":2}' \
-    | bash -c "${v//\/workspace/$s}" > /dev/null
-  check "a result empties the stream file ($sp)" '{"type":"stream_event","n":2}|1' \
-    "$(cat "$s/.fxa-auto-stream.jsonl")|$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
-done
+# The open split empties the stream file at each result; a partial line after it stays.
+s="$tmp/split-open0"; mkdir -p "$s"
+printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"success"}' '{"type":"stream_event","n":2}' \
+  | bash -c "${_SESSION_OPEN_SPLIT//\/workspace/$s}" > /dev/null
+check "a result empties the stream file" '{"type":"stream_event","n":2}|1' \
+  "$(cat "$s/.fxa-auto-stream.jsonl")|$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
+# The legacy split keeps every stream line, and sends the rest to the transcript.
+s="$tmp/split-legacy"; mkdir -p "$s"
+printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"success"}' '{"type":"stream_event","n":2}' \
+  | bash -c "${_SESSION_CLAUDE_SPLIT//\/workspace/$s}" > /dev/null
+check "the legacy split keeps stream lines in the stream file" '2|1' \
+  "$(grep -c stream_event "$s/.fxa-auto-stream.jsonl")|$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
 # The open process never exits: each line, of any length, must reach its file while the pipe stays open.
 s="$tmp/split-open"; mkdir -p "$s"; : > "$s/.fxa-auto-claude.jsonl"; : > "$s/.fxa-auto-stream.jsonl"; big="$(head -c 300000 /dev/zero | tr '\0' x)"
 printf '{"type":"assistant","x":"%s"}\n{"type":"result"}\n' "$big" > "$s/want"
