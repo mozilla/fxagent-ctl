@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# A fake `claude -p` in stream-json mode: reads one JSON line at a time on stdin, writes events on stdout.
+# FAKE_NO_INTERRUPT=1: no control_response, and an interrupt does not cut a SLOW turn short.
+set -u
+init='{"type":"system","subtype":"init","session_id":"fake-sid-0001"}'
+bad() { echo 'Error parsing streaming input line'; exit 1; }
+is_interrupt() { [ "$(jq -r '.request.subtype // empty' <<< "$1" 2>/dev/null)" = interrupt ]; }
+respond() { [ "${FAKE_NO_INTERRUPT:-}" = 1 ] || jq -cn --arg r "$1" '{type:"control_response",response:{subtype:"success",request_id:$r}}'; }
+
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  type="$(jq -r '.type // empty' <<< "$line" 2>/dev/null)" || bad
+  case "$type" in
+    control_request)
+      is_interrupt "$line" && respond "$(jq -r .request_id <<< "$line")" ;;
+    user)
+      [ -n "$(jq -r '.message.role // empty' <<< "$line")" ] || bad
+      u="$(jq -r .uuid <<< "$line")"; t="$(jq -r '.message.content' <<< "$line")"
+      echo "$init"
+      jq -cn --arg u "$u" '{type:"user",uuid:$u,isReplay:true}'
+      cut=""
+      case "$t" in SLOW*)
+        # bash 3.2 has no fractional read -t: five 1 s reads.
+        for _ in 1 2 3 4 5; do
+          if IFS= read -r -t 1 more; then
+            if is_interrupt "$more" && [ "${FAKE_NO_INTERRUPT:-}" != 1 ]; then respond "$(jq -r .request_id <<< "$more")"; cut=1; break; fi
+          fi
+        done ;;
+      esac
+      if [ -n "$cut" ]; then
+        jq -cn --arg u "$u" '{type:"result",subtype:"error_during_execution",is_error:true,result:"",user_message_uuids:[$u]}'
+      else
+        jq -cn --arg u "$u" --arg t "$t" '{type:"result",subtype:"success",result:("echo: "+$t),user_message_uuids:[$u],total_cost_usd:0.01}'
+      fi
+      case "$t" in BG*) echo "$init"; echo '{"type":"result","subtype":"success","result":"bg done","user_message_uuids":[]}' ;; esac ;;
+    *) bad ;;
+  esac
+done
