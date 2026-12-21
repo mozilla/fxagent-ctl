@@ -221,3 +221,4 @@ runtime_prompt_max_chars() { printf '0'; }
 runtime_attach_hook() { return 0; }
 
 runtime_send() { return 1; }
+runtime_interrupt() { return 1; }

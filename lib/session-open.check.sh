@@ -379,4 +379,70 @@ check "a turn opened after the probe stops the restart and leaves proc_restart_a
 session_set agent-rst1 turn_open 0 proc_restart_at "$(( $(date +%s) - 30 ))"; old="$(session_get agent-rst1 proc_restart_at)"
 cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null
 check "two polls inside 60 s give one restart" "$n0|$old" "$(starts)|$(session_get agent-rst1 proc_restart_at)"
+# An interrupt goes to the open process as a control line; a process that ignores it is killed and started again.
+kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/rst/" 2>/dev/null
+x="$tmp/int"; mkdir -p "$x/home"; d="$x"; fake_start "$x"
+FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'first' "$tmp/slot"
+printf '%s\n' '#!/usr/bin/env bash' "echo \$\$ > $x/.pid; echo \"\$*\" >> $x/args" "exec -a 'claude -p' bash $fake \"\$@\"" > "$x/claude-wrap"
+sed -e '/agent-env.sh/d' -e "s#| claude -p#| bash $x/claude-wrap -p#" -e "s#/home/agent#$x/home#g" -e "s#/workspace#$x#g" "$tmp/slot/.fxa-auto-launch.sh" > "$x/.fxa-auto-launch.sh"
+: > "$x/args"; printf '%s\n' 'sleep "${RST_DELAY:-0}"; exec bash "$@"' > "$x/delay.sh"
+# The runner shell: pkill and pgrep are functions that reach only this check's fake. The fake ignores INT (a background job), so INT sends TERM.
+kill_sh() { _session_sh() { bash -c "pkill() { echo \"\$*\" >> $T/pkills; case \"\$*\" in *INT*) kill -TERM $fake_pid;; *KILL*) kill -KILL $fake_pid;; esac; }; pgrep() { kill -0 $fake_pid 2>/dev/null; }; ${2//\/workspace/$x}"; } }; kill_sh
+int_rec() { printf '{"key":"agent-int1","state":"active","runtime":"claude","proc":"open","turns":"1","claude_session_id":"fake-sid-0001","history_cursor":"0"}\n' > "$SESSION_DIR/agent-int1.json"; }
+int_rec
+_session_turn agent-int1 "SLOW long"; sleep 0.5
+out="$(session_interrupt agent-int1)"
+check "an interrupt ends the turn and keeps the process" "agent-int1 interrupted|0|up|no" \
+  "$out|$(session_get agent-int1 turn_open)|$(kill -0 "$fake_pid" 2>/dev/null && echo up || echo down)|$([ -e "$T/pkills" ] && echo yes || echo no)"
+check "the interrupt line is a control request with an 8 hex id" "control_request|interrupt|1" \
+  "$(tail -1 "$x/.fxa-in.jsonl" | jq -r .type)|$(tail -1 "$x/.fxa-in.jsonl" | jq -r .request.subtype)|$(tail -1 "$x/.fxa-in.jsonl" | jq -r '.request_id | test("^[0-9a-f]{8}$") | if . then 1 else 0 end')"
+check "the interrupted turn's result closes the poll with no event" "0|0" \
+  "$(cmd_events agent-int1 --since 0 | jq '[.events[] | select(.type == "turn_end")] | length')|$(session_get agent-int1 turn_open)"
+_session_turn agent-int1 "next"; wait_results "$x" 2
+check "the next message is answered by the same process" "echo: next|0" \
+  "$(grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | tail -1 | jq -r .result)|$(grep -c . "$x/args" | tr -d ' ')"
+# An idle session: nothing is appended and no runner call is made.
+session_set agent-int1 turn_open 0; n="$(wc -l < "$x/.fxa-in.jsonl" | tr -d ' ')"
+_session_sh() { echo sh >> "$T/idle"; }; _session_sh_in() { echo sh_in >> "$T/idle"; }
+check "an idle session prints idle, appends nothing and makes no runner call" "agent-int1 idle|$n|no" \
+  "$(session_interrupt agent-int1)|$(wc -l < "$x/.fxa-in.jsonl" | tr -d ' ')|$([ -e "$T/idle" ] && echo yes || echo no)"
+# While session_interrupt holds the lock, a steer is queued.
+_session_open() { return 0; }
+runtime_interrupt() { cmd_steer agent-int1 --message-file "$tmp/m2" --from-name Bo > "$T/steerout"; return 0; }
+session_set agent-int1 turn_open 1 turn_started "$(date +%s)"; rm -f "$SESSION_DIR/agent-int1.queue"
+session_interrupt agent-int1 > /dev/null
+check "a steer while the interrupt holds the lock is queued, and the lock is gone after" "agent-int1 queued|also this|no" \
+  "$(cat "$T/steerout")|$(head -1 "$SESSION_DIR/agent-int1.queue")|$([ -d "$SESSION_DIR/agent-int1.lock" ] && echo yes || echo no)"
+unset -f runtime_interrupt _session_open; unset _FXA_RUNTIME_LOADED; source "$(dirname "$0")/runtime-claude.sh"
+eval "$(sed -n '/^_session_open() {/,/^}/p' "$(dirname "$0")/session.sh")"
+# runtime_interrupt: 0 when a result names the running turn, 1 when none does within the wait.
+_session_sh_in() { bash -c "${4//\/workspace/$x}"; }
+session_set agent-int1 turn_uuid aaaa-1111 handoff "" quiet_uuid ""; echo '{"type":"result","user_message_uuids":["zzzz-9999"]}' >> "$x/.fxa-auto-claude.jsonl"
+check "a result for another uuid does not end the wait" "1" "$(FXA_INTERRUPT_WAIT=1 runtime_interrupt agent-int1 >/dev/null; echo $?)"
+echo '{"type":"result","user_message_uuids":["aaaa-1111"]}' >> "$x/.fxa-auto-claude.jsonl"
+check "a result that names the turn's uuid ends the wait" "0" "$(runtime_interrupt agent-int1 >/dev/null; echo $?)"
+session_set agent-int1 handoff running quiet_uuid bbbb-2222
+check "a quiet turn waits for its own uuid" "1" "$(FXA_INTERRUPT_WAIT=1 runtime_interrupt agent-int1 >/dev/null; echo $?)"
+_session_sh_in() { cat > /dev/null; return 255; }
+check "a runner that cannot be reached: runtime_interrupt fails" "1" "$(runtime_interrupt agent-int1 >/dev/null; echo $?)"
+# A fake that ignores the control line is killed and started again; the turn still ends.
+kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/int/" 2>/dev/null; sleep 0.3
+FAKE_NO_INTERRUPT=1 fake_start "$x"; : > "$x/args"; rm -f "$T/pkills"; fake1="$fake_pid"
+_session_sh_in() { local sc="${4//nohup setsid bash /nohup bash $x/delay.sh }"; printf '%s' "$4" > "$T/rscript"; bash -c "pgrep() { [ \"\$(cat $x/.pid 2>/dev/null)\" ] && kill -0 \$(cat $x/.pid) 2>/dev/null && echo 1 || echo 0; }; ${sc//\/workspace/$x}"; }
+_claude_auth_line() { echo 'export ANTHROPIC_API_KEY=int-key'; }
+kill_sh
+int_rec; _session_turn agent-int1 "SLOW long"; sleep 0.5
+out="$(FXA_INTERRUPT_WAIT=1 session_interrupt agent-int1)"
+for i in $(seq 50); do [ "$(grep -c . "$x/args")" -ge 1 ] && break; sleep 0.1; done
+check "a process that ignores the interrupt is killed and started again, and the turn ends" "agent-int1 interrupted|0|down|1|yes" \
+  "$out|$(session_get agent-int1 turn_open)|$(kill -0 "$fake1" 2>/dev/null && echo up || echo down)|$(grep -c . "$x/args" | tr -d ' ')|$(grep -q -- '--resume fake-sid-0001' "$x/args" && echo yes)"
+check "the kill sequence ran through the runner shell" "yes" "$(grep -q -- '-INT' "$T/pkills" && echo yes)"
+fake_pid="$(cat "$x/.pid")"; _session_turn agent-int1 "after kill"; wait_results "$x" 1
+check "the process that started again answers the next message" "echo: after kill" \
+  "$(grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | tail -1 | jq -r .result)"
+# A legacy session keeps today's kill and no control line.
+kill_sh; session_set agent-int1 proc "" turn_open 1 turn_started "$(date +%s)"; n="$(wc -l < "$x/.fxa-in.jsonl" | tr -d ' ')"; rm -f "$T/pkills"
+out="$(session_interrupt agent-int1)"
+check "a legacy session is killed as before and gets no control line" "agent-int1 interrupted|yes|$n|0" \
+  "$out|$([ -e "$T/pkills" ] && echo yes)|$(wc -l < "$x/.fxa-in.jsonl" | tr -d ' ')|$(session_get agent-int1 turn_open)"
 exit "$fail"

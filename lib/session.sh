@@ -810,10 +810,14 @@ session_interrupt() {
   _session_lock "$1" || { echo "ERROR: $1 is busy; try again in a moment" >&2; return 1; }
   # Close the turn only once the process is gone: a steer that sees it closed
   # early starts a second claude on the same session.
-  _session_sh "$(worktree_branch_for "$1")" "pkill -INT -f '${_SESSION_AGENT_PAT}'
-    for i in \$(seq 30); do pgrep -f '${_SESSION_AGENT_PAT}' >/dev/null || exit 0; sleep 0.5; done
-    pkill -KILL -f '${_SESSION_AGENT_PAT}'; true" >/dev/null 2>&1 \
-    || { _session_unlock "$1"; echo "ERROR: $1: could not reach the runner to interrupt" >&2; return 1; }
+  # An open process takes a control line and lives on; only one that does not obey is killed and started again.
+  if ! { _session_open "$1" && runtime_interrupt "$1"; }; then
+    _session_sh "$(worktree_branch_for "$1")" "pkill -INT -f '${_SESSION_AGENT_PAT}'
+      for i in \$(seq 30); do pgrep -f '${_SESSION_AGENT_PAT}' >/dev/null || exit 0; sleep 0.5; done
+      pkill -KILL -f '${_SESSION_AGENT_PAT}'; true" >/dev/null 2>&1 \
+      || { _session_unlock "$1"; echo "ERROR: $1: could not reach the runner to interrupt" >&2; return 1; }
+    ! _session_open "$1" || _session_open_restart "$1" force || true
+  fi
   _session_turn_log "$1"
   session_set "$1" turn_open 0
   _session_unlock "$1"
@@ -1199,17 +1203,22 @@ _session_lock() {
 }
 _session_unlock() { rmdir "${SESSION_DIR}/$1.lock" 2>/dev/null; }
 
+_SESSION_AGENT_PAT='^(claude -p|(node )?[^ ]*codex exec)'
+# _session_turn_uuid <key>   The uuid whose result ends the open turn. Fails on a malformed one.
+_session_turn_uuid() {
+  local u; u="$(session_get "$1" turn_uuid)"
+  [ "$(session_get "$1" handoff)" != running ] || u="$(session_get "$1" quiet_uuid)"
+  [ -n "$u" ] || u=boot
+  [[ "$u" =~ ^([0-9a-f-]+|boot)$ ]] || return 1
+  echo "$u"
+}
 # _session_turn_running <key>   0 running, 1 idle. A dropped tunnel reads as running,
 # so a message queues rather than starting a second writer on one session.
-_SESSION_AGENT_PAT='^(claude -p|(node )?[^ ]*codex exec)'
 _session_turn_running() {
   local n
   if _session_open "$1"; then
     # Running until a result names this turn's uuid; an extra result (a background one) does not end it.
-    local u; u="$(session_get "$1" turn_uuid)"
-    [ "$(session_get "$1" handoff)" != running ] || u="$(session_get "$1" quiet_uuid)"
-    [ -n "$u" ] || u=boot
-    [[ "$u" =~ ^([0-9a-f-]+|boot)$ ]] || return 0
+    local u; u="$(_session_turn_uuid "$1")" || return 0
     n="$(_session_sh "$(worktree_branch_for "$1")" "grep '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null | grep -c '\"${u}\"' || true" 2>/dev/null | tr -d '\r' | tail -1)" || return 0
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
     [ "$n" -eq 0 ]

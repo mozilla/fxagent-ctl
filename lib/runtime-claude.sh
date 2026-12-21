@@ -122,26 +122,49 @@ runtime_attach_hook() {
   return 0
 }
 
+# The runner side of an append to the input file, shared by send and interrupt. A line goes to a temp file first:
+# a cut transfer has no final newline and is refused, so claude never sees half a line.
+# The mkdir lock keeps two writers from interleaving; a lock older than a minute is stale and is taken over.
+IFS= read -r -d '' _RT_IN_TAKE <<'EOS' || true
+    t=/workspace/.fxa-in.$$.tmp; l=/workspace/.fxa-in.lock; h=
+    trap 'rm -f "$t"; [ -z "$h" ] || rmdir "$l"' EXIT; trap 'exit 1' TERM INT HUP
+    cat > "$t" && [ -s "$t" ] && [ -z "$(tail -c 1 "$t")" ] || exit 1
+    i=0; until mkdir "$l" 2>/dev/null; do i=$((i+1)); if [ $i -gt ${FXA_IN_LOCK_TRIES:-50} ]; then [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ] || exit 1; rmdir "$l" 2>/dev/null; fi; sleep 0.2; done; h=1
+EOS
+_RT_IN_PUT='cat "$t" >> /workspace/.fxa-in.jsonl; rc=$?; rmdir "$l"; h=; [ $rc = 0 ] || exit 1'
+
 # runtime_send <key> <message file>: append one user line to the open process; prints "<uuid> <results so far>".
 runtime_send() {
   local key="$1" uuid line out s
   uuid="$(uuidgen | tr A-Z a-z)"
   line="$(jq -cn --arg u "$uuid" --rawfile t "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}')" || return 1
   [ -n "$line" ] || return 1
-  # The line goes to a temp file first: a cut transfer has no final newline and is refused, so claude never sees half a line.
-  # The mkdir lock keeps two sends from interleaving; a lock older than a minute is stale and is taken over.
   # The runner counts results first, so the caller knows which result is the reply. Empty output means the call failed.
-  IFS= read -r -d '' s <<'EOS' || true
-    t=/workspace/.fxa-in.$$.tmp; l=/workspace/.fxa-in.lock; h=
-    trap 'rm -f "$t"; [ -z "$h" ] || rmdir "$l"' EXIT; trap 'exit 1' TERM INT HUP
-    cat > "$t" && [ -s "$t" ] && [ -z "$(tail -c 1 "$t")" ] || exit 1
-    i=0; until mkdir "$l" 2>/dev/null; do i=$((i+1)); if [ $i -gt ${FXA_IN_LOCK_TRIES:-50} ]; then [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ] || exit 1; rmdir "$l" 2>/dev/null; fi; sleep 0.2; done; h=1
-    n=$(grep -c "\"type\":\"result\"" /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true)
-    cat "$t" >> /workspace/.fxa-in.jsonl; rc=$?; rmdir "$l"; h=
-    [ $rc = 0 ] || exit 1; echo "${n:-0}"
-EOS
+  s="$_RT_IN_TAKE
+    n=\$(grep -c \"\\\"type\\\":\\\"result\\\"\" /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true)
+    $_RT_IN_PUT
+    echo \"\${n:-0}\""
   out="$(printf '%s\n' "$line" | _session_sh_in "$(worktree_branch_for "$key")" 60 100 "$s")" || return 1
   [[ "$out" =~ ^[0-9]+$ ]] || return 1
   jq -cn --arg u "$uuid" --argjson ts "$(date +%s)" '{uuid:$u,ts:$ts}' >> "${SESSION_DIR}/${key}.ledger.jsonl"
   echo "$uuid $out"
+}
+
+# runtime_interrupt <key>: append an interrupt control line, then wait up to FXA_INTERRUPT_WAIT s (10) for a result
+# that names the running turn. 0 when it came, 1 when not or when the append failed.
+runtime_interrupt() {
+  local key="$1" u line w="${FXA_INTERRUPT_WAIT:-10}" out s
+  u="$(_session_turn_uuid "$key")" || return 1
+  [[ "$w" =~ ^[0-9]+$ ]] || w=10
+  line="$(jq -cn --arg r "$(uuidgen | tr -d - | tr A-Z a-z | cut -c1-8)" '{type:"control_request",request_id:$r,request:{subtype:"interrupt"}}')" || return 1
+  [ -n "$line" ] || return 1
+  s="$_RT_IN_TAKE
+    $_RT_IN_PUT
+    for i in \$(seq $(( w * 5 + 1 ))); do
+      [ \"\$(grep '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null | grep -c '\"${u}\"' || true)\" -gt 0 ] && { echo done; exit 0; }
+      sleep 0.2
+    done
+    echo wait"
+  out="$(printf '%s\n' "$line" | _session_sh_in "$(worktree_branch_for "$key")" $(( w + 60 )) 100 "$s")" || return 1
+  [ "$out" = done ]
 }
