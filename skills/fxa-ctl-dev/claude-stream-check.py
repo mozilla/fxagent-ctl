@@ -130,7 +130,7 @@ class Proc:
                 pass
 
     def cost(self):
-        c = [o.get('total_cost_usd') or 0 for _, o in self.ev if is_result(o)]
+        c = [o.get('total_cost_usd') or 0 for _, o in getattr(self, 'ev', []) if is_result(o)]
         return max(c) if c else 0
 
 
@@ -175,6 +175,16 @@ def c_init_per_turn(S):
         check(n == 1, '%d system/init events in one turn, want 1' % n)
     sids = set(o['session_id'] for _, o in p.ev if o.get('session_id'))
     check(len(sids) == 1, '%d session ids on one process' % len(sids))
+
+
+def c_partial_messages(S):
+    p = S['main']
+    u = str(uuid.uuid4()); _, s = p.send(user_line('Write five sentences about the sea.', u))
+    i = p.wait(is_result, s, 90); check(i is not None, 'no result')
+    n = sum(1 for _, o in p.ev[s:i] if o.get('type') == 'stream_event')
+    check(n > 0, 'no stream_event line between the send and the result, with --include-partial-messages')
+    check(uuids(p.ev[i][1]) == [u], 'result names %r, want [%s]' % (uuids(p.ev[i][1]), u))
+    return '%d stream_event lines' % n
 
 
 def c_message_during_tool(S):
@@ -275,12 +285,12 @@ def c_api_key_helper(S):
 
 CASES = [
     ('two_turns', c_two_turns), ('uuid_echo', c_uuid_echo), ('result_uuids', c_result_uuids),
-    ('init_per_turn', c_init_per_turn), ('message_during_tool', c_message_during_tool),
+    ('init_per_turn', c_init_per_turn), ('partial_messages', c_partial_messages), ('message_during_tool', c_message_during_tool),
     ('interrupt', c_interrupt), ('idle_interrupt', c_idle_interrupt),
     ('self_started_turn', c_self_started), ('eof_exit', c_eof_exit), ('api_key_helper', c_api_key_helper),
 ]
 # A case that needs the main process fails fast if the first case did not start it.
-NEEDS_MAIN = {'uuid_echo', 'result_uuids', 'init_per_turn', 'message_during_tool', 'interrupt', 'idle_interrupt'}
+NEEDS_MAIN = {'partial_messages', 'uuid_echo', 'result_uuids', 'init_per_turn', 'message_during_tool', 'interrupt', 'idle_interrupt'}
 
 
 def on_alarm(*_):
@@ -321,7 +331,8 @@ def main():
             finally:
                 signal.alarm(0)
         cost = sum(p.cost() for p in PROCS)
-        print('%d of %d cases ok, %d failed; model %s, cost about $%.3f' % (len(CASES) - failed, len(CASES), failed, MODEL, cost), flush=True)
+        sev = sum(1 for p in PROCS for _, o in getattr(p, 'ev', []) if o.get('type') == 'stream_event')
+        print('%d of %d cases ok, %d failed; %d stream_event lines in all; model %s, cost about $%.3f' % (len(CASES) - failed, len(CASES), failed, sev, MODEL, cost), flush=True)
     except KeyboardInterrupt:
         print('interrupted', file=sys.stderr)
         return 1
