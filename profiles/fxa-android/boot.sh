@@ -17,7 +17,7 @@ t0=$(date +%s)
 step "emulator"
 # sudo sets the agent's groups from /etc/group, kvm among them.
 if ! as_agent "adb devices" | grep -q '^emulator-.*device$'; then
-  as_agent "setsid nohup emulator -avd fxa -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save \
+  as_agent "setsid nohup emulator -avd fxa -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot-save \
     -memory 4096 -cores 2 > $A/.emulator.log 2>&1 < /dev/null &"
 fi
 STOP='FATAL|give up|exits abnormally'
