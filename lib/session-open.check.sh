@@ -97,4 +97,25 @@ check "a 200 KB message is one line and gets a result" "2" "$(grep -c '"type":"r
 _session_sh_in() { return 255; }
 check "a runner that cannot be reached: send fails and the ledger is unchanged" "1|2" \
   "$(runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+_session_sh_in() { return 0; }
+check "a runner that prints nothing: send fails and the ledger is unchanged" "1|2" \
+  "$(runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+check "a missing message file: send fails, no ledger line" "1|2" \
+  "$(runtime_send agent-open1 "$tmp/nope" >/dev/null 2>&1; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+# The runner script with no fake behind the input file.
+c="$tmp/plain"; mkdir -p "$c"; d="$c"; : > "$c/.fxa-in.jsonl"
+_session_sh_in() { bash -c "${4//\/workspace/$c}"; }
+check "send prints exactly the uuid and the count" "1" "$(runtime_send agent-open1 "$tmp/m" | grep -cE '^[0-9a-f-]{36} [0-9]+$')"
+_session_sh_in() { head -c 50 | bash -c "${4//\/workspace/$c}"; }
+check "a cut transfer appends nothing, fails, and leaves no temp file or lock" "1|1|0|0" \
+  "$(runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(ls -A "$c" | grep -c 'tmp$\|lock')|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl" | awk '{print $1-3}')"
+_session_sh_in() { bash -c "${4//\/workspace/$c}"; }
+head -c 100000 /dev/zero | tr '\0' y > "$tmp/k100"
+ps=""; for i in 1 2 3 4 5 6 7 8 9 10; do runtime_send agent-open1 "$tmp/k100" > /dev/null & ps="$ps $!"; done; wait $ps
+check "ten parallel sends of 100 KB leave only whole lines and ten ledger lines" "11|11|0" \
+  "$(grep -c . "$c/.fxa-in.jsonl")|$(jq -c . "$c/.fxa-in.jsonl" | wc -l | tr -d ' ')|$(ls -A "$c" | grep -c 'tmp$\|lock')"
+check "the ledger has ten more lines" "13" "$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+mkdir "$c/.fxa-in.lock"
+check "a stale lock is taken over" "0|0" \
+  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(ls -A "$c" | grep -c 'tmp$\|lock')"
 exit "$fail"

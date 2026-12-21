@@ -124,12 +124,23 @@ runtime_attach_hook() {
 
 # runtime_send <key> <message file>: append one user line to the open process; prints "<uuid> <results so far>".
 runtime_send() {
-  local key="$1" uuid out
+  local key="$1" uuid line out s
   uuid="$(uuidgen | tr A-Z a-z)"
-  # The runner counts first, so the caller knows which result is the reply. Empty output means the call failed.
-  out="$(jq -cn --arg u "$uuid" --rawfile t "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}' \
-    | _session_sh_in "$(worktree_branch_for "$key")" 20 100 \
-      'n=$(grep -c "\"type\":\"result\"" /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true); cat >> /workspace/.fxa-in.jsonl || exit 1; echo "${n:-0}"')" || return 1
+  line="$(jq -cn --arg u "$uuid" --rawfile t "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}')" || return 1
+  [ -n "$line" ] || return 1
+  # The line goes to a temp file first: a cut transfer has no final newline and is refused, so claude never sees half a line.
+  # The mkdir lock keeps two sends from interleaving; a lock older than the wait is stale and is taken over.
+  # The runner counts results first, so the caller knows which result is the reply. Empty output means the call failed.
+  IFS= read -r -d '' s <<'EOS' || true
+    t=/workspace/.fxa-in.$$.tmp; l=/workspace/.fxa-in.lock
+    trap 'rm -f "$t"' EXIT
+    cat > "$t" && [ -s "$t" ] && [ -z "$(tail -c 1 "$t")" ] || exit 1
+    i=0; until mkdir "$l" 2>/dev/null; do i=$((i+1)); [ $i -le ${FXA_IN_LOCK_TRIES:-50} ] || rmdir "$l" 2>/dev/null; sleep 0.2; done
+    n=$(grep -c "\"type\":\"result\"" /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true)
+    cat "$t" >> /workspace/.fxa-in.jsonl; rc=$?; rmdir "$l"
+    [ $rc = 0 ] || exit 1; echo "${n:-0}"
+EOS
+  out="$(printf '%s\n' "$line" | _session_sh_in "$(worktree_branch_for "$key")" 60 100 "$s")" || return 1
   [[ "$out" =~ ^[0-9]+$ ]] || return 1
   jq -cn --arg u "$uuid" --argjson ts "$(date +%s)" '{uuid:$u,ts:$ts}' >> "${SESSION_DIR}/${key}.ledger.jsonl"
   echo "$uuid $out"
