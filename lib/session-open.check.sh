@@ -165,7 +165,7 @@ _session_sh() { return 255; }
 check "a runner that cannot be reached reads as running" "0" "$(_session_turn_running agent-open1; echo $?)"
 _session_sh() { bash -c "${2//\/workspace/$d}"; }
 # turn_running names the turn's own uuid, not a count.
-rm -f "$d/.fxa-auto-claude.jsonl"; session_set agent-open1 turn_uuid "" handoff "" quiet_uuid ""
+rm -f "$d/.fxa-auto-claude.jsonl"; session_set agent-open1 turn_uuid "" handoff "" quiet_uuid "" turn_open 1
 check "no turn_uuid and no result: the boot turn reads as running" "0" "$(_session_turn_running agent-open1; echo $?)"
 session_set agent-open1 turn_uuid aaaa-1111
 echo '{"type":"result","user_message_uuids":[]}' >> "$d/.fxa-auto-claude.jsonl"
@@ -176,6 +176,13 @@ session_set agent-open1 handoff running quiet_uuid bbbb-2222
 check "a quiet turn is not ended by another turn's result" "0" "$(_session_turn_running agent-open1; echo $?)"
 session_set agent-open1 turn_uuid 'x";touch pwned;"'  handoff ""
 check "a bad uuid reads as running" "0" "$(_session_turn_running agent-open1; echo $?)"
+# A closed turn has no result to wait for: a process that died during the wrap-up never writes one.
+session_set agent-open1 turn_uuid cccc-3333 handoff "" turn_open 0; _session_sh() { echo sh >> "$T/f4"; return 255; }
+check "a closed turn with no result reads idle and makes no runner call" "1|no" \
+  "$(_session_turn_running agent-open1; echo $?)|$([ -e "$T/f4" ] && echo yes || echo no)"
+session_set agent-open1 turn_open 1
+check "an open turn with no result still reads running" "0|yes" "$(_session_turn_running agent-open1; echo $?)|$([ -e "$T/f4" ] && echo yes)"
+_session_sh() { bash -c "${2//\/workspace/$d}"; }
 # An open steer whose send fails goes to the queue, and the role is lowered.
 session_set agent-open1 turn_open 1 turn_admin 1 turn_asker Ana handoff ""; rm -f "$SESSION_DIR/agent-open1.queue"
 _session_sh_in() { return 255; }

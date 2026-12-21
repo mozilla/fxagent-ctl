@@ -1228,6 +1228,8 @@ _session_turn_uuid() {
 _session_turn_running() {
   local n
   if _session_open "$1"; then
+    # A closed turn is idle: a process that died has no result to wait for, and the host sets turn_open before it sends.
+    [ "$(session_get "$1" handoff)" = running ] || [ "$(session_get "$1" turn_open)" = 1 ] || return 1
     # Running until a result names this turn's uuid; an extra result (a background one) does not end it.
     local u; u="$(_session_turn_uuid "$1")" || return 0
     n="$(_session_sh "$(worktree_branch_for "$1")" "grep '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null | grep -c '\"${u}\"' || true" 2>/dev/null | tr -d '\r' | tail -1)" || return 0
