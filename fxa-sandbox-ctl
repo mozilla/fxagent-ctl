@@ -2796,7 +2796,11 @@ _cmd_session_boot() {
   if [ -n "$own" ]; then if [ "$FXA_AGENT_RUNTIME" = codex ]; then export FXA_CODEX_EFFORT="$own"; else export FXA_AGENT_EFFORT="$own"; fi; fi
   export FXA_SESSION_MODE=1 # Codex: stream JSON events into the transcript
   # An open session keeps one claude process; Codex never does.
-  if [ "${FXA_SESSION_OPEN:-}" = 1 ] && [ "$FXA_AGENT_RUNTIME" != codex ]; then session_set "$key" proc open; else export FXA_SESSION_OPEN=""; session_set "$key" proc ""; fi
+  if [ "${FXA_SESSION_OPEN:-}" = 1 ] && [ "$FXA_AGENT_RUNTIME" != codex ]; then
+    # A fresh uuid per boot: Claude skips a line whose uuid the resumed conversation already has.
+    FXA_SESSION_BOOT_UUID="$(_session_uuid)"; [[ "$FXA_SESSION_BOOT_UUID" =~ $_SESSION_UUID_RE ]] || { echo "ERROR: could not make a boot uuid" >&2; session_set "$key" state failed; return 1; }
+    export FXA_SESSION_BOOT_UUID; session_set "$key" proc open turn_uuid "$FXA_SESSION_BOOT_UUID"
+  else export FXA_SESSION_OPEN="" FXA_SESSION_BOOT_UUID=""; session_set "$key" proc ""; fi
   export _FXA_SESSION_MCP="$(session_get "$key" mcp)" # a session's own; a fix run's are CI only
   # A fix run reads only its work repos, as a pipeline run does.
   [ -z "$(session_get "$key" fix_pr)" ] || export _FXA_MCP_WORK_ONLY=1

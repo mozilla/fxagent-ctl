@@ -9,6 +9,8 @@ bad() { echo 'Error parsing streaming input line'; exit 1; }
 is_interrupt() { [ "$(jq -r '.request.subtype // empty' <<< "$1" 2>/dev/null)" = interrupt ]; }
 respond() { [ "${FAKE_NO_INTERRUPT:-}" = 1 ] || jq -cn --arg r "$1" '{type:"control_response",response:{subtype:"success",request_id:$r}}'; }
 
+# Like the real binary: a resumed conversation already has the uuid "boot" and skips that line.
+seen=""; case " $* " in *" --resume "*) seen=boot ;; esac
 while IFS= read -r line; do
   [ -n "$line" ] || continue
   type="$(jq -r '.type // empty' <<< "$line" 2>/dev/null)" || bad
@@ -18,6 +20,9 @@ while IFS= read -r line; do
     user)
       [ -n "$(jq -r '.message.role // empty' <<< "$line")" ] || bad
       u="$(jq -r .uuid <<< "$line")"; t="$(jq -r '.message.content' <<< "$line")"
+      if [ "$u" = "$seen" ]; then
+        jq -cn --arg u "$u" '{type:"user",uuid:$u,isReplay:true}'; jq -cn --arg u "$u" '{type:"command_lifecycle",command_uuid:$u,state:"completed"}'; continue
+      fi
       echo "$init"
       jq -cn --arg u "$u" '{type:"user",uuid:$u,isReplay:true}'
       cut=""

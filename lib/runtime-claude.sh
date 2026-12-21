@@ -36,7 +36,7 @@ runtime_write_prompt() {
     # One process for the session: the host appends jq-built lines to the input file.
     out=": > /workspace/.fxa-auto-stream.jsonl; ${_SESSION_OPEN_SPLIT}"
     # The key goes to a file the helper reads: the long-lived process has no key in its environment, and a new key needs no restart.
-    jq -nc --arg p "$prompt" '{type:"user",uuid:"boot",message:{role:"user",content:$p}}' | slot_write "${workspace_dir}/.fxa-in.jsonl"
+    jq -nc --arg p "$prompt" --arg u "${FXA_SESSION_BOOT_UUID:-boot}" '{type:"user",uuid:$u,message:{role:"user",content:$p}}' | slot_write "${workspace_dir}/.fxa-in.jsonl"
     slot_write "${workspace_dir}/.fxa-auto-launch.sh" <<LAUNCH
 test -f /workspace/.fxa-auto-token && source /workspace/.fxa-auto-token && rm -f /workspace/.fxa-auto-token
 [ -n "\${ANTHROPIC_API_KEY:-}" ] && { ( umask 077; printf '%s\n' "\$ANTHROPIC_API_KEY" > /home/agent/.fxa-key ); unset ANTHROPIC_API_KEY; }

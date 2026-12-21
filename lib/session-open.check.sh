@@ -47,6 +47,9 @@ FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'say "hi" $(touch pwn
 L="$tmp/slot/.fxa-auto-launch.sh"
 check "the boot prompt is one JSON line with the uuid boot" 'boot|say "hi" $(touch pwned)|1' \
   "$(jq -r '[.uuid, .message.content] | join("|")' "$tmp/slot/.fxa-in.jsonl")|$(wc -l < "$tmp/slot/.fxa-in.jsonl" | tr -d ' ')"
+bu="$(_session_uuid)"; FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 FXA_SESSION_BOOT_UUID="$bu" runtime_write_prompt x "$tmp/slot"
+check "the boot line takes the uuid the host made" "$bu" "$(jq -r .uuid "$tmp/slot/.fxa-in.jsonl")"
+FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'say "hi" $(touch pwned)' "$tmp/slot"
 check "the launch reads the input file in stream mode with the key helper" "1|1|1|1" \
   "$(grep -c -- '--input-format stream-json' "$L")|$(grep -c -- '--replay-user-messages' "$L")|$(grep -c 'tail -n .* -f /workspace/.fxa-in.jsonl' "$L")|$(grep -c 'apiKeyHelper' "$L")"
 check "the launch has no prompt argument and unsets the key" "0|1" \
@@ -66,7 +69,7 @@ o4="$( eval "$(sed -n '/^runtime_load() {/,/^}/p' "$(dirname "$0")/agent.sh")"; 
   unset -f runtime_send runtime_interrupt; unset _FXA_RUNTIME_LOADED; session_set pk proc ""
   _session_open pk && r=yes || r=no; echo "$r|$(declare -F runtime_send | wc -l | tr -d ' ')" )"
 check "_session_open loads nothing for a session that is not open" "no|0" "$o4"
-check "the boot clears proc when the flag is off or the runtime is codex" "1" "$(grep -c 'else export FXA_SESSION_OPEN=""; session_set "$key" proc ""; fi' "$(dirname "$0")/../fxa-sandbox-ctl")"
+check "the boot clears proc when the flag is off or the runtime is codex" "1" "$(grep -c 'else export FXA_SESSION_OPEN="" FXA_SESSION_BOOT_UUID=""; session_set "$key" proc ""; fi' "$(dirname "$0")/../fxa-sandbox-ctl")"
 check "the launch keeps the partial-message flag" "1" "$(grep -c -- '--include-partial-messages' "$L")"
 check "without the flag, the launch is today's" "1|0" \
   "$(FXA_SESSION_MODE=1 runtime_write_prompt x "$tmp/slot"; grep -c 'cat /workspace/.fxa-auto-prompt.txt' "$L")|$(grep -c 'input-format' "$L")"
@@ -122,6 +125,33 @@ wait_results "$r" 2
 check "a restart with a session id answers only the new line" "boot|u9|2" \
   "$(jq -rs '[.[] | select(.type == "result")] | map(.user_message_uuids[0]) | join("|")' "$r/.fxa-auto-claude.jsonl")|$(grep -c '"type":"result"' "$r/.fxa-auto-claude.jsonl")"
 pkill -f "tail .*-f $r/" 2>/dev/null; wait "$lp"
+
+# A paused session resumes: a boot line with the old uuid "boot" is skipped, a fresh uuid is answered.
+resume_boot() { # resume_boot <dir> [uuid]: boot line (uuid or boot) on a --resume launch of the real launch text
+  local x="$1"; mkdir -p "$x/home"
+  FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 FXA_SESSION_BOOT_UUID="${2:-}" runtime_write_prompt 'again' "$tmp/slot"
+  cp "$tmp/slot/.fxa-in.jsonl" "$x/.fxa-in.jsonl"; printf 'export ANTHROPIC_API_KEY=k\n' > "$x/.fxa-auto-token"
+  sed -e '/agent-env.sh/d' -e "s#| claude -p#| bash $fake -p#" -e "s#/home/agent#$x/home#g" -e "s#/workspace#$x#g" "$L" > "$x/launch.sh"
+  bash "$x/launch.sh" fake-sid-0001 1 > "$x/launch.out" 2>&1 &
+  lp=$!
+}
+rb="$tmp/resume-new"; bu="$(_session_uuid)"; resume_boot "$rb" "$bu"; wait_results "$rb" 1
+check "a resumed launch answers a boot line with a fresh uuid" "$bu|1"   "$(jq -rs '[.[] | select(.type == "result")][0].user_message_uuids[0]' "$rb/.fxa-auto-claude.jsonl")|$(grep -c '"type":"result"' "$rb/.fxa-auto-claude.jsonl")"
+pkill -f "tail .*-f $rb/" 2>/dev/null; wait "$lp"
+rb="$tmp/resume-old"; resume_boot "$rb"; sleep 2
+check "a resumed launch skips a boot line with the uuid boot" "0|1" \
+  "$(grep -c '"type":"result"' "$rb/.fxa-auto-claude.jsonl")|$(grep -c '"command_lifecycle"' "$rb/.fxa-auto-claude.jsonl")"
+pkill -f "tail .*-f $rb/" 2>/dev/null; wait "$lp"
+# The boot code in fxa-sandbox-ctl, run as it is: the record and the first input line name the same uuid.
+eval "boot_open() { local key=\"\$1\" FXA_AGENT_RUNTIME=claude; $(sed -n '/^  if \[ "\${FXA_SESSION_OPEN:-}" = 1 \] && \[ "\$FXA_AGENT_RUNTIME" != codex \]; then$/,/proc ""; fi$/p' "$(dirname "$0")/../fxa-sandbox-ctl")
+}"
+echo '{}' > "$tmp/pb.json"; FXA_SESSION_OPEN=1; boot_open pb
+FXA_SESSION_MODE=1 runtime_write_prompt x "$tmp/slot"
+check "the record's turn_uuid is the uuid in the first input line" "yes|$(session_get pb turn_uuid)" \
+  "$([[ "$(session_get pb turn_uuid)" =~ $_SESSION_UUID_RE ]] && echo yes)|$(head -1 "$tmp/slot/.fxa-in.jsonl" | jq -r .uuid)"
+FXA_SESSION_OPEN=0; boot_open pb
+check "a boot without the open flag clears the boot uuid" "|" "${FXA_SESSION_OPEN}|${FXA_SESSION_BOOT_UUID}"
+unset FXA_SESSION_OPEN FXA_SESSION_BOOT_UUID
 
 # runtime_send: one runner call appends one JSON line with the caller's uuid.
 w="$tmp/send"; mkdir -p "$w"; fake_start "$w"; d="$w"
