@@ -128,4 +128,48 @@ touch -t 202001010000 "$c/.fxa-in.lock"
 _session_sh_in() { bash -c "${4//\/workspace/$c}"; }
 check "an old lock is taken over, the line is appended and the lock is gone" "0|$((before + 1))|$((before + 1))|0" \
   "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(jq -c . "$c/.fxa-in.jsonl" | wc -l | tr -d ' ')|$(ls -A "$c" | grep -c 'tmp$\|lock')"
+
+# A turn and a mid-turn steer through the open process.
+T="$tmp" # the stubs cannot use $tmp: _session_turn has its own
+kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/send/" 2>/dev/null
+d="$tmp/turn"; mkdir -p "$d"; fake_start "$d"
+printf '{"key":"agent-open1","state":"active","runtime":"claude","proc":"open","turns":"1","claude_session_id":"fake-sid-0001"}\n' > "$SESSION_DIR/agent-open1.json"
+rm -f "$SESSION_DIR/agent-open1.ledger.jsonl"
+vm_exec() { echo vm >> "$T/vm"; cat > /dev/null; }
+_session_pr_parts() { return 1; }
+circleci_digests() { return 0; }
+_claude_auth_line() { echo called > "$T/auth"; }
+_session_sh_in() { bash -c "${4//\/workspace/$d}"; }
+_session_sh() { bash -c "${2//\/workspace/$d}"; }
+_session_turn agent-open1 "do it"; wait_results "$d" 1
+check "an open turn appends a line, opens the turn, and starts no new process" "do it|1|2|no" \
+  "$(tail -1 "$d/.fxa-in.jsonl" | jq -r .message.content)|$(session_get agent-open1 turn_open)|$(session_get agent-open1 turns)|$([ -e "$T/auth" ] && echo yes || echo no)"
+check "the turn's uuid is on the record and in the ledger" "1" "$(grep -c "$(session_get agent-open1 turn_uuid)" "$SESSION_DIR/agent-open1.ledger.jsonl")"
+check "turn_running reads the result count" "1" "$(_session_turn_running agent-open1; echo $?)"
+printf 'SLOW go\n' > "$tmp/s"; _session_turn agent-open1 "$(cat "$tmp/s")"
+check "while the slow turn runs, turn_running says running" "0" "$(_session_turn_running agent-open1; echo $?)"
+printf 'also this\n' > "$tmp/m2"; out="$(cmd_steer agent-open1 --message-file "$tmp/m2" --from-name Bo)"
+check "a mid-turn steer is appended now, lowers the role, and keeps the bot's text" "also this|0|Bo|agent-open1 queued (shown mid-turn)|0" \
+  "$(tail -1 "$d/.fxa-in.jsonl" | jq -r .message.content)|$(session_get agent-open1 turn_admin)|$(session_get agent-open1 turn_asker)|$out|$(ls "$SESSION_DIR"/agent-open1.steer-* 2>/dev/null | wc -l | tr -d ' ')"
+session_set agent-open1 turn_open 0; _session_turn agent-open1 "notes please" quiet
+check "a quiet turn opens no turn and marks its uuid" "0|running|1" \
+  "$(session_get agent-open1 turn_open)|$(session_get agent-open1 handoff)|$([ -n "$(session_get agent-open1 quiet_uuid)" ] && echo 1)"
+_session_sh() { echo sh >> "$tmp/shcalls"; return 1; }
+check "an open handoff makes no runner call and stays busy" "0|no" "$(_session_handoff_busy agent-open1; echo $?)|$([ -e "$tmp/shcalls" ] && echo yes || echo no)"
+_session_sh() { return 255; }
+check "a runner that cannot be reached reads as running" "0" "$(_session_turn_running agent-open1; echo $?)"
+_session_sh() { bash -c "${2//\/workspace/$d}"; }
+# A failed send changes no record field.
+session_set agent-open1 turn_open 0 turns 7
+_session_sh_in() { return 255; }
+check "a turn whose send fails returns 1 and changes nothing" "1|0|7" \
+  "$(_session_turn agent-open1 "lost" >/dev/null 2>&1; echo $?)|$(session_get agent-open1 turn_open)|$(session_get agent-open1 turns)"
+# A side file goes by tar with no launch; a failed transfer sends nothing.
+circleci_digests() { mkdir -p "$3"; echo x > "$3/t"; echo " [digest]"; }
+n="$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')"
+vm_exec() { echo "$*" > "$T/vmargs"; cat > /dev/null; return 1; }
+check "a failed side-file transfer returns 1 and sends no line" "1|$n|7" \
+  "$(_session_turn agent-open1 "see https://circleci.com/x" >/dev/null 2>&1; echo $?)|$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')|$(session_get agent-open1 turns)"
+check "the side-file call only unpacks and starts nothing" "1|0" \
+  "$(grep -c 'tar -xf -' "$T/vmargs")|$(grep -c 'nohup\|steer.sh' "$T/vmargs")"
 exit "$fail"

@@ -3033,7 +3033,7 @@ cmd_steer() {
       shown="$(_session_steer_live "$key" "$adm" "${person%%$'\t'*}" "$file")" || shown=""
     fi
     # A message shown now counts for the running turn: the queue may never carry it to a later one.
-    if [ -n "$shown" ]; then cp "$file" "${SESSION_DIR}/${key}.steer-${shown}"; words_add "$key" "$words" "$(words_turn "$key")"
+    if [ -n "$shown" ]; then _session_open "$key" || cp "$file" "${SESSION_DIR}/${key}.steer-${shown}"; words_add "$key" "$words" "$(words_turn "$key")"
     else { cat "$file"; printf '\n\n'; } >> "$q"; words_add "$key" "$words" q; fi
     _session_unlock "$key"; [ -z "$note" ] || rm -f "$note"; echo "${key} queued${shown:+ (shown mid-turn)}"; return 0
   fi

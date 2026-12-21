@@ -694,8 +694,9 @@ _thread_save_notes() {
 # that ended, or ran too long, is marked done.
 _session_handoff_busy() {
   [ "$(session_get "$1" handoff)" = running ] || return 1
+  # An open process stays up, so only the time says when the handoff is over.
   if [ $(( $(date +%s) - $(session_get "$1" handoff_at || echo 0) )) -lt 300 ] \
-    && _session_sh "$(worktree_branch_for "$1")" "pgrep -f '${_SESSION_AGENT_PAT}' >/dev/null" 2>/dev/null; then return 0; fi
+    && { _session_open "$1" || _session_sh "$(worktree_branch_for "$1")" "pgrep -f '${_SESSION_AGENT_PAT}' >/dev/null" 2>/dev/null; }; then return 0; fi
   session_set "$1" handoff done
   return 1
 }
@@ -737,6 +738,21 @@ _session_turn() {
   # The open PR's body, so the agent can edit it with 'pr-body: ready' (the runner has no GitHub read). Best effort.
   local pp; pp="$(_session_pr_parts "$key" || true)"
   [ -z "$pp" ] || gh api "repos/${pp%%$'\t'*}/pulls/${pp#*$'\t'}" --jq '.body // ""' > "${tmp}/.fxa-pr-body-current.md" 2>/dev/null || rm -f "${tmp}/.fxa-pr-body-current.md"
+  if _session_open "$key"; then
+    # The open process takes the message as a line; only the side files go by tar, with no launch.
+    local sent=""
+    if [ -d "${tmp}/.fxa-ci" ] || [ -f "${tmp}/.fxa-pr-body-current.md" ]; then
+      ( cd "$tmp" && COPYFILE_DISABLE=1 tar --no-xattrs -cf - $([ -d .fxa-ci ] && echo ./.fxa-ci) $([ -f .fxa-pr-body-current.md ] && echo ./.fxa-pr-body-current.md) ) \
+        | vm_exec "$name" sudo -u agent bash -c 'cd /workspace && tar -xf -' || { rm -rf "$tmp"; return 1; }
+    fi
+    printf '%s' "$msg" > "${tmp}/.msg"
+    sent="$(runtime_send "$key" "${tmp}/.msg")" || { rm -rf "$tmp"; return 1; }
+    rm -rf "$tmp"
+    session_set "$key" res_base "${sent#* }"
+    if [ -n "$quiet" ]; then session_set "$key" quiet_uuid "${sent%% *}" handoff running handoff_at "$(date +%s)"; return 0; fi
+    session_set "$key" turn_uuid "${sent%% *}" turns "$(( $(session_get "$key" turns || echo 0) + 1 ))" turn_open 1 turn_started "$(date +%s)" handoff ""
+    return 0
+  fi
   # Every exit below removes $tmp: it holds a copy of the Claude credential.
   ( umask 077
     printf '%s\n' "$msg" > "${tmp}/.fxa-steer-msg.txt"
@@ -848,6 +864,7 @@ mkdir -p "$d" && set -C && head -c 16384 > "$d/.$n" && mv "$d/.$n" "$d/$n.txt" &
 _session_steer_live() {
   [ "$(session_get "$1" runtime)" != codex ] || return 1
   [ "$2" = 1 ] || session_set "$1" turn_admin 0 turn_asker "$3"
+  if _session_open "$1"; then runtime_send "$1" "$4" 2>/dev/null | sed -n 's/^\([0-9a-f-]\{36\}\) [0-9]*$/\1/p' | grep .; return; fi
   _session_sh_in "$(worktree_branch_for "$1")" 20 100 "$_SESSION_STEER_PUT" < "$4" 2>/dev/null | sed -n 's/^put \([0-9]*-[0-9]*-[0-9]*\)$/\1/p' | grep .
 }
 
@@ -1186,6 +1203,13 @@ _session_unlock() { rmdir "${SESSION_DIR}/$1.lock" 2>/dev/null; }
 _SESSION_AGENT_PAT='^(claude -p|(node )?[^ ]*codex exec)'
 _session_turn_running() {
   local n
+  if _session_open "$1"; then
+    # Running until the transcript holds more results than the turn started with.
+    n="$(_session_sh "$(worktree_branch_for "$1")" "grep -c '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true" 2>/dev/null | tr -d '\r' | tail -1)" || return 0
+    case "$n" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$n" -le "$(session_get "$1" res_base || echo 0)" ] 2>/dev/null
+    return
+  fi
   n="$(_session_sh "$(worktree_branch_for "$1")" "pgrep -cf '${_SESSION_AGENT_PAT}' || true" 2>/dev/null | tr -d '\r' | tail -1)" || return 0
   case "$n" in ''|*[!0-9]*) return 0 ;; esac
   [ "$n" -gt 0 ]
