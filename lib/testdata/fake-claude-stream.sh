@@ -2,6 +2,8 @@
 # A fake `claude -p` in stream-json mode: reads one JSON line at a time on stdin, writes events on stdout.
 # FAKE_NO_INTERRUPT=1: no control_response, and an interrupt does not cut a SLOW turn short.
 set -u
+# FAKE_KEY_PROBE=<file>: write set or unset for ANTHROPIC_API_KEY (never the value).
+[ -z "${FAKE_KEY_PROBE:-}" ] || { [ -n "${ANTHROPIC_API_KEY:-}" ] && echo set || echo unset; } > "$FAKE_KEY_PROBE"
 init='{"type":"system","subtype":"init","session_id":"fake-sid-0001"}'
 bad() { echo 'Error parsing streaming input line'; exit 1; }
 is_interrupt() { [ "$(jq -r '.request.subtype // empty' <<< "$1" 2>/dev/null)" = interrupt ]; }

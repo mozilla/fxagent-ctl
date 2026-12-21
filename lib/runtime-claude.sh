@@ -27,7 +27,7 @@ runtime_write_prompt() {
   local effort=""
   [ -n "${FXA_AGENT_EFFORT-medium}" ] && effort=" --effort ${FXA_AGENT_EFFORT-medium}"
   local open=""; [ "${FXA_SESSION_MODE:-}" = 1 ] && [ "${FXA_SESSION_OPEN:-}" = 1 ] && open=1
-  [ -n "$open" ] || printf '%s\n' "$prompt" | slot_write "${workspace_dir}/.fxa-auto-prompt.txt"
+  printf '%s\n' "$prompt" | slot_write "${workspace_dir}/.fxa-auto-prompt.txt"
   local partial="" out="tee -a /workspace/.fxa-auto-claude.jsonl"
   [ "${FXA_SESSION_MODE:-}" = 1 ] && { partial="$_SESSION_CLAUDE_PARTIAL"; out=": > /workspace/.fxa-auto-stream.jsonl; ${_SESSION_CLAUDE_SPLIT}"; }
   # A team stack: each repo's CLAUDE.md, rules, skills and agents load.

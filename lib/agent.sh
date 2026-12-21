@@ -201,7 +201,7 @@ _put_run_files() {
   local name="$1" slot="$2" f
   local tar="${LOG_DIR}/${name}-run.tar"   # its own line: bash 3.2 does not see $name in the same local under set -u
   local -a items=()
-  for f in .fxa-jira-context.md .fxa-auto-prompt.txt .fxa-auto-launch.sh .fxa-auto-token \
+  for f in .fxa-jira-context.md .fxa-auto-prompt.txt .fxa-in.jsonl .fxa-auto-launch.sh .fxa-auto-token \
            .fxa-auto-codex-auth.json .fxa-auto-handoff.schema.json .fxa-resume.patch .fxa-resume.bundle .fxa-resume-claude.tgz .fxa-resume-work.tgz .fxa-resume-media.tgz \
            .fxa-resume-db.sql.gz .fxa-resume-stash.bundle .fxa-thread-notes.md .fxa-ci .fxa-inbox .fxa-pr.diff ai \
            $(worktree_secret_files) _dev/firebase/.config; do
@@ -1352,7 +1352,7 @@ agent_run() {
     # The launch always runs .fxa-auto-launch.sh, so an earlier run's files must
     # go, or a plain `run` starts the slot's last ticket again. The token too: only
     # the launch script deletes it, so it would sit in plain text in the slot.
-    rm -f "${workspace_dir}/.fxa-auto-launch.sh" "${workspace_dir}/.fxa-auto-prompt.txt" \
+    rm -f "${workspace_dir}/.fxa-auto-launch.sh" "${workspace_dir}/.fxa-auto-prompt.txt" "${workspace_dir}/.fxa-in.jsonl" \
       "${workspace_dir}/.fxa-jira-context.md" "${workspace_dir}/.fxa-auto-done.json" "${workspace_dir}/.fxa-auto-token"
   fi
   if [ "$FXA_VM_BACKEND" = "gce" ]; then

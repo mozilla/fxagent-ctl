@@ -43,6 +43,12 @@ check "the launch reads the input file in stream mode with the key helper" "1|1|
   "$(grep -c -- '--input-format stream-json' "$L")|$(grep -c -- '--replay-user-messages' "$L")|$(grep -c 'tail -n .* -f /workspace/.fxa-in.jsonl' "$L")|$(grep -c 'apiKeyHelper' "$L")"
 check "the launch has no prompt argument and unsets the key" "0|1" \
   "$(grep -c 'cat /workspace/.fxa-auto-prompt.txt' "$L")|$(grep -c 'unset ANTHROPIC_API_KEY' "$L")"
+check "the prompt file is still written in open mode" "yes" "$([ -s "$tmp/slot/.fxa-auto-prompt.txt" ] && echo yes)"
+check "the run files go to a runner and a plain run removes a stale input file" "1|1" \
+  "$(grep -c 'for f in .*\.fxa-in\.jsonl' "$(dirname "$0")/agent.sh")|$(grep -c 'rm -f .*\.fxa-in\.jsonl' "$(dirname "$0")/agent.sh")"
+echo '{}' > "$tmp/pk.json"; session_set pk proc open; o1="$(_session_open pk && echo yes || echo no)"; session_set pk proc ""
+check "a cleared proc field is not open" "yes|no" "$o1|$(_session_open pk && echo yes || echo no)"
+check "the boot clears proc when the flag is off or the runtime is codex" "1" "$(grep -c 'else export FXA_SESSION_OPEN=""; session_set "$key" proc ""; fi' "$(dirname "$0")/../fxa-sandbox-ctl")"
 check "the launch keeps the partial-message flag" "1" "$(grep -c -- '--include-partial-messages' "$L")"
 check "without the flag, the launch is today's" "1|0" \
   "$(FXA_SESSION_MODE=1 runtime_write_prompt x "$tmp/slot"; grep -c 'cat /workspace/.fxa-auto-prompt.txt' "$L")|$(grep -c 'input-format' "$L")"
@@ -60,12 +66,13 @@ FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'first' "$tmp/slot"
 cp "$tmp/slot/.fxa-in.jsonl" "$r/.fxa-in.jsonl"
 printf 'export ANTHROPIC_API_KEY=key-for-check\n' > "$r/.fxa-auto-token"
 sed -e '/agent-env.sh/d' -e "s#| claude -p#| bash $fake -p#" -e "s#/home/agent#$r/home#g" -e "s#/workspace#$r#g" "$L" > "$r/launch.sh"
-bash "$r/launch.sh" > "$r/launch.out" 2>&1 &
+FAKE_KEY_PROBE="$r/probe" bash "$r/launch.sh" > "$r/launch.out" 2>&1 &
 lp=$!
 wait_results "$r" 1
 check "the first launch answers the boot line" "boot" "$(jq -rs '[.[] | select(.type == "result")][0].user_message_uuids[0]' "$r/.fxa-auto-claude.jsonl")"
 check "the key moves to a private file and the token file goes" "key-for-check|-rw-------|no" \
   "$(cat "$r/home/.fxa-key")|$(ls -l "$r/home/.fxa-key" | cut -c1-10)|$([ -e "$r/.fxa-auto-token" ] && echo yes || echo no)"
+check "the claude process has no key in its environment" "unset" "$(cat "$r/probe")"
 check "the stream file is empty after the result" "0" "$(wc -c < "$r/.fxa-auto-stream.jsonl" | tr -d ' ')"
 pkill -f "tail .*-f $r/" 2>/dev/null; wait "$lp"
 bash "$r/launch.sh" fake-sid-0001 > "$r/launch2.out" 2>&1 &
