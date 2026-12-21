@@ -303,6 +303,8 @@ one pin for Claude Code and for Codex, which `lib/claude-pin.check.sh` checks. A
 changed pin makes the next refresh run even when fxa main has not moved.
 To bump both pins to the latest npm releases, run `bash skills/fxa-ctl-dev/bump-cli.sh`. Then commit,
 ship and promote: a promote that changes `03b-toolchain.sh` or `refresh.sh` starts `fc refresh` itself.
+Before you commit a Claude Code bump, run `python3 skills/fxa-ctl-dev/claude-stream-check.py <path to the new claude>`. It checks the stream protocol against the real binary.
+It needs a Claude login or `ANTHROPIC_API_KEY`, and costs about 5 cents. It is not part of `test.sh`.
 
 Node is the exception to "only a new image reaches a GCE runner". The pin (`_gce_pin_runner_tree` in `lib/agent.sh`)
 runs `03b-toolchain.sh`'s `node_release` with the pinned tree's `.nvmrc`, between the checkout and the install,

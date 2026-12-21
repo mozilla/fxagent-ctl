@@ -13,3 +13,4 @@ for p in "CLAUDE_CODE_VERSION $cc" "CODEX_VERSION $cx"; do
   echo "$1: $old -> $2"
 done
 bash "$root/lib/claude-pin.check.sh"
+echo "Now run: python3 skills/fxa-ctl-dev/claude-stream-check.py <new claude>"
