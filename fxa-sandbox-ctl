@@ -3026,7 +3026,7 @@ cmd_steer() {
   if ! _session_lock "$key"; then asks_role "$key" "$adm" "${person%%$'\t'*}" queued; { cat "$file"; printf '\n\n'; } >> "$q"; words_add "$key" "$words" q; [ -z "$note" ] || rm -f "$note"; echo "${key} queued"; return 0; fi
   if [ "$(session_get "$key" state)" = starting ] || [ "$(session_get "$key" turn_open)" = 1 ] || _session_handoff_busy "$key"; then
     asks_role "$key" "$adm" "${person%%$'\t'*}" queued
-    # Mid-turn: the running turn gets it at its next tool call. The host keeps a copy, and the queue gets it
+    # Mid-turn (legacy: the host keeps a copy; an open session keeps none): the running turn gets it at its next tool call. The queue gets it
     # after the turn only if the hook did not show it.
     local shown=""
     if [ "$(session_get "$key" state)" = active ] && [ "$(session_get "$key" turn_open)" = 1 ] && ! _session_handoff_busy "$key"; then

@@ -152,6 +152,7 @@ printf 'also this\n' > "$tmp/m2"; out="$(cmd_steer agent-open1 --message-file "$
 check "a mid-turn steer is appended now, lowers the role, and keeps the bot's text" "also this|0|Bo|agent-open1 queued (shown mid-turn)|0" \
   "$(tail -1 "$d/.fxa-in.jsonl" | jq -r .message.content)|$(session_get agent-open1 turn_admin)|$(session_get agent-open1 turn_asker)|$out|$(ls "$SESSION_DIR"/agent-open1.steer-* 2>/dev/null | wc -l | tr -d ' ')"
 session_set agent-open1 turn_open 0; _session_turn agent-open1 "notes please" quiet
+check "a quiet turn sets res_base" "yes" "$([ -n "$(session_get agent-open1 res_base)" ] && echo yes)"
 check "a quiet turn opens no turn and marks its uuid" "0|running|1" \
   "$(session_get agent-open1 turn_open)|$(session_get agent-open1 handoff)|$([ -n "$(session_get agent-open1 quiet_uuid)" ] && echo 1)"
 _session_sh() { echo sh >> "$tmp/shcalls"; return 1; }
@@ -159,12 +160,31 @@ check "an open handoff makes no runner call and stays busy" "0|no" "$(_session_h
 _session_sh() { return 255; }
 check "a runner that cannot be reached reads as running" "0" "$(_session_turn_running agent-open1; echo $?)"
 _session_sh() { bash -c "${2//\/workspace/$d}"; }
+# turn_running names the turn's own uuid, not a count.
+rm -f "$d/.fxa-auto-claude.jsonl"; session_set agent-open1 turn_uuid "" handoff "" quiet_uuid ""
+check "no turn_uuid and no result: the boot turn reads as running" "0" "$(_session_turn_running agent-open1; echo $?)"
+session_set agent-open1 turn_uuid aaaa-1111
+echo '{"type":"result","user_message_uuids":[]}' >> "$d/.fxa-auto-claude.jsonl"
+check "a background result with no uuid does not end the turn" "0" "$(_session_turn_running agent-open1; echo $?)"
+echo '{"type":"result","user_message_uuids":["aaaa-1111"]}' >> "$d/.fxa-auto-claude.jsonl"
+check "a result that names the turn's uuid ends it" "1" "$(_session_turn_running agent-open1; echo $?)"
+session_set agent-open1 handoff running quiet_uuid bbbb-2222
+check "a quiet turn is not ended by another turn's result" "0" "$(_session_turn_running agent-open1; echo $?)"
+session_set agent-open1 turn_uuid 'x";touch pwned;"'  handoff ""
+check "a bad uuid reads as running" "0" "$(_session_turn_running agent-open1; echo $?)"
+# An open steer whose send fails goes to the queue, and the role is lowered.
+session_set agent-open1 turn_open 1 turn_admin 1 turn_asker Ana handoff ""; rm -f "$SESSION_DIR/agent-open1.queue"
+_session_sh_in() { return 255; }
+out="$(cmd_steer agent-open1 --message-file "$tmp/m2" --from-name Bo)"
+check "an open steer whose send fails is queued, with the role lowered" "agent-open1 queued|also this|0" \
+  "$out|$(head -1 "$SESSION_DIR/agent-open1.queue")|$(session_get agent-open1 turn_admin)"
 # A failed send changes no record field.
 session_set agent-open1 turn_open 0 turns 7
 _session_sh_in() { return 255; }
 check "a turn whose send fails returns 1 and changes nothing" "1|0|7" \
   "$(_session_turn agent-open1 "lost" >/dev/null 2>&1; echo $?)|$(session_get agent-open1 turn_open)|$(session_get agent-open1 turns)"
 # A side file goes by tar with no launch; a failed transfer sends nothing.
+_session_sh_in() { bash -c "${4//\/workspace/$d}"; }
 circleci_digests() { mkdir -p "$3"; echo x > "$3/t"; echo " [digest]"; }
 n="$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')"
 vm_exec() { echo "$*" > "$T/vmargs"; cat > /dev/null; return 1; }

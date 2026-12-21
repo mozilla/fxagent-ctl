@@ -860,7 +860,8 @@ mkdir -p "$d" && set -C && head -c 16384 > "$d/.$n" && mv "$d/.$n" "$d/$n.txt" &
 # _session_steer_live <key> <admin 1|0> <name> <file>   A message that arrives while a Claude turn runs: the
 # fxa-steer hook shows it to the agent after its next tool call. The turn now carries this person's words, so a
 # non-admin takes away its admin role first. Prints the file's id, or fails when the
-# file was not put. The caller keeps a copy as <key>.steer-<id>: the agent owns the hook, so it may not show it.
+# file was not put. The legacy caller keeps a copy as <key>.steer-<id>: the agent owns the hook, so it may not show it.
+# An open session prints the line's uuid instead.
 _session_steer_live() {
   [ "$(session_get "$1" runtime)" != codex ] || return 1
   [ "$2" = 1 ] || session_set "$1" turn_admin 0 turn_asker "$3"
@@ -1204,10 +1205,14 @@ _SESSION_AGENT_PAT='^(claude -p|(node )?[^ ]*codex exec)'
 _session_turn_running() {
   local n
   if _session_open "$1"; then
-    # Running until the transcript holds more results than the turn started with.
-    n="$(_session_sh "$(worktree_branch_for "$1")" "grep -c '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true" 2>/dev/null | tr -d '\r' | tail -1)" || return 0
+    # Running until a result names this turn's uuid; an extra result (a background one) does not end it.
+    local u; u="$(session_get "$1" turn_uuid)"
+    [ "$(session_get "$1" handoff)" != running ] || u="$(session_get "$1" quiet_uuid)"
+    [ -n "$u" ] || u=boot
+    [[ "$u" =~ ^([0-9a-f-]+|boot)$ ]] || return 0
+    n="$(_session_sh "$(worktree_branch_for "$1")" "grep '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null | grep -c '\"${u}\"' || true" 2>/dev/null | tr -d '\r' | tail -1)" || return 0
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    [ "$n" -le "$(session_get "$1" res_base || echo 0)" ] 2>/dev/null
+    [ "$n" -eq 0 ]
     return
   fi
   n="$(_session_sh "$(worktree_branch_for "$1")" "pgrep -cf '${_SESSION_AGENT_PAT}' || true" 2>/dev/null | tr -d '\r' | tail -1)" || return 0
