@@ -62,8 +62,14 @@ as_agent "docker compose --env-file dev/.env --file dev/docker-compose.yaml pull
 as_agent "set -a && . dev/.env && docker pull -q docker.elastic.co/elasticsearch/elasticsearch:\$STACK_VERSION"
 as_agent "timeout 900 docker build -q --tag merino-elasticsearch:local dev/local_setup/elasticsearch && docker tag merino-elasticsearch:local merino-es01"
 
-step "self-test: the quality tasks (they install the Cargo tools that moon pins)"
+step "sqlx-cli (embroidery:sqlx-check calls it; Merino's CI holds the pin)"
 as_agent "command -v cargo > /dev/null" || { echo "ERROR: cargo is not on the agent's PATH" >&2; exit 1; }
+sqlx="$(sed -n 's/^ *\(cargo install sqlx-cli .*\)/\1/p' "$S/.github/actions/setup-rust/action.yaml")"
+[ -n "$sqlx" ] || { echo "ERROR: no sqlx-cli install line in Merino's setup-rust action" >&2; exit 1; }
+as_agent "$sqlx -q"
+ln -sf /home/agent/.cargo/bin/sqlx /usr/local/bin/sqlx
+
+step "self-test: the quality tasks (they install the Cargo tools that moon pins)"
 as_agent "moon run ':#quality'" > /tmp/merino-image-quality.log 2>&1 || { grep -v annotation-unchecked /tmp/merino-image-quality.log | tail -40; exit 1; }
 
 step "self-test: services, the server, one integration test file"
