@@ -1426,15 +1426,22 @@ _session_open() {
 _session_open_own() {
   local key="$1" tu qu open out
   tu="$(session_get "$key" turn_uuid)"; qu="$(session_get "$key" quiet_uuid)"; open="$(session_get "$key" turn_open)"
+  # A self-started result keeps no target ask: the record's role is not its role.
   out="$(jq -c --arg t "${tu:-boot}" --arg q "$qu" --argjson open "$([ "$open" = 1 ] && echo 1 || echo 0)" '
+    def ids: if (.uuids | type) == "array" then .uuids else [] end;
+    def selfed: del(.asks) + {_self: true};
+    def notarget: if has("asks") then (.asks |= map(select(test("^target\\s") | not))) | (if .asks == [] then del(.asks) else . end) else . end;
     reduce .[] as $e ({o: [], open: $open, quiet: false};
       if ($e.type != "turn_end" and $e.type != "question") then .o += [$e]
-      elif $q != "" and (($e.uuids // []) | any(. == $q)) then .quiet = true
+      elif $q != "" and ($e | ids | any(. == $q)) then .quiet = true
+      elif .open == 1 and ($e | ids | any(. == $t)) then .open = 0 | if ($e.aborted and (($e.text // "") == "")) then . else .o += [$e] end
       elif ($e.aborted and (($e.text // "") == "")) then .
-      elif .open == 1 and (($e.uuids // []) | any(. == $t)) then .open = 0 | .o += [$e]
-      elif .open == 1 then .o += [($e | del(.asks)) + {_self: true}]
-      else .o += [$e + {_self: true}] end)' <<< "$2")" || { printf '%s\n' "$2"; return 0; }
+      elif .open == 1 then .o += [$e | selfed]
+      else .o += [$e | notarget + {_self: true}] end)
+    | . + {closed: (.open == 0 and $open == 1)}' <<< "$2" 2>/dev/null)" \
+    || { jq -c 'map(if .type == "turn_end" or .type == "question" then del(.asks) + {_self: true} else . end)' <<< "$2" 2>/dev/null || echo '[]'; return 0; }
   [ "$(jq -r .quiet <<< "$out")" = true ] && session_set "$key" handoff done quiet_uuid ""
+  [ "$(jq -r .closed <<< "$out")" = true ] && session_set "$key" turn_open 0
   jq -c .o <<< "$out"
 }
 
@@ -1526,7 +1533,7 @@ _session_parse() {
   # Claude ends a turn with one result event. Codex sends its message (say) and
   # the turn end (turn_done) separately; _session_fold joins them.
   jq -R -c "${_SESSION_FIN_JQ} fromjson? |
-    if .type == \"result\" then fin(capped(.result // \"\")) + {uuids: (.user_message_uuids // [])}
+    if .type == \"result\" then fin(capped(.result // \"\")) + {uuids: (if (.user_message_uuids | type) == \"array\" then [.user_message_uuids[] | strings] else [] end)}
       + (if .subtype == \"error_during_execution\" then {aborted: true} else {} end)
     elif .type == \"system\" and .subtype == \"init\" then {type: \"init\", session_id: .session_id}
     elif .type == \"thread.started\" then {type: \"init\", session_id: .thread_id}

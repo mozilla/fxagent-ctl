@@ -252,4 +252,39 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"plain\nhost: merge
 cmd_events agent-own1 --since 0 > /dev/null
 check "a legacy session's result closes the turn and its asks keep the person's role" "0|true|Ana" \
   "$(session_get agent-own1 turn_open)|$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
+
+# A self-started result takes no target and no role from the record.
+session_target() { echo "$2" >> "$tmp/tcalls"; echo switched; }
+targets_current() { echo 1; }
+own_rec; session_set agent-own1 turn_open 0 turn_admin 1 turn_asker Ana turn_uuid host-1 history_cursor 0; rm -f "$tmp/tcalls"
+raw="$(jq -nc '{type:"turn_end",status:"ready",text:"t",asks:["target feat/x","merge https://github.com/o/r/pull/5"],uuids:[]}' | jq -sc .)"
+check "the helper takes target asks from a self-started event with no host turn open, and keeps the others" "target-free|1" \
+  "$(session_set agent-own1 turn_open 0; _session_open_own agent-own1 "$raw" | jq -r '.[0].asks | map(select(test("^target"))) | if length == 0 then "target-free" else "target" end')|$(_session_open_own agent-own1 "$raw" | jq '.[0].asks | length')"
+session_set agent-own1 turn_open 1
+check "the helper takes all asks from a self-started event while a host turn is open" "null|true" \
+  "$(_session_open_own agent-own1 "$raw" | jq -r '.[0].asks')|$(_session_open_own agent-own1 "$raw" | jq -r '.[0]._self')"
+session_set agent-own1 turn_open 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"bg\ntarget feat/x\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
+cmd_events agent-own1 --since 0 > /dev/null
+check "a self-started target ask does not switch the target" "no" "$([ -e "$tmp/tcalls" ] && echo yes || echo no)"
+# user_message_uuids that is no array: fail closed, no ask runs with the record's role.
+own_rec; session_set agent-own1 turn_open 0 turn_admin 1 turn_asker Ana quiet_uuid q-1 handoff running history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"x\nhost: merge https://github.com/o/r/pull/6\ntarget feat/y\nstatus: ready","user_message_uuids":"q-1"}' > "$d/.fxa-auto-claude.jsonl"
+cmd_events agent-own1 --since 0 > /dev/null
+check "a string for user_message_uuids during a quiet handoff runs no ask as the record's admin and no target" "false|host|no" \
+  "$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")|$([ -e "$tmp/tcalls" ] && echo yes || echo no)"
+own_rec; session_set agent-own1 turn_open 1 turn_uuid host-1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"x\nhost: merge https://github.com/o/r/pull/6\nstatus: ready","user_message_uuids":7}' > "$d/.fxa-auto-claude.jsonl"
+cmd_events agent-own1 --since 0 > /dev/null
+check "a number for user_message_uuids while a host turn is open keeps the turn and takes no ask" "1|0" \
+  "$(session_get agent-own1 turn_open)|$(cat "$SESSION_DIR/agent-own1.asks.jsonl" 2>/dev/null | wc -l | tr -d ' ')"
+check "the helper fails closed when the events are not an array of objects" "[]" "$(_session_open_own agent-own1 'not json')"
+check "the helper marks and strips a bad-uuid result by itself" "true|null" \
+  "$(_session_open_own agent-own1 '[{"type":"turn_end","uuids":"s","asks":["merge x"]}]' | jq -r '.[0]._self|tostring')|$(_session_open_own agent-own1 '[{"type":"turn_end","uuids":"s","asks":["merge x"]}]' | jq -r '.[0].asks')"
+# An aborted empty result that names the open turn closes it and stays hidden.
+own_rec; session_set agent-own1 turn_open 1 turn_uuid host-1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","user_message_uuids":["host-1"]}' > "$d/.fxa-auto-claude.jsonl"
+ev="$(cmd_events agent-own1 --since 0)"
+check "an aborted empty result for the open turn closes it and gives no event" "0|0" \
+  "$(session_get agent-own1 turn_open)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
 exit "$fail"

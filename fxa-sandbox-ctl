@@ -3110,7 +3110,8 @@ cmd_events() {
   [ "${2:-}" = --since ] && since="${3:-0}"
   _session_key "$key" || return 1
   [[ "$since" =~ ^[0-9]+$ ]] || since=0
-  local state name tmp lines=0 events="[]" open running=0 act=""
+  local state name tmp lines=0 events="[]" open running=0 act="" isopen=0
+  _session_open "$key" && isopen=1
   state="$(session_get "$key" state)"; name="$(worktree_branch_for "$key")"
   local job; job="$(session_get "$key" job_pid)"
   if [ -n "$job" ] && ! kill -0 "$job" 2>/dev/null; then state="$(_session_job_died "$key" "$state")"; fi
@@ -3150,7 +3151,7 @@ cmd_events() {
         fold="$(_session_fold "$prev" <<< "$events")"
         events="$(jq -c .events <<< "$fold")"
         [ "$(jq -r .last <<< "$fold")" = "$prev" ] || session_set "$key" last_say "$(jq -r .last <<< "$fold")"
-        _session_open "$key" && events="$(_session_open_own "$key" "$events")"
+        [ "$isopen" = 1 ] && { events="$(_session_open_own "$key" "$events")"; open="$(session_get "$key" turn_open)"; }
         if jq -e 'any((.type == "turn_end" or .type == "question") and (._self | not))' <<< "$events" >/dev/null; then
           session_set "$key" turn_open 0; open=0
         elif [ "$open" = 1 ] && [ "$running" = 0 ] && [ $(( $(date +%s) - $(session_get "$key" turn_started || echo 0) )) -gt 20 ]; then
@@ -3205,7 +3206,7 @@ cmd_events() {
             | (.text // "") + (if (.options // []) | length > 0 then "\n\n" + (.options | to_entries | map("\(.key + 1). \(.value)") | join("\n")) else "" end)
               + ((.questions // []) | map("\n\n**\(.q // "Question")**\n" + (.options | to_entries | map("\(.key + 1). \(.value)") | join("\n"))) | join("")) | @json' <<< "$events" |
             while IFS= read -r t; do _session_history_add "$key" agent "$(jq -r . <<< "$t")"; done
-          if _session_open "$key"; then
+          if [ "$isopen" = 1 ]; then
             # A self-started result is no person's turn: no card expires, and its asks run as host once no host turn is open.
             local own; own="$(jq -c 'map(select(._self | not))' <<< "$events")"
             asks_cards_expire "$key" "$own"; asks_take "$key" "$own"
@@ -3219,7 +3220,7 @@ cmd_events() {
           fi
           session_set "$key" history_cursor "$(( since + lines ))"
         fi
-        _session_open "$key" && events="$(jq -c 'map(del(._self))' <<< "$events")"
+        events="$(jq -c 'map(del(._self))' <<< "$events")"
         events="$(jq -c --argjson j "$jev" '. + $j' <<< "$events")"
       elif ! vm_is_running "$name" 2>/dev/null; then
         events='[{"type":"error","text":"The runner is gone (lifetime cap or deleted)."}]'
