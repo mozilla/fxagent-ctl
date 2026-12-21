@@ -62,17 +62,24 @@ check "without the flag, the launch is today's" "1|0" \
   "$(FXA_SESSION_MODE=1 runtime_write_prompt x "$tmp/slot"; grep -c 'cat /workspace/.fxa-auto-prompt.txt' "$L")|$(grep -c 'input-format' "$L")"
 
 # The split empties the stream file at each result; a partial line after it stays.
-s="$tmp/split"; mkdir -p "$s"
-printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"success"}' '{"type":"stream_event","n":2}' \
-  | bash -c "${_SESSION_CLAUDE_SPLIT//\/workspace/$s}" > /dev/null
-check "a result empties the stream file" '{"type":"stream_event","n":2}|1' \
-  "$(cat "$s/.fxa-auto-stream.jsonl")|$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
-# An awk that holds piped input would keep a result out of the transcript while the process stays open.
-: > "$s/.fxa-auto-claude.jsonl"
-{ printf '%s\n' '{"type":"result"}'; sleep 3; } | bash -c "${_SESSION_CLAUDE_SPLIT//\/workspace/$s}" > /dev/null &
-hp=$!; sleep 1.5
-check "the split writes a line while the pipe stays open" "1" "$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
-kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null
+for sp in _SESSION_CLAUDE_SPLIT _SESSION_OPEN_SPLIT; do
+  s="$tmp/split-$sp"; mkdir -p "$s"; v="${!sp}"
+  printf '%s\n' '{"type":"stream_event","n":1}' '{"type":"result","subtype":"success"}' '{"type":"stream_event","n":2}' \
+    | bash -c "${v//\/workspace/$s}" > /dev/null
+  check "a result empties the stream file ($sp)" '{"type":"stream_event","n":2}|1' \
+    "$(cat "$s/.fxa-auto-stream.jsonl")|$(grep -c '"type":"result"' "$s/.fxa-auto-claude.jsonl")"
+done
+# The open process never exits: each line, of any length, must reach its file while the pipe stays open.
+s="$tmp/split-open"; mkdir -p "$s"; : > "$s/.fxa-auto-claude.jsonl"; : > "$s/.fxa-auto-stream.jsonl"; big="$(head -c 300000 /dev/zero | tr '\0' x)"
+printf '{"type":"assistant","x":"%s"}\n{"type":"result"}\n' "$big" > "$s/want"
+{ printf '{"type":"assistant","x":"%s"}\n{"type":"stream_event","x":"%s"}\n' "$big" "$big"; printf '%s\n' '{"type":"result"}' '{"type":"stream_event","n":3}'; sleep 3; } \
+  | bash -c "${_SESSION_OPEN_SPLIT//\/workspace/$s}" > /dev/null &
+hp=$!; sleep 2
+check "the open split writes each line at once while the pipe stays open" "2|$(wc -c < "$s/want" | tr -d ' ')" \
+  "$(grep -c '' "$s/.fxa-auto-claude.jsonl")|$(wc -c < "$s/.fxa-auto-claude.jsonl" | tr -d ' ')"
+check "the open split keeps long lines whole" "same|"'{"type":"stream_event","n":3}' \
+  "$(cmp -s "$s/want" "$s/.fxa-auto-claude.jsonl" && echo same)|$(cat "$s/.fxa-auto-stream.jsonl")"
+wait "$hp" 2>/dev/null
 
 # Run the open launch against the fake: first start, then a restart with a session id.
 r="$tmp/run"; mkdir -p "$r/home"
@@ -444,7 +451,7 @@ cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/n
 check "two polls inside 60 s give one restart" "$n0|$old" "$(starts)|$(session_get agent-rst1 proc_restart_at)"
 # The probe of an open session also needs the output split. pgrep is a stub that reads marker files.
 eval "$(declare -f vm_exec_as_agent | sed '1s/^vm_exec_as_agent/_rst_vexa/')"
-vm_exec_as_agent() { local c="${2#*bash; }"; bash -c "pgrep() { local n=0; case \"\$*\" in *awk*) [ -e $T/split_up ] && n=1 ;; *) [ -e $T/claude_up ] && n=1 ;; esac; [ \"\$1\" != -cf ] || echo \$n; [ \$n -gt 0 ]; }; ${c//\/workspace/$x}"; }
+vm_exec_as_agent() { local c="${2#*bash; }"; bash -c "pgrep() { local n=0; case \"\$*\" in *perl*) [ -e $T/split_up ] && n=1 ;; *) [ -e $T/claude_up ] && n=1 ;; esac; [ \"\$1\" != -cf ] || echo \$n; [ \$n -gt 0 ]; }; ${c//\/workspace/$x}"; }
 f5_poll() { session_set agent-rst1 proc "$1" turn_open 1 turn_started "$(( $(date +%s) - 100 ))" proc_restart_at "$(( $(date +%s) - 100 ))"
   cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" | jq '[.events[] | select(.type == "error")] | length'; }
 mkdir "$SESSION_DIR/agent-rst1.lock"; touch "$T/claude_up"; rm -f "$T/split_up" # the lock keeps the poll from a restart
@@ -458,7 +465,7 @@ eval "$(declare -f _rst_vexa | sed '1s/^_rst_vexa/vm_exec_as_agent/')"
 # The restart ends a claude whose split is gone and starts a new one; with both up it starts nothing.
 eval "$(declare -f _session_sh_in | sed '1s/^_session_sh_in/_rst_shin/')"
 _session_sh_in() { local sc="${4//nohup setsid bash /nohup bash $x/delay.sh }"
-  bash -c "pgrep() { local n=0; case \"\$*\" in *awk*) [ -e $T/split_up ] && n=1 ;; *) kill -0 \$(cat $x/.pid) 2>/dev/null && n=1 ;; esac; [ \"\$1\" != -cf ] || echo \$n; [ \$n -gt 0 ]; }
+  bash -c "pgrep() { local n=0; case \"\$*\" in *perl*) [ -e $T/split_up ] && n=1 ;; *) kill -0 \$(cat $x/.pid) 2>/dev/null && n=1 ;; esac; [ \"\$1\" != -cf ] || echo \$n; [ \$n -gt 0 ]; }
     pkill() { echo \"\$*\" >> $T/f5pk; case \"\$*\" in *claude*) p=\$(cat $x/.pid); case \"\$(ps -o command= -p \$p)\" in 'claude -p $fake'*) kill -KILL \$p ;; esac ;; *'$x/'*) command pkill \"\$@\" ;; esac; }
     ${sc//\/workspace/$x}"; }
 n0="$(starts)"; _session_open_restart agent-rst1 force >/dev/null; wait_starts "$((n0 + 1))"; sleep 0.3; old="$(cat "$x/.pid")"

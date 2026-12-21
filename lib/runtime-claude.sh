@@ -34,6 +34,7 @@ runtime_write_prompt() {
   local trees; trees="$({ trees_claude_flags "$(cat "${workspace_dir}/.fxa-trees-untrusted" 2>/dev/null)" < "${workspace_dir}/.fxa-trees.tsv"; } 2>/dev/null || true)"
   if [ -n "$open" ]; then
     # One process for the session: the host appends jq-built lines to the input file.
+    out=": > /workspace/.fxa-auto-stream.jsonl; ${_SESSION_OPEN_SPLIT}"
     # The key goes to a file the helper reads: the long-lived process has no key in its environment, and a new key needs no restart.
     jq -nc --arg p "$prompt" '{type:"user",uuid:"boot",message:{role:"user",content:$p}}' | slot_write "${workspace_dir}/.fxa-in.jsonl"
     slot_write "${workspace_dir}/.fxa-auto-launch.sh" <<LAUNCH

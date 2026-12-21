@@ -1432,11 +1432,12 @@ _session_cap() {
 # .fxa-auto-stream.jsonl, which the watch reads for the bot; the transcript holds no partial line.
 # Each result empties the stream file: an open process never restarts it between turns.
 # No single quotes: the steer script runs inside a bash -c '...'.
-# mawk holds piped input in a block buffer, so on mawk the split reads each line at once.
 _SESSION_CLAUDE_PARTIAL=' --include-partial-messages'
-_SESSION_CLAUDE_SPLIT='awk -v s=/workspace/.fxa-auto-stream.jsonl -v t=/workspace/.fxa-auto-claude.jsonl $(awk -W version </dev/null 2>&1 | grep -q "^mawk" && echo "-W interactive") "/^[{]\"type\":\"stream_event\"/ { print >> s; fflush(s); next } { print >> t; fflush(t); print; fflush(); if (/^[{]\"type\":\"result\"/) { close(s); printf \"\" > s; close(s) } }"'
-# The split's command line; the brackets keep pgrep from matching its own.
-_SESSION_SPLIT_PAT='^awk -v s=/workspace/[.]fxa-auto-stream[.]jsonl'
+_SESSION_CLAUDE_SPLIT='awk -v s=/workspace/.fxa-auto-stream.jsonl -v t=/workspace/.fxa-auto-claude.jsonl "/^[{]\"type\":\"stream_event\"/ { print >> s; fflush(s); next } { print >> t; fflush(t); print; fflush(); if (/^[{]\"type\":\"result\"/) { close(s); printf \"\" > s; close(s) } }"'
+# The open process never exits and mawk holds piped input, so its split is perl. Bash runs this text: each perl $ is \$.
+_SESSION_OPEN_SPLIT='perl -e "open(S, q(>>), \$ARGV[0]) or die; open(T, q(>>), \$ARGV[1]) or die; select(S); \$| = 1; select(T); \$| = 1; select(STDOUT); \$| = 1; while (<STDIN>) { if (/^[{]\"type\":\"stream_event\"/) { print S; next } print T; print; truncate(S, 0) if /^[{]\"type\":\"result\"/ }" /workspace/.fxa-auto-stream.jsonl /workspace/.fxa-auto-claude.jsonl'
+# The open split's command line; the brackets keep pgrep from matching its own.
+_SESSION_SPLIT_PAT='^perl -e .* /workspace/[.]fxa-auto-stream[.]jsonl /workspace/[.]fxa-auto-claude[.]jsonl'
 
 # _session_open <key>   Succeeds when the session keeps one open claude process.
 _session_open() {
