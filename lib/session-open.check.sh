@@ -56,6 +56,16 @@ check "the run files go to a runner and a plain run removes a stale input file" 
   "$(grep -c 'for f in .*\.fxa-in\.jsonl' "$(dirname "$0")/agent.sh")|$(grep -c 'rm -f .*\.fxa-in\.jsonl' "$(dirname "$0")/agent.sh")"
 echo '{}' > "$tmp/pk.json"; session_set pk proc open; o1="$(_session_open pk && echo yes || echo no)"; session_set pk proc ""
 check "a cleared proc field is not open" "yes|no" "$o1|$(_session_open pk && echo yes || echo no)"
+# The controller loads no runtime for a steer: _session_open must, or runtime_send is not found.
+o3="$( eval "$(sed -n '/^runtime_load() {/,/^}/p' "$(dirname "$0")/agent.sh")"; AGENT_LIB_DIR="$(dirname "$0")"
+  unset -f runtime_send runtime_interrupt; unset _FXA_RUNTIME_LOADED; unset FXA_AGENT_RUNTIME PIPE_AGENT_RUNTIME
+  session_set pk proc open; _session_open pk && r=yes || r=no
+  echo "$r|$(declare -F runtime_send runtime_interrupt | wc -l | tr -d ' ')|${_FXA_RUNTIME_LOADED:-}" 2>&1 )"
+check "_session_open loads the Claude runtime for an open session" "yes|2|claude" "$o3"
+o4="$( eval "$(sed -n '/^runtime_load() {/,/^}/p' "$(dirname "$0")/agent.sh")"; AGENT_LIB_DIR="$(dirname "$0")"
+  unset -f runtime_send runtime_interrupt; unset _FXA_RUNTIME_LOADED; session_set pk proc ""
+  _session_open pk && r=yes || r=no; echo "$r|$(declare -F runtime_send | wc -l | tr -d ' ')" )"
+check "_session_open loads nothing for a session that is not open" "no|0" "$o4"
 check "the boot clears proc when the flag is off or the runtime is codex" "1" "$(grep -c 'else export FXA_SESSION_OPEN=""; session_set "$key" proc ""; fi' "$(dirname "$0")/../fxa-sandbox-ctl")"
 check "the launch keeps the partial-message flag" "1" "$(grep -c -- '--include-partial-messages' "$L")"
 check "without the flag, the launch is today's" "1|0" \

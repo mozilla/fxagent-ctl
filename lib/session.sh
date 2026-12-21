@@ -1440,7 +1440,9 @@ _SESSION_SPLIT_PAT='^perl -e .* /workspace/[.]fxa-auto-stream[.]jsonl /workspace
 
 # _session_open <key>   Succeeds when the session keeps one open claude process.
 _session_open() {
-  [ "$(session_get "$1" proc)" = open ]
+  [ "$(session_get "$1" proc)" = open ] || return 1
+  # An open session is always Claude; a subcommand may not have loaded the runtime.
+  declare -F runtime_send >/dev/null || FXA_AGENT_RUNTIME=claude runtime_load
 }
 
 # _session_open_restart <key> [force]   Restart with --resume: 1 when it may not (60 s limit, failed call), 2 with no session id.
