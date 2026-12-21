@@ -85,43 +85,46 @@ check "a restart with a session id answers only the new line" "boot|u9|2" \
   "$(jq -rs '[.[] | select(.type == "result")] | map(.user_message_uuids[0]) | join("|")' "$r/.fxa-auto-claude.jsonl")|$(grep -c '"type":"result"' "$r/.fxa-auto-claude.jsonl")"
 pkill -f "tail .*-f $r/" 2>/dev/null; wait "$lp"
 
-# runtime_send: one runner call counts the results, then appends one JSON line.
+# runtime_send: one runner call appends one JSON line with the caller's uuid.
 w="$tmp/send"; mkdir -p "$w"; fake_start "$w"; d="$w"
 _session_sh_in() { bash -c "${4//\/workspace/$d}"; }
 printf 'it'"'"'s "q" \\ back\nline2 $(touch '"$d"'/pwned)\n' > "$tmp/m"
-out="$(runtime_send agent-open1 "$tmp/m")"; wait_results "$d" 1
+u1="$(_session_uuid)"; out="$(runtime_send agent-open1 "$tmp/m" "$u1")"; wait_results "$d" 1
 check "send appends one valid line with the text word for word" "$(cat "$tmp/m")|no" \
   "$(tail -1 "$d/.fxa-in.jsonl" | jq -r .message.content)|$([ -e "$d/pwned" ] && echo yes || echo no)"
-check "send prints the uuid and the result count before the send, and writes the ledger" "0|1" \
-  "${out#* }|$(grep -c "\"${out%% *}\"" "$SESSION_DIR/agent-open1.ledger.jsonl")"
-head -c 200000 /dev/zero | tr '\0' x > "$tmp/big"; runtime_send agent-open1 "$tmp/big" >/dev/null; wait_results "$d" 2
+check "send prints nothing, sends the caller's uuid, and writes the ledger" "|$u1|1" \
+  "$out|$(tail -1 "$d/.fxa-in.jsonl" | jq -r .uuid)|$(grep -c "\"$u1\"" "$SESSION_DIR/agent-open1.ledger.jsonl")"
+n="$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')"
+check "a uuid that is not a uuid: send fails and appends nothing" "1|$n|1" \
+  "$(runtime_send agent-open1 "$tmp/m" 'x";touch pwned;"' >/dev/null; echo $?)|$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+head -c 200000 /dev/zero | tr '\0' x > "$tmp/big"; runtime_send agent-open1 "$tmp/big" "$(_session_uuid)" >/dev/null; wait_results "$d" 2
 check "a 200 KB message is one line and gets a result" "2" "$(grep -c '"type":"result"' "$d/.fxa-auto-claude.jsonl")"
 _session_sh_in() { return 255; }
 check "a runner that cannot be reached: send fails and the ledger is unchanged" "1|2" \
-  "$(runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+  "$(runtime_send agent-open1 "$tmp/m" "$u1" >/dev/null; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
 _session_sh_in() { return 0; }
 check "a runner that prints nothing: send fails and the ledger is unchanged" "1|2" \
-  "$(runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+  "$(runtime_send agent-open1 "$tmp/m" "$u1" >/dev/null; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
 check "a missing message file: send fails, no ledger line" "1|2" \
-  "$(runtime_send agent-open1 "$tmp/nope" >/dev/null 2>&1; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
+  "$(runtime_send agent-open1 "$tmp/nope" "$u1" >/dev/null 2>&1; echo $?)|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
 # The runner script with no fake behind the input file.
 c="$tmp/plain"; mkdir -p "$c"; d="$c"; : > "$c/.fxa-in.jsonl"
 _session_sh_in() { bash -c "${4//\/workspace/$c}"; }
-check "send prints exactly the uuid and the count" "1" "$(runtime_send agent-open1 "$tmp/m" | grep -cE '^[0-9a-f-]{36} [0-9]+$')"
+check "send prints nothing and returns 0" "|0" "$(runtime_send agent-open1 "$tmp/m" "$u1"; echo "|$?")"
 _session_sh_in() { head -c 50 | bash -c "${4//\/workspace/$c}"; }
 check "a cut transfer appends nothing, fails, and leaves no temp file or lock" "1|1|0|0" \
-  "$(runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(ls -A "$c" | grep -c 'tmp$\|lock')|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl" | awk '{print $1-3}')"
+  "$(runtime_send agent-open1 "$tmp/m" "$u1" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(ls -A "$c" | grep -c 'tmp$\|lock')|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl" | awk '{print $1-3}')"
 _session_sh_in() { bash -c "${4//\/workspace/$c}"; }
 head -c 100000 /dev/zero | tr '\0' y > "$tmp/k100"
-ps=""; for i in 1 2 3 4 5 6 7 8 9 10; do runtime_send agent-open1 "$tmp/k100" > /dev/null & ps="$ps $!"; done; wait $ps
+ps=""; for i in 1 2 3 4 5 6 7 8 9 10; do runtime_send agent-open1 "$tmp/k100" "$(_session_uuid)" > /dev/null & ps="$ps $!"; done; wait $ps
 check "ten parallel sends of 100 KB leave only whole lines and ten ledger lines" "11|11|0" \
   "$(grep -c . "$c/.fxa-in.jsonl")|$(jq -c . "$c/.fxa-in.jsonl" | wc -l | tr -d ' ')|$(ls -A "$c" | grep -c 'tmp$\|lock')"
 check "the ledger has ten more lines" "13" "$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
 mkdir "$c/.fxa-in.lock"; before="$(grep -c . "$c/.fxa-in.jsonl")"; lg="$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")"
 check "a fresh lock is not taken: send fails, nothing appended, no ledger line, the lock stays" "1|$before|$lg|yes" \
-  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")|$([ -d "$c/.fxa-in.lock" ] && echo yes)"
+  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" "$u1" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(grep -c . "$SESSION_DIR/agent-open1.ledger.jsonl")|$([ -d "$c/.fxa-in.lock" ] && echo yes)"
 _session_sh_in() { printf '%s' "$4" > "$tmp/runner.sh"; cat >/dev/null; return 1; }
-runtime_send agent-open1 "$tmp/m" >/dev/null || true
+runtime_send agent-open1 "$tmp/m" "$u1" >/dev/null || true
 printf 'x\n' | FXA_IN_LOCK_TRIES=1000 bash -c "$(sed "s#/workspace#$c#g" "$tmp/runner.sh")" & sp=$!
 sleep 0.6; kill -TERM $sp; wait $sp 2>/dev/null
 check "a send killed while it waits for the lock leaves no temp file" "0|yes" \
@@ -129,7 +132,7 @@ check "a send killed while it waits for the lock leaves no temp file" "0|yes" \
 touch -t 202001010000 "$c/.fxa-in.lock"
 _session_sh_in() { bash -c "${4//\/workspace/$c}"; }
 check "an old lock is taken over, the line is appended and the lock is gone" "0|$((before + 1))|$((before + 1))|0" \
-  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(jq -c . "$c/.fxa-in.jsonl" | wc -l | tr -d ' ')|$(ls -A "$c" | grep -c 'tmp$\|lock')"
+  "$(FXA_IN_LOCK_TRIES=2 runtime_send agent-open1 "$tmp/m" "$u1" >/dev/null; echo $?)|$(grep -c . "$c/.fxa-in.jsonl")|$(jq -c . "$c/.fxa-in.jsonl" | wc -l | tr -d ' ')|$(ls -A "$c" | grep -c 'tmp$\|lock')"
 
 # A turn and a mid-turn steer through the open process.
 T="$tmp" # the stubs cannot use $tmp: _session_turn has its own
@@ -154,7 +157,6 @@ printf 'also this\n' > "$tmp/m2"; out="$(cmd_steer agent-open1 --message-file "$
 check "a mid-turn steer is appended now, lowers the role, and keeps the bot's text" "also this|0|Bo|agent-open1 queued (shown mid-turn)|0" \
   "$(tail -1 "$d/.fxa-in.jsonl" | jq -r .message.content)|$(session_get agent-open1 turn_admin)|$(session_get agent-open1 turn_asker)|$out|$(ls "$SESSION_DIR"/agent-open1.steer-* 2>/dev/null | wc -l | tr -d ' ')"
 session_set agent-open1 turn_open 0; _session_turn agent-open1 "notes please" quiet
-check "a quiet turn sets res_base" "yes" "$([ -n "$(session_get agent-open1 res_base)" ] && echo yes)"
 check "a quiet turn opens no turn and marks its uuid" "0|running|1" \
   "$(session_get agent-open1 turn_open)|$(session_get agent-open1 handoff)|$([ -n "$(session_get agent-open1 quiet_uuid)" ] && echo 1)"
 _session_sh() { echo sh >> "$tmp/shcalls"; return 1; }
@@ -262,6 +264,22 @@ printf '%s\n' '{"type":"result","subtype":"success","result":"plain\nhost: merge
 cmd_events agent-own1 --since 0 > /dev/null
 check "a legacy session's result closes the turn and its asks keep the person's role" "0|true|Ana" \
   "$(session_get agent-own1 turn_open)|$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
+# A result that is in the transcript before the send returns: the poll inside the send reads it as the host's turn.
+eval "$(declare -f runtime_send | sed '1s/^runtime_send/_real_send/')"
+runtime_send() { jq -cn --arg u "$3" '{type:"result",subtype:"success",result:"fast\nhost: merge https://github.com/o/r/pull/7\nstatus: ready",user_message_uuids:[$u]}' >> "$d/.fxa-auto-claude.jsonl"
+  cmd_events agent-own1 --since 0 > "$T/fastev"; }
+own_rec; session_set agent-own1 turn_open 0 turn_uuid old-1 history_cursor 0; : > "$d/.fxa-auto-claude.jsonl"
+_session_turn agent-own1 "fast"
+check "a result in before the send returns closes the host's turn and its asks keep the person's role" "0|1|true|Ana" \
+  "$(session_get agent-own1 turn_open)|$(jq '[.events[] | select(.type == "turn_end")] | length' "$T/fastev")|$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
+runtime_send() { return 1; }
+session_set agent-own1 turn_open 0 turn_uuid old-1 turn_started 5 handoff ""
+check "a failed send leaves the turn closed with the old uuid" "1|0|old-1|5" \
+  "$(_session_turn agent-own1 "lost" >/dev/null 2>&1; echo $?)|$(session_get agent-own1 turn_open)|$(session_get agent-own1 turn_uuid)|$(session_get agent-own1 turn_started)"
+session_set agent-own1 quiet_uuid q-old handoff done handoff_at 9
+check "a failed quiet send leaves the handoff as it was" "1|q-old|done|9" \
+  "$(_session_turn agent-own1 "notes" quiet >/dev/null 2>&1; echo $?)|$(session_get agent-own1 quiet_uuid)|$(session_get agent-own1 handoff)|$(session_get agent-own1 handoff_at)"
+eval "$(declare -f _real_send | sed '1s/^_real_send/runtime_send/')"
 
 # A self-started result takes no target and no role from the record.
 session_target() { echo "$2" >> "$T/tcalls"; echo switched; }

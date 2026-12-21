@@ -133,21 +133,19 @@ IFS= read -r -d '' _RT_IN_TAKE <<'EOS' || true
 EOS
 _RT_IN_PUT='cat "$t" >> /workspace/.fxa-in.jsonl; rc=$?; rmdir "$l"; h=; [ $rc = 0 ] || exit 1'
 
-# runtime_send <key> <message file>: append one user line to the open process; prints "<uuid> <results so far>".
+# runtime_send <key> <message file> <uuid>: append one user line with the caller's uuid to the open process. Prints nothing.
 runtime_send() {
-  local key="$1" uuid line out s
-  uuid="$(_session_uuid)"; [[ "$uuid" =~ $_SESSION_UUID_RE ]] || return 1
+  local key="$1" uuid="${3:-}" line out s
+  [[ "$uuid" =~ $_SESSION_UUID_RE ]] || return 1
   line="$(jq -cn --arg u "$uuid" --rawfile t "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}')" || return 1
   [ -n "$line" ] || return 1
-  # The runner counts results first, so the caller knows which result is the reply. Empty output means the call failed.
+  # No ok means the call failed.
   s="$_RT_IN_TAKE
-    n=\$(grep -c \"\\\"type\\\":\\\"result\\\"\" /workspace/.fxa-auto-claude.jsonl 2>/dev/null || true)
     $_RT_IN_PUT
-    echo \"\${n:-0}\""
+    echo ok"
   out="$(printf '%s\n' "$line" | _session_sh_in "$(worktree_branch_for "$key")" 60 100 "$s")" || return 1
-  [[ "$out" =~ ^[0-9]+$ ]] || return 1
+  [ "$out" = ok ] || return 1
   jq -cn --arg u "$uuid" --argjson ts "$(date +%s)" '{uuid:$u,ts:$ts}' >> "${SESSION_DIR}/${key}.ledger.jsonl"
-  echo "$uuid $out"
 }
 
 # runtime_interrupt <key>: append an interrupt control line, then wait up to FXA_INTERRUPT_WAIT s (10) for a result

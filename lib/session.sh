@@ -746,11 +746,15 @@ _session_turn() {
         | vm_exec "$name" sudo -u agent bash -c 'cd /workspace && tar -xf -' || { rm -rf "$tmp"; return 1; }
     fi
     printf '%s' "$msg" > "${tmp}/.msg"
-    sent="$(runtime_send "$key" "${tmp}/.msg")" || { rm -rf "$tmp"; return 1; }
+    sent="$(_session_uuid)"; [[ "$sent" =~ $_SESSION_UUID_RE ]] || { rm -rf "$tmp"; return 1; }
+    # The record names the turn before the line goes out: the poll takes no lock and may read the result at once.
+    local fl="turn_uuid turn_open turn_started handoff" back=() fld; [ -n "$quiet" ] && fl="quiet_uuid handoff handoff_at"
+    for fld in $fl; do back+=("$fld" "$(session_get "$key" "$fld")"); done
+    if [ -n "$quiet" ]; then session_set "$key" quiet_uuid "$sent" handoff running handoff_at "$(date +%s)"
+    else session_set "$key" turn_uuid "$sent" turn_open 1 turn_started "$(date +%s)" handoff ""; fi
+    runtime_send "$key" "${tmp}/.msg" "$sent" || { session_set "$key" "${back[@]}"; rm -rf "$tmp"; return 1; }
     rm -rf "$tmp"
-    session_set "$key" res_base "${sent#* }"
-    if [ -n "$quiet" ]; then session_set "$key" quiet_uuid "${sent%% *}" handoff running handoff_at "$(date +%s)"; return 0; fi
-    session_set "$key" turn_uuid "${sent%% *}" turns "$(( $(session_get "$key" turns || echo 0) + 1 ))" turn_open 1 turn_started "$(date +%s)" handoff ""
+    [ -n "$quiet" ] || session_set "$key" turns "$(( $(session_get "$key" turns || echo 0) + 1 ))"
     return 0
   fi
   # Every exit below removes $tmp: it holds a copy of the Claude credential.
@@ -869,7 +873,11 @@ mkdir -p "$d" && set -C && head -c 16384 > "$d/.$n" && mv "$d/.$n" "$d/$n.txt" &
 _session_steer_live() {
   [ "$(session_get "$1" runtime)" != codex ] || return 1
   [ "$2" = 1 ] || session_set "$1" turn_admin 0 turn_asker "$3"
-  if _session_open "$1"; then runtime_send "$1" "$4" 2>/dev/null | sed -n 's/^\([0-9a-f-]\{36\}\) [0-9]*$/\1/p' | grep .; return; fi
+  if _session_open "$1"; then
+    local u; u="$(_session_uuid)"; [[ "$u" =~ $_SESSION_UUID_RE ]] || return 1
+    runtime_send "$1" "$4" "$u" 2>/dev/null || return 1
+    echo "$u"; return 0
+  fi
   _session_sh_in "$(worktree_branch_for "$1")" 20 100 "$_SESSION_STEER_PUT" < "$4" 2>/dev/null | sed -n 's/^put \([0-9]*-[0-9]*-[0-9]*\)$/\1/p' | grep .
 }
 
