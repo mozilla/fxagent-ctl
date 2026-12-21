@@ -3164,7 +3164,7 @@ cmd_events() {
         fold="$(_session_fold "$prev" <<< "$events")"
         events="$(jq -c .events <<< "$fold")"
         [ "$(jq -r .last <<< "$fold")" = "$prev" ] || session_set "$key" last_say "$(jq -r .last <<< "$fold")"
-        [ "$isopen" = 1 ] && { events="$(_session_open_own "$key" "$events")"; open="$(session_get "$key" turn_open)"; }
+        [ "$isopen" = 1 ] && [ "$events" != '[]' ] && { events="$(_session_open_own "$key" "$events")"; open="$(session_get "$key" turn_open)"; }
         if jq -e 'any((.type == "turn_end" or .type == "question") and (._self | not))' <<< "$events" >/dev/null; then
           # An open session's turn is closed by _session_open_own only: a second write could close a turn a steer just started.
           [ "$isopen" = 1 ] || { session_set "$key" turn_open 0; open=0; }

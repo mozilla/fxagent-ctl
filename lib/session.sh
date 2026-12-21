@@ -1443,9 +1443,7 @@ _session_open() {
   [ "$(session_get "$1" proc)" = open ]
 }
 
-# _session_open_restart <key> [force]   Start the open process again with --resume. Returns 1 when it may not
-# (the last restart was under 60 s ago, or the call failed) and 2 when the record has no valid session id.
-# force skips the 60 s limit. The token goes by stdin, never in a command line.
+# _session_open_restart <key> [force]   Restart with --resume: 1 when it may not (60 s limit, failed call), 2 with no session id.
 _session_open_restart() {
   local key="$1" force="${2:-}" now last sid name runcap tok out
   now="$(date +%s)"; last="$(session_get "$key" proc_restart_at | tr -dc 0-9)"
@@ -1458,6 +1456,7 @@ _session_open_restart() {
   tok="$(FXA_LLM_RUN_CAP_USD="$runcap" _FXA_SESSION_MCP="$(session_get "$key" mcp)" _FXA_MCP_WORK_ONLY="$(session_get "$key" fix_pr)" _claude_auth_line "$name")" || return 1
   # The bracket in the pkill pattern keeps it from matching this script's own command line.
   # The feeder starts at the next line after the count, so a line appended before tail opens the file is still read.
+  # The count must run before the async child's redirect: until then the child holds stdout, so this call waits for it.
   out="$(printf '%s\n' "$tok" | _session_sh_in "$name" 60 100 "umask 077; t=/workspace/.fxa-auto-token.\$\$; cat > \"\$t\"
     # A claude with no output split loses every result: end it, so a whole new pipeline starts.
     if [ \"\$(pgrep -cf '^claude -p' || true)\" -gt 0 ]; then
@@ -1492,10 +1491,7 @@ _session_open_end() {
   return 0
 }
 
-# _session_open_own <key> <events json>   Open process only: match each turn end to the turn the host started. Prints the events.
-# A quiet result goes (handoff done). An empty abort goes. A result that names the host's open turn (no uuid: the boot) is
-# that turn's. Any other result is self-started: it gets _self true, and its asks go while a host turn is open.
-# Only an open turn counts, so a later result that names an old uuid is self-started too and gains no role.
+# _session_open_own <key> <events json>   Open process only: a turn end that is not the host's open turn gets _self. Prints the events.
 _session_open_own() {
   local key="$1" tu qu open out
   tu="$(session_get "$key" turn_uuid)"; qu="$(session_get "$key" quiet_uuid)"; open="$(session_get "$key" turn_open)"

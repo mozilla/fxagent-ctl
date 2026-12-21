@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check for the fake claude (lib/testdata/fake-claude-stream.sh) that the open-process checks run against.
+# Offline checks for the open claude process (proc open), run against a fake claude (lib/testdata/fake-claude-stream.sh).
 #   bash lib/session-open.check.sh
 source "$(dirname "$0")/session-check-head.sh"
 fake="$(cd "$(dirname "$0")" && pwd)/testdata/fake-claude-stream.sh"
@@ -8,8 +8,8 @@ trap 'pkill -f "tail .*-f $tmp/" 2>/dev/null; fake_kill; rm -rf "$tmp"' EXIT
 fake_pid=""
 # Every runner shell inherits this: a pkill that does not name this check's own dir signals nothing (a real claude may run here).
 eval "pkill() { case \"\$*\" in *'$tmp/'*) command pkill \"\$@\" ;; *) echo \"\$*\" >> '$tmp/pkill-blocked' ;; esac; }"; export -f pkill
-# Signal the fake only while the pid is still a claude -p process: an old pid may have been reused.
-fake_kill() { case "$(ps -o command= -p "${fake_pid:-0}" 2>/dev/null)" in "claude -p"*) kill "$fake_pid" 2>/dev/null ;; esac; }
+# Signal the fake only while the pid still runs the fake's own script: an old pid may have been reused, and a real claude -p may run here.
+fake_kill() { case "$(ps -o command= -p "${fake_pid:-0}" 2>/dev/null)" in "claude -p $fake"*) kill "$fake_pid" 2>/dev/null ;; esac; }
 fake_start() { # fake_start <dir>: the fake reads <dir>/.fxa-in.jsonl and appends to <dir>/.fxa-auto-claude.jsonl
   : > "$1/.fxa-in.jsonl"
   # The process name starts with "claude -p", as the real one does; $$ is the fake's own pid.
@@ -23,6 +23,10 @@ wait_results() { # wait_results <dir> <n>: up to 10 s for n result lines
   done
 }
 
+# A process that only looks like claude -p is not the fake: fake_kill leaves it alone.
+bash -c 'exec -a "claude -p" sleep 30' & fake_pid=$!; sleep 0.3; fake_kill; sleep 0.2
+check "fake_kill signals only the fake's own script" "up" "$(kill -0 "$fake_pid" 2>/dev/null && echo up || echo down)"
+kill "$fake_pid" 2>/dev/null; wait "$fake_pid" 2>/dev/null; fake_pid=""
 d="$tmp/ws"; mkdir -p "$d"; fake_start "$d"
 jq -cn '{type:"user",uuid:"u1",message:{role:"user",content:"hi"}}' >> "$d/.fxa-in.jsonl"; wait_results "$d" 1
 check "the fake answers a user line with init, echo and result" "init|true|echo: hi|u1" \
@@ -152,7 +156,7 @@ _session_turn agent-open1 "do it"; wait_results "$d" 1
 check "an open turn appends a line, opens the turn, and starts no new process" "do it|1|2|no" \
   "$(tail -1 "$d/.fxa-in.jsonl" | jq -r .message.content)|$(session_get agent-open1 turn_open)|$(session_get agent-open1 turns)|$([ -e "$T/auth" ] && echo yes || echo no)"
 check "the turn's uuid is on the record and in the ledger" "1" "$(grep -c "$(session_get agent-open1 turn_uuid)" "$SESSION_DIR/agent-open1.ledger.jsonl")"
-check "turn_running reads the result count" "1" "$(_session_turn_running agent-open1; echo $?)"
+check "turn_running reads the turn's own result as idle" "1" "$(_session_turn_running agent-open1; echo $?)"
 printf 'SLOW go\n' > "$tmp/s"; _session_turn agent-open1 "$(cat "$tmp/s")"
 check "while the slow turn runs, turn_running says running" "0" "$(_session_turn_running agent-open1; echo $?)"
 printf 'also this\n' > "$tmp/m2"; out="$(cmd_steer agent-open1 --message-file "$tmp/m2" --from-name Bo)"
@@ -298,6 +302,13 @@ ev="$(cmd_events agent-own1 --since 0)"
 check "a turn opened after the helper closed the last one is still open after the poll" "1|u2|1" \
   "$(session_get agent-own1 turn_open)|$(session_get agent-own1 turn_uuid)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
 eval "$(declare -f _real_own_f3 | sed '1s/^_real_own_f3/_session_open_own/')"
+# A poll with no events does not call the helper.
+eval "$(declare -f _session_open_own | sed '1s/^_session_open_own/_real_own_s4/')"
+_session_open_own() { echo called >> "$T/owncalls"; _real_own_s4 "$@"; }
+own_rec; session_set agent-own1 history_cursor 0; : > "$d/.fxa-auto-claude.jsonl"; rm -f "$T/owncalls"
+cmd_events agent-own1 --since 0 > /dev/null
+check "a poll with no events does not call the helper" "no" "$([ -e "$T/owncalls" ] && echo yes || echo no)"
+eval "$(declare -f _real_own_s4 | sed '1s/^_real_own_s4/_session_open_own/')"
 
 # A self-started result takes no target and no role from the record.
 session_target() { echo "$2" >> "$T/tcalls"; echo switched; }
@@ -360,7 +371,7 @@ rst_rec() { printf '{"key":"agent-rst1","state":"active","runtime":"claude","pro
 starts() { grep -c . "$x/args" 2>/dev/null || true; }
 wait_starts() { local i; for i in $(seq 50); do [ "$(starts)" -ge "$1" ] && return 0; sleep 0.1; done; }
 rst_rec fake-sid-0001
-kill "$fake_pid"; sleep 0.3; : > "$x/args"
+fake_kill; sleep 0.3; : > "$x/args"
 cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null; wait_starts 1
 check "a process that died while idle is started again with the session id" "1|yes" \
   "$(starts)|$(grep -q -- '--resume fake-sid-0001' "$x/args" && echo yes)"
@@ -371,7 +382,7 @@ _session_turn agent-rst1 "after restart"; wait_results "$x" 1
 check "the next message gets an answer from the new process" "echo: after restart" \
   "$(grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | tail -1 | jq -r .result)"
 # Inside the grace after a restart, a missing process is not restarted again.
-kill "$fake_pid"; sleep 0.3
+fake_kill; sleep 0.3
 cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null; sleep 0.5
 check "a poll inside the 20 s grace after a restart starts nothing" "1" "$(starts)"
 check "a restart less than 60 s after the last is refused; force skips the limit" "1|0" \
@@ -380,14 +391,14 @@ wait_starts 2; fake_pid="$(cat "$x/.pid")"
 check "force starts the process again, and a second call with one running starts no second" "2" \
   "$(_session_open_restart agent-rst1 force >/dev/null; sleep 0.5; starts)"
 # A death with a turn open: one error event and one restart.
-kill "$fake_pid"; sleep 0.3; rm -f "$T/rerrs"
+fake_kill; sleep 0.3; rm -f "$T/rerrs"
 session_set agent-rst1 turn_open 1 turn_started "$(( $(date +%s) - 100 ))" proc_restart_at "$(( $(date +%s) - 100 ))"
 ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"; wait_starts 3
 check "a death with a turn open gives one error event and one restart" "1|1|3|0" \
   "$(jq '[.events[] | select(.type == "error" and (.text | test("I stopped without replying")))] | length' <<< "$ev")|$(grep -c turn_died "$T/rerrs")|$(starts)|$(session_get agent-rst1 turn_open)"
 fake_pid="$(cat "$x/.pid")"
 # A turn that just started is not a death: the boot launch may not have started claude yet.
-kill "$fake_pid"; sleep 0.3
+fake_kill; sleep 0.3
 session_set agent-rst1 turn_open 1 turn_started "$(date +%s)" proc_restart_at ""
 ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"; sleep 0.3
 check "a missing process inside 20 s of the turn start gives no error and no restart" "0|1|3" \
@@ -413,7 +424,7 @@ jq -cn '{type:"user",uuid:"late-1",message:{role:"user",content:"late"}}' >> "$x
 for i in $(seq 100); do grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | grep -q late-1 && break; sleep 0.1; done
 check "a line appended before the new feeder opens the file is answered" "yes" \
   "$(grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | grep -q late-1 && echo yes)"
-fake_pid="$(cat "$x/.pid")"; kill "$fake_pid"; sleep 0.3
+fake_pid="$(cat "$x/.pid")"; fake_kill; sleep 0.3
 # A busy session lock: the poll starts nothing and leaves proc_restart_at alone.
 n0="$(starts)"; old="$(( $(date +%s) - 100 ))"; session_set agent-rst1 turn_open 0 proc_restart_at "$old"
 mkdir "$SESSION_DIR/agent-rst1.lock"; cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null; rmdir "$SESSION_DIR/agent-rst1.lock"

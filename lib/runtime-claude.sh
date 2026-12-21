@@ -33,8 +33,8 @@ runtime_write_prompt() {
   # A team stack: each repo's CLAUDE.md, rules, skills and agents load.
   local trees; trees="$({ trees_claude_flags "$(cat "${workspace_dir}/.fxa-trees-untrusted" 2>/dev/null)" < "${workspace_dir}/.fxa-trees.tsv"; } 2>/dev/null || true)"
   if [ -n "$open" ]; then
-    # One process for the session: the host appends jq-built lines to the input file. The key
-    # moves to a file the helper reads, so it is not in the environment of the agent's tools.
+    # One process for the session: the host appends jq-built lines to the input file.
+    # The key goes to a file the helper reads: the long-lived process has no key in its environment, and a new key needs no restart.
     jq -nc --arg p "$prompt" '{type:"user",uuid:"boot",message:{role:"user",content:$p}}' | slot_write "${workspace_dir}/.fxa-in.jsonl"
     slot_write "${workspace_dir}/.fxa-auto-launch.sh" <<LAUNCH
 test -f /workspace/.fxa-auto-token && source /workspace/.fxa-auto-token && rm -f /workspace/.fxa-auto-token
@@ -122,9 +122,7 @@ runtime_attach_hook() {
   return 0
 }
 
-# The runner side of an append to the input file, shared by send and interrupt. A line goes to a temp file first:
-# a cut transfer has no final newline and is refused, so claude never sees half a line.
-# The mkdir lock keeps two writers from interleaving; a lock older than a minute is stale and is taken over.
+# The runner side of an append, for send and interrupt: only a whole line goes in, under a mkdir lock.
 IFS= read -r -d '' _RT_IN_TAKE <<'EOS' || true
     t=/workspace/.fxa-in.$$.tmp; l=/workspace/.fxa-in.lock; h=
     trap 'rm -f "$t"; [ -z "$h" ] || rmdir "$l"' EXIT; trap 'exit 1' TERM INT HUP
@@ -145,6 +143,7 @@ runtime_send() {
     echo ok"
   out="$(printf '%s\n' "$line" | _session_sh_in "$(worktree_branch_for "$key")" 60 100 "$s")" || return 1
   [ "$out" = ok ] || return 1
+  # Step 2 reads the ledger.
   jq -cn --arg u "$uuid" --argjson ts "$(date +%s)" '{uuid:$u,ts:$ts}' >> "${SESSION_DIR}/${key}.ledger.jsonl"
 }
 
