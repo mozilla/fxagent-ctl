@@ -3129,14 +3129,25 @@ cmd_events() {
       # Ask before reading: once the process is gone, every line it wrote is on disk.
       # One ssh for both: the process count first, then the new transcript lines.
       tmp="$(mktemp)"
-      local probe='echo -'; [ "$open" = 1 ] && probe="pgrep -cf '${_SESSION_AGENT_PAT}' || true"
+      # An open session is probed on every poll: its process outlives a turn.
+      local probe='echo -' probed=0; { [ "$open" = 1 ] || [ "$isopen" = 1 ]; } && { probed=1; probe="pgrep -cf '${_SESSION_AGENT_PAT}' || true"; }
       # The background jobs come first (base64: sudo -i blanks the script's $vars), then the count line.
       local jb; jb="$(printf '%s' "$_SESSION_JOBS" | base64 | tr -d '\n')"
       if vm_exec_as_agent "$name" "echo ${jb} | base64 -d | env -i PATH=/usr/bin:/bin bash; echo \"@@run \$(${probe} | tail -1)\"; tail -n +$(( since + 1 )) /workspace/.fxa-auto-claude.jsonl" > "$tmp" 2>/dev/null; then
         local hn nrun; hn="$(grep -n -m1 '^@@run ' "$tmp" | cut -d: -f1 || true)"; hn="${hn:-1}"
         nrun="$(sed -n "${hn}s/^@@run \([0-9]*\)$/\1/p" "$tmp")"
         # A count that did not come back reads as running.
-        [ "$open" = 1 ] && { [ -z "$nrun" ] || [ "$nrun" -gt 0 ]; } && running=1
+        [ "$probed" = 1 ] && { [ -z "$nrun" ] || [ "$nrun" -gt 0 ]; } && running=1
+        # gone: no process, and 20 s since the turn or the last restart (claude may not have started yet).
+        local gone=0 t0 ts
+        if [ "$probed" = 1 ] && [ "$running" = 0 ]; then
+          t0="$(session_get "$key" turn_started | tr -dc 0-9)"; t0="${t0:-0}"
+          if [ "$isopen" = 1 ]; then
+            [ "$open" = 1 ] || t0=0
+            ts="$(session_get "$key" proc_restart_at | tr -dc 0-9)"; [ "${ts:-0}" -gt "$t0" ] && t0="$ts"
+          fi
+          [ $(( $(date +%s) - t0 )) -gt 20 ] && gone=1
+        fi
         local jev='[]'; [ "$hn" -gt 1 ] && jev="$(_session_jobs "$key" "$(sed -n "1,$(( hn - 1 ))p" "$tmp" | head -3)")"
         sed "1,${hn}d" "$tmp" > "${tmp}.t" && mv "${tmp}.t" "$tmp"
         # Count only whole lines; the last one may still be mid-write.
@@ -3154,7 +3165,7 @@ cmd_events() {
         [ "$isopen" = 1 ] && { events="$(_session_open_own "$key" "$events")"; open="$(session_get "$key" turn_open)"; }
         if jq -e 'any((.type == "turn_end" or .type == "question") and (._self | not))' <<< "$events" >/dev/null; then
           session_set "$key" turn_open 0; open=0
-        elif [ "$open" = 1 ] && [ "$running" = 0 ] && [ $(( $(date +%s) - $(session_get "$key" turn_started || echo 0) )) -gt 20 ]; then
+        elif [ "$open" = 1 ] && [ "$gone" = 1 ]; then
           # The process is gone and never wrote a result: auth, resume, or a crash.
           # The turn's stderr lands in the transcript as plain lines: an expired token says so there.
           local why; why="$(grep -v '^[[:space:]]*[{]' "$tmp" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-240 || true)"
@@ -3162,6 +3173,10 @@ cmd_events() {
           errors_record session turn_died "$key" "session turn" "${why:-no output}" "agent-sessions/${key}.log"
           _session_turn_log "$key"
           session_set "$key" turn_open 0; open=0
+        fi
+        if [ "$isopen" = 1 ] && [ "$gone" = 1 ]; then
+          local rrc=0; _session_open_restart "$key" || rrc=$?
+          [ "$rrc" = 2 ] && events="$(jq '. + [{type: "error", text: "I cannot continue this session, because it has no saved conversation to resume. Start a new session."}]' <<< "$events")"
         fi
         # Every turn end carries the cost so far, for the status line and the cap,
         # and a ready one the changed-file count: with none, the bot offers no

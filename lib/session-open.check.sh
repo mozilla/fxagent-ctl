@@ -9,7 +9,7 @@ fake_pid=""
 fake_start() { # fake_start <dir>: the fake reads <dir>/.fxa-in.jsonl and appends to <dir>/.fxa-auto-claude.jsonl
   : > "$1/.fxa-in.jsonl"
   # The process name starts with "claude -p", as the real one does; $$ is the fake's own pid.
-  ( tail -n +1 -f "$1/.fxa-in.jsonl" | bash -c 'echo $$ > "$1"; exec -a "claude -p" bash "$2"' _ "$1/.pid" "$fake" >> "$1/.fxa-auto-claude.jsonl" ) &
+  ( tail -n +1 -f "$1/.fxa-in.jsonl" | bash -c 'echo $$ > "$1"; exec -a "claude -p" bash "$2"' _ "$1/.pid" "$fake" >> "$1/.fxa-auto-claude.jsonl" ) 2>/dev/null & # the subshell reports each process the test kills
   local i; for i in $(seq 50); do [ -s "$1/.pid" ] && break; sleep 0.1; done
   fake_pid="$(cat "$1/.pid")"
 }
@@ -296,4 +296,67 @@ ev="$(cmd_events agent-own1 --since 0)"
 check "a self-started event with a target ask never reaches the target handler, and is still shown" "no|1" \
   "$([ -e "$T/tcalls" ] && echo yes || echo no)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
 eval "$(declare -f _real_open_own | sed '1s/^_real_open_own/_session_open_own/')"
+# A dead open process is started again with the session id; the real launch script starts a new fake.
+kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/own/" 2>/dev/null
+x="$tmp/rst"; mkdir -p "$x/home"; d="$x"; fake_start "$x"
+FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'first' "$tmp/slot"
+printf '%s\n' '#!/usr/bin/env bash' "echo \$\$ > $x/.pid; echo \"\$*\" >> $x/args" "exec -a 'claude -p' bash $fake \"\$@\"" > "$x/claude-wrap"
+sed -e '/agent-env.sh/d' -e "s#| claude -p#| bash $x/claude-wrap -p#" -e "s#/home/agent#$x/home#g" -e "s#/workspace#$x#g" "$tmp/slot/.fxa-auto-launch.sh" > "$x/.fxa-auto-launch.sh"
+alive() { kill -0 "$(cat "$x/.pid" 2>/dev/null)" 2>/dev/null && echo 1 || echo 0; }
+vm_exec_as_agent() { printf '@@run %s\n' "$(alive)"; tail -n +"$(( $(session_get agent-rst1 history_cursor | tr -dc 0-9) + 1 ))" "$x/.fxa-auto-claude.jsonl"; }
+# The runner's pgrep is the pid file (the host may run a real claude -p), and macOS has no setsid.
+_session_sh_in() { printf '%s' "$4" > "$T/rscript"; bash -c "pgrep() { [ \"\$(cat $x/.pid 2>/dev/null)\" ] && kill -0 \$(cat $x/.pid) 2>/dev/null && echo 1 || echo 0; }; $(sed "s#nohup setsid#nohup#; s#/workspace#$x#g" <<< "$4")"; }
+circleci_digests() { return 0; }
+_claude_auth_line() { echo 'export ANTHROPIC_API_KEY=restart-key'; }
+errors_record() { echo "$2" >> "$T/rerrs"; }
+rst_rec() { printf '{"key":"agent-rst1","state":"active","runtime":"claude","proc":"open","turns":"1","claude_session_id":"%s","history_cursor":"%s"}\n' "$1" "$(session_get agent-rst1 history_cursor)" > "$SESSION_DIR/agent-rst1.json"; }
+starts() { grep -c . "$x/args" 2>/dev/null || true; }
+wait_starts() { local i; for i in $(seq 50); do [ "$(starts)" -ge "$1" ] && return 0; sleep 0.1; done; }
+rst_rec fake-sid-0001
+kill "$fake_pid"; sleep 0.3; : > "$x/args"
+cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null; wait_starts 1
+check "a process that died while idle is started again with the session id" "1|yes" \
+  "$(starts)|$(grep -q -- '--resume fake-sid-0001' "$x/args" && echo yes)"
+check "the token goes by stdin, is used once and is removed, and the key helper file has it" "0|no|restart-key" \
+  "$(grep -c restart-key "$T/rscript")|$([ -e "$x/.fxa-auto-token" ] && echo yes || echo no)|$(cat "$x/home/.fxa-key")"
+fake_pid="$(cat "$x/.pid")"
+_session_turn agent-rst1 "after restart"; wait_results "$x" 1
+check "the next message gets an answer from the new process" "echo: after restart" \
+  "$(grep '"type":"result"' "$x/.fxa-auto-claude.jsonl" | tail -1 | jq -r .result)"
+# Inside the grace after a restart, a missing process is not restarted again.
+kill "$fake_pid"; sleep 0.3
+cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null; sleep 0.5
+check "a poll inside the 20 s grace after a restart starts nothing" "1" "$(starts)"
+check "a restart less than 60 s after the last is refused; force skips the limit" "1|0" \
+  "$(_session_open_restart agent-rst1; echo $?)|$(_session_open_restart agent-rst1 force; echo $?)"
+wait_starts 2; fake_pid="$(cat "$x/.pid")"
+check "force starts the process again, and a second call with one running starts no second" "2" \
+  "$(_session_open_restart agent-rst1 force >/dev/null; sleep 0.5; starts)"
+# A death with a turn open: one error event and one restart.
+kill "$fake_pid"; sleep 0.3; rm -f "$T/rerrs"
+session_set agent-rst1 turn_open 1 turn_started "$(( $(date +%s) - 100 ))" proc_restart_at "$(( $(date +%s) - 100 ))"
+ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"; wait_starts 3
+check "a death with a turn open gives one error event and one restart" "1|1|3|0" \
+  "$(jq '[.events[] | select(.type == "error" and (.text | test("I stopped without replying")))] | length' <<< "$ev")|$(grep -c turn_died "$T/rerrs")|$(starts)|$(session_get agent-rst1 turn_open)"
+fake_pid="$(cat "$x/.pid")"
+# A turn that just started is not a death: the boot launch may not have started claude yet.
+kill "$fake_pid"; sleep 0.3
+session_set agent-rst1 turn_open 1 turn_started "$(date +%s)" proc_restart_at ""
+ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"; sleep 0.3
+check "a missing process inside 20 s of the turn start gives no error and no restart" "0|1|3" \
+  "$(jq '[.events[] | select(.type == "error")] | length' <<< "$ev")|$(session_get agent-rst1 turn_open)|$(starts)"
+# No valid session id: one error, no restart, and not again inside 60 s.
+rst_rec ""; session_set agent-rst1 turn_open 0 proc_restart_at "$(( $(date +%s) - 100 ))"
+ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"
+check "an empty session id gives one error event and no restart" "1|3" \
+  "$(jq '[.events[] | select(.type == "error")] | length' <<< "$ev")|$(starts)"
+session_set agent-rst1 proc_restart_at "$(( $(date +%s) - 30 ))"
+ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"
+check "a second poll inside 60 s gives no second error event" "0|3" \
+  "$(jq '[.events[] | select(.type == "error")] | length' <<< "$ev")|$(starts)"
+# A legacy session is not probed when idle: no restart, no error.
+rst_rec fake-sid-0001; session_set agent-rst1 proc "" turn_open 0
+ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"
+check "a legacy session with no process and no turn gets no restart and no error" "0|3" \
+  "$(jq '[.events[] | select(.type == "error")] | length' <<< "$ev")|$(starts)"
 exit "$fail"

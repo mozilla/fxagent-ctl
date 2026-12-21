@@ -1419,6 +1419,30 @@ _session_open() {
   [ "$(session_get "$1" proc)" = open ]
 }
 
+# _session_open_restart <key> [force]   Start the open process again with --resume. Returns 1 when it may not
+# (the last restart was under 60 s ago, or the call failed) and 2 when the record has no valid session id.
+# force skips the 60 s limit. The token goes by stdin, never in a command line.
+_session_open_restart() {
+  local key="$1" force="${2:-}" now last sid name runcap tok out
+  now="$(date +%s)"; last="$(session_get "$key" proc_restart_at | tr -dc 0-9)"
+  [ -n "$force" ] || [ -z "$last" ] || [ $(( now - last )) -ge 60 ] || return 1
+  # Set before the attempt: a failing restart is not tried again on every poll.
+  session_set "$key" proc_restart_at "$now"
+  sid="$(session_get "$key" claude_session_id)"; _session_valid_sid "$sid" || return 2
+  runcap="$(_session_run_cap "$key")" || return 1
+  name="$(worktree_branch_for "$key")"
+  tok="$(FXA_LLM_RUN_CAP_USD="$runcap" _FXA_SESSION_MCP="$(session_get "$key" mcp)" _FXA_MCP_WORK_ONLY="$(session_get "$key" fix_pr)" _claude_auth_line "$name")" || return 1
+  errors_record session proc_restart "$key" "session process" "the open process was gone; restarted with --resume" "agent-sessions/${key}.log"
+  # The bracket in the pkill pattern keeps it from matching this script's own command line.
+  out="$(printf '%s\n' "$tok" | _session_sh_in "$name" 60 100 "umask 077; t=/workspace/.fxa-auto-token.\$\$; cat > \"\$t\"
+    if [ \"\$(pgrep -cf '^claude -p' || true)\" -gt 0 ]; then rm -f \"\$t\"; echo ok; exit 0; fi
+    mv \"\$t\" /workspace/.fxa-auto-token
+    pkill -f 'tail -n [+0-9]* -f /workspace/[.]fxa-in.jsonl' || true
+    { nohup setsid bash /workspace/.fxa-auto-launch.sh ${sid} >/dev/null 2>&1 < /dev/null & }
+    echo ok")" || return 1
+  [ "$out" = ok ]
+}
+
 # _session_open_own <key> <events json>   Open process only: match each turn end to the turn the host started. Prints the events.
 # A quiet result goes (handoff done). An empty abort goes. A result that names the host's open turn (no uuid: the boot) is
 # that turn's. Any other result is self-started: it gets _self true, and its asks go while a host turn is open.
