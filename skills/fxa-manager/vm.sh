@@ -397,6 +397,8 @@ printf 'FXA_CTL=%s\nERROR_DMS=0\nSLACK_CALL_LOG=%s\nROUTINES_ENV=dev\n' "$D/fxa-
 EOF2
           # An eval pins every new session to one commit (vm.sh dev with FXA_SESSION_BASE_SHA set); unset, main.
           [[ "${FXA_SESSION_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && echo "echo FXA_SESSION_BASE_SHA=${FXA_SESSION_BASE_SHA} >> fxa-agent-bot/.env.devhost"
+          # FXA_SESSION_OPEN=1 vm.sh dev: the dev bot's Claude sessions keep one open process.
+          [ "${FXA_SESSION_OPEN:-}" = 1 ] && echo "echo FXA_SESSION_OPEN=1 >> fxa-agent-bot/.env.devhost"
           # FXA_FC_HOST=<ip> vm.sh dev: the dev bot's sessions run as Firecracker slots on that host.
           [[ "${FXA_FC_HOST:-}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && echo "echo FXA_FC_HOST=${FXA_FC_HOST} >> fxa-agent-bot/.env.devhost"
           # FXA_CORE_IMAGE_TEAMS=<team>,<team> vm.sh dev: the dev bot boots those teams from their core-based image.
