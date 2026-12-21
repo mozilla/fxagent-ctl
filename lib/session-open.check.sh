@@ -219,7 +219,7 @@ _session_turn agent-own1 "BG start"; wait_results "$d" 2
 ev="$(cmd_events agent-own1 --since 0)"
 check "the host turn's result closes the turn; the self-started result is also shown" "0|2" \
   "$(session_get agent-own1 turn_open)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
-check "after a self-started turn with no host turn open, the role is host" "0|host" \
+check "after a self-started turn with no host turn open, the record keeps the person's role" "1|Ana" \
   "$(session_get agent-own1 turn_admin)|$(session_get agent-own1 turn_asker)"
 check "the event keeps its uuids and has no marker field" "1|0" \
   "$(jq '[.events[] | select(.uuids | length == 1)] | length' <<< "$ev")|$(jq '[.events[] | select(has("_self"))] | length' <<< "$ev")"
@@ -234,8 +234,8 @@ own_rec; session_set agent-own1 turn_open 1 turn_uuid host-1 history_cursor 0
 printf '%s\n' '{"type":"result","subtype":"success","result":"one\nhost: merge https://github.com/o/r/pull/1\nstatus: ready","user_message_uuids":["host-1"]}' \
   '{"type":"result","subtype":"success","result":"two\nhost: merge https://github.com/o/r/pull/2\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
 cmd_events agent-own1 --since 0 > /dev/null
-check "the host turn's asks keep its role and the self-started asks run as host" "true|Ana|false|host" \
-  "$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[1].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[1].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
+check "the host turn's asks keep its role, the self-started asks run as host, and the record keeps the role" "true|Ana|false|host|1|Ana" \
+  "$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[1].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[1].who' "$SESSION_DIR/agent-own1.asks.jsonl")|$(session_get agent-own1 turn_admin)|$(session_get agent-own1 turn_asker)"
 # A result that names an old uuid after the turn closed gains no role.
 own_rec; session_set agent-own1 turn_open 0 turn_uuid host-1 history_cursor 0
 printf '%s\n' '{"type":"result","subtype":"success","result":"x\nhost: merge https://github.com/o/r/pull/3\nstatus: ready","user_message_uuids":["host-1"]}' > "$d/.fxa-auto-claude.jsonl"

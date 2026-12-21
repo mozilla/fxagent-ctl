@@ -29,13 +29,15 @@ _asks_admin_consent() {
   local who; who="$(session_get "$1" turn_asker)"; session_set "$1" checkout_admin "${who:-admin}"
 }
 
-# asks_take <key> <events json>   Queue a turn end's asks, with the role of that turn, for the asks job.
+# asks_take <key> <events json> [<admin 1|0> <asker>]   Queue a turn end's asks, with the role of that turn, for the asks job.
+# A role given here is used as is; without one, the record's turn role is.
 asks_take() {
-  local key="$1" asks f="${SESSION_DIR}/${1}.asks.jsonl"
+  local key="$1" asks f="${SESSION_DIR}/${1}.asks.jsonl" adm="${3:-}" who="${4:-}"
   # A 'target' line is not a host action.
   asks="$(jq -c '[.[] | select(.type == "turn_end" or .type == "question") | (.asks // [])[] | select(test("^target\\s") | not)] | .[0:10]' <<< "$2" 2>/dev/null || echo '[]')"
   [ "$asks" != '[]' ] || return 0
-  jq -nc --argjson a "$asks" --arg adm "$(session_get "$key" turn_admin)" --arg who "$(session_get "$key" turn_asker)" \
+  [ $# -ge 4 ] || { adm="$(session_get "$key" turn_admin)"; who="$(session_get "$key" turn_asker)"; }
+  jq -nc --argjson a "$asks" --arg adm "$adm" --arg who "$who" \
     --argjson turn "$(words_turn "$key")" '{at: now, admin: ($adm == "1"), who: $who, turn: $turn, asks: $a}' >> "$f"
   # A plain command with &, never "a || b &": that subshell keeps the caller's stdio open, so the bot's call waits for the job.
   [ -n "${_ASKS_NO_JOB:-}" ] || _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session asks "$key"

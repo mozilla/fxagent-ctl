@@ -3235,11 +3235,11 @@ cmd_events() {
             while IFS= read -r t; do _session_history_add "$key" agent "$(jq -r . <<< "$t")"; done
           if [ "$isopen" = 1 ]; then
             # A self-started result is no person's turn: no card expires, and its asks run as host once no host turn is open.
+            # The role goes as arguments: the record's role belongs to the person's turn, which a steer may set meanwhile.
             local own; own="$(jq -c 'map(select(._self | not))' <<< "$events")"
             asks_cards_expire "$key" "$own"; asks_take "$key" "$own"
             if [ "$(session_get "$key" turn_open)" != 1 ] && jq -e 'any(._self)' <<< "$events" >/dev/null; then
-              session_set "$key" turn_admin 0 turn_asker host
-              asks_take "$key" "$(jq -c 'map(select(._self))' <<< "$events")"
+              asks_take "$key" "$(jq -c 'map(select(._self))' <<< "$events")" 0 host
             fi
           else
             asks_cards_expire "$key" "$events"
