@@ -291,10 +291,10 @@ own_rec; session_set agent-own1 turn_open 0 turn_uuid old-1 history_cursor 0; : 
 _session_turn agent-own1 "fast"
 check "a result in before the send returns closes the host's turn and its asks keep the person's role" "0|1|true|Ana" \
   "$(session_get agent-own1 turn_open)|$(jq '[.events[] | select(.type == "turn_end")] | length' "$T/fastev")|$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
-runtime_send() { return 1; }
-session_set agent-own1 turn_open 0 turn_uuid old-1 turn_started 5 handoff ""
-check "a failed send leaves the turn closed with the old uuid" "1|0|old-1|5" \
-  "$(_session_turn agent-own1 "lost" >/dev/null 2>&1; echo $?)|$(session_get agent-own1 turn_open)|$(session_get agent-own1 turn_uuid)|$(session_get agent-own1 turn_started)"
+runtime_send() { session_get agent-own1 turns > "$T/turns-seen"; return 1; }
+session_set agent-own1 turn_open 0 turn_uuid old-1 turn_started 5 handoff "" turns 4
+check "a failed send leaves the turn closed with the old uuid and count" "1|0|old-1|5|4|5" \
+  "$(_session_turn agent-own1 "lost" >/dev/null 2>&1; echo $?)|$(session_get agent-own1 turn_open)|$(session_get agent-own1 turn_uuid)|$(session_get agent-own1 turn_started)|$(session_get agent-own1 turns)|$(cat "$T/turns-seen")"
 session_set agent-own1 quiet_uuid q-old handoff done handoff_at 9
 check "a failed quiet send leaves the handoff as it was" "1|q-old|done|9" \
   "$(_session_turn agent-own1 "notes" quiet >/dev/null 2>&1; echo $?)|$(session_get agent-own1 quiet_uuid)|$(session_get agent-own1 handoff)|$(session_get agent-own1 handoff_at)"

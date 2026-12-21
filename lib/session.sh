@@ -748,13 +748,12 @@ _session_turn() {
     printf '%s' "$msg" > "${tmp}/.msg"
     sent="$(_session_uuid)"; [[ "$sent" =~ $_SESSION_UUID_RE ]] || { rm -rf "$tmp"; return 1; }
     # The record names the turn before the line goes out: the poll takes no lock and may read the result at once.
-    local fl="turn_uuid turn_open turn_started handoff" back=() fld; [ -n "$quiet" ] && fl="quiet_uuid handoff handoff_at"
+    local fl="turn_uuid turn_open turn_started handoff turns" back=() fld; [ -n "$quiet" ] && fl="quiet_uuid handoff handoff_at"
     for fld in $fl; do back+=("$fld" "$(session_get "$key" "$fld")"); done
     if [ -n "$quiet" ]; then session_set "$key" quiet_uuid "$sent" handoff running handoff_at "$(date +%s)"
-    else session_set "$key" turn_uuid "$sent" turn_open 1 turn_started "$(date +%s)" handoff ""; fi
+    else session_set "$key" turn_uuid "$sent" turn_open 1 turn_started "$(date +%s)" handoff "" turns "$(( $(session_get "$key" turns || echo 0) + 1 ))"; fi
     runtime_send "$key" "${tmp}/.msg" "$sent" || { session_set "$key" "${back[@]}"; rm -rf "$tmp"; return 1; }
     rm -rf "$tmp"
-    [ -n "$quiet" ] || session_set "$key" turns "$(( $(session_get "$key" turns || echo 0) + 1 ))"
     return 0
   fi
   # Every exit below removes $tmp: it holds a copy of the Claude credential.
@@ -1432,8 +1431,8 @@ _session_cap() {
 # A Slack session's claude also streams its text as it writes (partial messages). Those lines go to
 # .fxa-auto-stream.jsonl, which the watch reads for the bot; the transcript holds no partial line.
 # Each result empties the stream file: an open process never restarts it between turns.
-# mawk holds piped input in a block buffer, so on mawk the split reads each line at once.
 # No single quotes: the steer script runs inside a bash -c '...'.
+# mawk holds piped input in a block buffer, so on mawk the split reads each line at once.
 _SESSION_CLAUDE_PARTIAL=' --include-partial-messages'
 _SESSION_CLAUDE_SPLIT='awk -v s=/workspace/.fxa-auto-stream.jsonl -v t=/workspace/.fxa-auto-claude.jsonl $(awk -W version </dev/null 2>&1 | grep -q "^mawk" && echo "-W interactive") "/^[{]\"type\":\"stream_event\"/ { print >> s; fflush(s); next } { print >> t; fflush(t); print; fflush(); if (/^[{]\"type\":\"result\"/) { close(s); printf \"\" > s; close(s) } }"'
 # The split's command line; the brackets keep pgrep from matching its own.
