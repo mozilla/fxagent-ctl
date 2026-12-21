@@ -1419,6 +1419,25 @@ _session_open() {
   [ "$(session_get "$1" proc)" = open ]
 }
 
+# _session_open_own <key> <events json>   Open process only: match each turn end to the turn the host started. Prints the events.
+# A quiet result goes (handoff done). An empty abort goes. A result that names the host's open turn (no uuid: the boot) is
+# that turn's. Any other result is self-started: it gets _self true, and its asks go while a host turn is open.
+# Only an open turn counts, so a later result that names an old uuid is self-started too and gains no role.
+_session_open_own() {
+  local key="$1" tu qu open out
+  tu="$(session_get "$key" turn_uuid)"; qu="$(session_get "$key" quiet_uuid)"; open="$(session_get "$key" turn_open)"
+  out="$(jq -c --arg t "${tu:-boot}" --arg q "$qu" --argjson open "$([ "$open" = 1 ] && echo 1 || echo 0)" '
+    reduce .[] as $e ({o: [], open: $open, quiet: false};
+      if ($e.type != "turn_end" and $e.type != "question") then .o += [$e]
+      elif $q != "" and (($e.uuids // []) | any(. == $q)) then .quiet = true
+      elif ($e.aborted and (($e.text // "") == "")) then .
+      elif .open == 1 and (($e.uuids // []) | any(. == $t)) then .open = 0 | .o += [$e]
+      elif .open == 1 then .o += [($e | del(.asks)) + {_self: true}]
+      else .o += [$e + {_self: true}] end)' <<< "$2")" || { printf '%s\n' "$2"; return 0; }
+  [ "$(jq -r .quiet <<< "$out")" = true ] && session_set "$key" handoff done quiet_uuid ""
+  jq -c .o <<< "$out"
+}
+
 # _session_boot_label <log line>   One boot log line → its step in plain words, or nothing.
 _session_boot_label() {
   case "$1" in
@@ -1507,7 +1526,8 @@ _session_parse() {
   # Claude ends a turn with one result event. Codex sends its message (say) and
   # the turn end (turn_done) separately; _session_fold joins them.
   jq -R -c "${_SESSION_FIN_JQ} fromjson? |
-    if .type == \"result\" then fin(capped(.result // \"\"))
+    if .type == \"result\" then fin(capped(.result // \"\")) + {uuids: (.user_message_uuids // [])}
+      + (if .subtype == \"error_during_execution\" then {aborted: true} else {} end)
     elif .type == \"system\" and .subtype == \"init\" then {type: \"init\", session_id: .session_id}
     elif .type == \"thread.started\" then {type: \"init\", session_id: .thread_id}
     elif .type == \"item.completed\" and .item.type == \"agent_message\" then {type: \"say\", text: (.item.text // \"\")}

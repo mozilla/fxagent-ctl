@@ -192,4 +192,64 @@ check "a failed side-file transfer returns 1 and sends no line" "1|$n|7" \
   "$(_session_turn agent-open1 "see https://circleci.com/x" >/dev/null 2>&1; echo $?)|$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')|$(session_get agent-open1 turns)"
 check "the side-file call only unpacks and starts nothing" "1|0" \
   "$(grep -c 'tar -xf -' "$T/vmargs")|$(grep -c 'nohup\|steer.sh' "$T/vmargs")"
+
+# Each result is matched to the turn the host started.
+kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/turn/" 2>/dev/null
+d="$tmp/own"; mkdir -p "$d"; fake_start "$d"
+export _ASKS_NO_JOB=1
+vm_exec_as_agent() { printf '@@run 1\n'; cat "$d/.fxa-auto-claude.jsonl"; }
+_session_end_facts() { printf '\t\n'; }
+_session_sh_in() { bash -c "${4//\/workspace/$d}"; }
+vm_exec() { cat > /dev/null; }
+own_rec() { printf '{"key":"agent-own1","state":"active","runtime":"claude","proc":"open","turns":"1","claude_session_id":"fake-sid-0001","turn_admin":"1","turn_asker":"Ana"}\n' > "$SESSION_DIR/agent-own1.json"; rm -f "$SESSION_DIR"/agent-own1.asks.jsonl*; }
+own_rec
+_session_turn agent-own1 "BG start"; wait_results "$d" 2
+ev="$(cmd_events agent-own1 --since 0)"
+check "the host turn's result closes the turn; the self-started result is also shown" "0|2" \
+  "$(session_get agent-own1 turn_open)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
+check "after a self-started turn with no host turn open, the role is host" "0|host" \
+  "$(session_get agent-own1 turn_admin)|$(session_get agent-own1 turn_asker)"
+check "the event keeps its uuids and has no marker field" "1|0" \
+  "$(jq '[.events[] | select(.uuids | length == 1)] | length' <<< "$ev")|$(jq '[.events[] | select(has("_self"))] | length' <<< "$ev")"
+# A self-started result while a host turn is open: it does not close the turn and loses its asks; the text stays.
+own_rec; session_set agent-own1 turn_open 1 turn_uuid host-1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"bg note\nhost: merge https://github.com/o/r/pull/1\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
+ev="$(cmd_events agent-own1 --since 0)"
+check "a self-started result while a host turn is open keeps the turn, the role and the text, and loses its asks" "1|1|Ana|bg note|0" \
+  "$(session_get agent-own1 turn_open)|$(session_get agent-own1 turn_admin)|$(session_get agent-own1 turn_asker)|$(jq -r '.events[0].text' <<< "$ev")|$(cat "$SESSION_DIR/agent-own1.asks.jsonl" 2>/dev/null | wc -l | tr -d ' ')"
+# A host turn's result and a later self-started one: each group of asks gets its own role.
+own_rec; session_set agent-own1 turn_open 1 turn_uuid host-1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"one\nhost: merge https://github.com/o/r/pull/1\nstatus: ready","user_message_uuids":["host-1"]}' \
+  '{"type":"result","subtype":"success","result":"two\nhost: merge https://github.com/o/r/pull/2\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
+cmd_events agent-own1 --since 0 > /dev/null
+check "the host turn's asks keep its role and the self-started asks run as host" "true|Ana|false|host" \
+  "$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[1].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[1].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
+# A result that names an old uuid after the turn closed gains no role.
+own_rec; session_set agent-own1 turn_open 0 turn_uuid host-1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"x\nhost: merge https://github.com/o/r/pull/3\nstatus: ready","user_message_uuids":["host-1"]}' > "$d/.fxa-auto-claude.jsonl"
+cmd_events agent-own1 --since 0 > /dev/null
+check "a result for an old uuid after the turn closed runs as host" "false|host" \
+  "$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
+# An empty turn_uuid is the boot turn.
+own_rec; session_set agent-own1 turn_open 1 turn_uuid "" history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"hi","user_message_uuids":["boot"]}' > "$d/.fxa-auto-claude.jsonl"
+cmd_events agent-own1 --since 0 > /dev/null
+check "the boot line's result closes the boot turn" "0|Ana" "$(session_get agent-own1 turn_open)|$(session_get agent-own1 turn_asker)"
+# A quiet result gives no event.
+own_rec; session_set agent-own1 turn_open 0 quiet_uuid q-1 handoff running history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"notes\nstatus: ready","user_message_uuids":["q-1"]}' > "$d/.fxa-auto-claude.jsonl"
+ev="$(cmd_events agent-own1 --since 0)"
+check "a quiet result gives no event, sets handoff done, clears the uuid" "0|done|" \
+  "$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")|$(session_get agent-own1 handoff)|$(session_get agent-own1 quiet_uuid)"
+# An aborted result with no text gives no event.
+own_rec; session_set agent-own1 turn_open 0 turn_uuid host-1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","user_message_uuids":["host-1"]}' > "$d/.fxa-auto-claude.jsonl"
+ev="$(cmd_events agent-own1 --since 0)"
+check "an aborted result with no text gives no event" "0" "$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
+# A session without proc open keeps today's path: no uuid match, the result closes the turn.
+own_rec; session_set agent-own1 proc "" turn_open 1 history_cursor 0
+printf '%s\n' '{"type":"result","subtype":"success","result":"plain\nhost: merge https://github.com/o/r/pull/4\nstatus: ready","user_message_uuids":[]}' > "$d/.fxa-auto-claude.jsonl"
+cmd_events agent-own1 --since 0 > /dev/null
+check "a legacy session's result closes the turn and its asks keep the person's role" "0|true|Ana" \
+  "$(session_get agent-own1 turn_open)|$(jq -rs '.[0].admin' "$SESSION_DIR/agent-own1.asks.jsonl")|$(jq -rs '.[0].who' "$SESSION_DIR/agent-own1.asks.jsonl")"
 exit "$fail"
