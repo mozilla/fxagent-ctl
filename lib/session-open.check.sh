@@ -445,4 +445,45 @@ kill_sh; session_set agent-int1 proc "" turn_open 1 turn_started "$(date +%s)"; 
 out="$(session_interrupt agent-int1)"
 check "a legacy session is killed as before and gets no control line" "agent-int1 interrupted|yes|$n|0" \
   "$out|$([ -e "$T/pkills" ] && echo yes)|$(wc -l < "$x/.fxa-in.jsonl" | tr -d ' ')|$(session_get agent-int1 turn_open)"
+# A stop or a pause ends the open process before the save.
+kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/int/" 2>/dev/null
+e="$tmp/end"; mkdir -p "$e/home"; d="$e"; fake_start "$e"
+# The runner shell: pkill and pgrep are functions that reach only this check's feeder and fake.
+END_KEEP=""
+end_sh() { local fp sc; fp="$(pgrep -f "tail .*-f $e/" | head -1)"; sc="${2//\/workspace/$e}"; sc="${sc//\/home\/agent/$e/home}"
+  bash -c "pkill() { echo \"\$*\" >> $T/epkills; case \"\$*\" in *KILL*) kill -KILL $fake_pid;; *tail*) [ -n \"$END_KEEP\" ] || kill $fp;; esac; }; pgrep() { kill -0 $fake_pid 2>/dev/null; }; $sc"; }
+_session_sh() { end_sh "$@"; }
+_session_sh_in() { bash -c "${4//\/workspace/$e}"; }
+end_rec() { printf '{"key":"agent-end1","state":"active","runtime":"claude","proc":"open","turns":"1","claude_session_id":"fake-sid-0001","history_cursor":"0"}\n' > "$SESSION_DIR/agent-end1.json"; }
+end_rec; echo secret > "$e/home/.fxa-key"; rm -f "$T/epkills"
+_session_turn agent-end1 "SLOW very long"; sleep 0.3; session_set agent-end1 state stopped; t0=$(date +%s)
+out="$(_session_open_end agent-end1; echo "rc=$?")"
+check "end stops the process within the limit, with a turn open" "down|1" \
+  "$(kill -0 "$fake_pid" 2>/dev/null && echo up || echo down)|$([ $(( $(date +%s) - t0 )) -le 16 ] && echo 1)"
+check "end returns 0 and prints nothing" "rc=0" "$out"
+check "the transcript ends with whole lines" "1" "$(tail -c 1 "$e/.fxa-auto-claude.jsonl" | wc -l | tr -d ' ')"
+check "the key file is gone, and the feeder pattern is the bracket form" "no|1" \
+  "$([ -e "$e/home/.fxa-key" ] && echo yes || echo no)|$(grep -cF "tail -n [+0-9]* -f $e/[.]fxa-in.jsonl" "$T/epkills")"
+# A process that outlives the feeder is killed after the wait.
+fake_start "$e"; END_KEEP=1; rm -f "$T/epkills"; echo secret > "$e/home/.fxa-key"; t0=$(date +%s)
+_session_open_end agent-end1
+check "a process that stays after the feeder is killed after 15 s, and the key file goes" "down|1|1|no" \
+  "$(kill -0 "$fake_pid" 2>/dev/null && echo up || echo down)|$([ $(( $(date +%s) - t0 )) -ge 15 ] && echo 1)|$(grep -c -- '-KILL' "$T/epkills")|$([ -e "$e/home/.fxa-key" ] && echo yes || echo no)"
+END_KEEP=""; pkill -f "tail .*-f $e/" 2>/dev/null
+# A legacy record makes no runner call; an unreachable runner does not fail the caller.
+rm -f "$T/endcalls"; _session_sh() { echo sh >> "$T/endcalls"; }; _session_sh_in() { echo sh_in >> "$T/endcalls"; }
+session_set agent-end1 proc ""; _session_open_end agent-end1
+check "a legacy record makes no runner call" "no" "$([ -e "$T/endcalls" ] && echo yes || echo no)"
+session_set agent-end1 proc open turn_open 1; _session_sh() { return 255; }; _session_sh_in() { cat > /dev/null; return 255; }
+out="$(_session_open_end agent-end1 2>&1; echo "rc=$?")"
+check "a runner that cannot be reached: end returns 0 and prints nothing" "rc=0" "$out"
+# session_stop and session_pause: the end comes after the state is stopped and before the save.
+_session_usage_close() { :; }; _session_desktop_close() { :; }
+_session_open_end() { echo "end:$(session_get "$1" state)" >> "$T/order"; }
+_session_save() { echo save >> "$T/order"; }; agent_stop() { echo stop >> "$T/order"; }
+end_rec; rm -f "$T/order"; session_stop agent-end1 > /dev/null
+check "session_stop ends the process once the state is stopped, before the save" "end:stopped|save|stop" "$(paste -sd'|' "$T/order")"
+end_rec; session_set agent-end1 turn_open 0; rm -f "$T/order"; out="$(session_pause agent-end1)"
+check "session_pause ends the process while the state is stopped, then sets paused" "end:stopped|save|stop|paused|paused agent-end1" \
+  "$(paste -sd'|' "$T/order")|$(session_get agent-end1 state)|$out"
 exit "$fail"

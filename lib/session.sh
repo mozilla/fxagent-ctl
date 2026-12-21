@@ -1456,6 +1456,21 @@ _session_open_restart() {
   esac
 }
 
+# _session_open_end <key>   Open process only: end claude before a save, so no write is half done.
+# It never fails the caller. Killing the feeder closes claude's stdin, so a healthy process exits by itself.
+_session_open_end() {
+  local key="$1" name
+  _session_open "$key" || return 0
+  name="$(worktree_branch_for "$key" 2>/dev/null)" || true
+  if [ "$(session_get "$key" turn_open)" = 1 ]; then FXA_INTERRUPT_WAIT=5 runtime_interrupt "$key" >/dev/null 2>&1 || true; fi
+  # The bracket in the pkill pattern keeps it from matching this script's own command line.
+  _session_sh "$name" "pkill -f 'tail -n [+0-9]* -f /workspace/[.]fxa-in.jsonl'
+    for i in \$(seq 15); do pgrep -f '^claude -p' >/dev/null || break; sleep 1; done
+    pkill -KILL -f '^claude -p'
+    rm -f /home/agent/.fxa-key" >/dev/null 2>&1 || true
+  return 0
+}
+
 # _session_open_own <key> <events json>   Open process only: match each turn end to the turn the host started. Prints the events.
 # A quiet result goes (handoff done). An empty abort goes. A result that names the host's open turn (no uuid: the boot) is
 # that turn's. Any other result is self-started: it gets _self true, and its asks go while a host turn is open.
@@ -2414,6 +2429,7 @@ session_stop() {
   _session_usage_close "$key" "${2:-stopped}"
   # First, so a boot still in progress sees it and takes its own runner down.
   session_set "$key" state stopped
+  _session_open_end "$key"
   _session_save "$key"
   _session_desktop_close "$key"
   # No runner yet (still booting) is fine. runner_left is set before the delete and cleared after it: a stop
