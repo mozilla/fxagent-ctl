@@ -55,17 +55,22 @@ class Proc:
         self.inp = os.path.join(self.dir, 'in.jsonl')
         open(self.inp, 'w').close()
         self.feed = subprocess.Popen(['tail', '-n', '+1', '-f', self.inp], stdout=subprocess.PIPE)
+        self.p = None
         PROCS.append(self)
+        # Production differs in three ways, all on purpose: the full tool list (these cases need only Bash),
+        # no isolation flags (they keep the user's hooks, MCP servers and settings out of the check),
+        # and the apiKeyHelper only in its own case (a login-only machine has no key to point it at).
         cmd = [CLAUDE, '-p', '--model', MODEL, '--input-format', 'stream-json', '--output-format', 'stream-json',
-               '--verbose', '--replay-user-messages', '--setting-sources', 'project', '--strict-mcp-config',
-               '--tools', tools, '--permission-mode', 'bypassPermissions']
+               '--verbose', '--replay-user-messages', '--include-partial-messages', '--setting-sources', 'project',
+               '--strict-mcp-config', '--tools', tools, '--permission-mode', 'bypassPermissions']
         if settings:
             cmd += ['--settings', settings]
         self.p = subprocess.Popen(cmd, cwd=self.dir, env=child_env(drop_key), stdin=self.feed.stdout,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         self.feed.stdout.close()
         self.ev, self.cv = [], threading.Condition()
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self):
         for line in self.p.stdout:
@@ -90,16 +95,22 @@ class Proc:
                     if pred(self.ev[i][1]):
                         return i
                     i += 1
-                if time.time() > end:
+                # The process is gone and its output is read: nothing more will come.
+                if time.time() > end or not self.reader.is_alive():
                     return None
                 self.cv.wait(0.2)
+
+    def last_line(self):
+        raw = [o.get('line') for _, o in self.ev if o.get('type') == 'raw']
+        return raw[-1] if raw else None
 
     def turn(self, text, to=90):
         """Send one user message. Return (uuid, start index, result event, seconds)."""
         u = str(uuid.uuid4())
         t, s = self.send(user_line(text, u))
         i = self.wait(is_result, s, to)
-        check(i is not None, 'no result within %ds for %r' % (to, text[:40]))
+        check(i is not None, 'no result for %r (process %s, last raw output: %s)' % (
+            text[:40], 'alive' if self.alive() else 'exited %s' % self.p.poll(), self.last_line()))
         return u, s, self.ev[i][1], self.ev[i][0] - t
 
     def alive(self):
@@ -107,6 +118,8 @@ class Proc:
 
     def stop(self):
         for pr, group in ((self.p, True), (self.feed, False)):
+            if pr is None:
+                continue
             try:
                 os.killpg(pr.pid, signal.SIGKILL) if group else pr.kill()
             except OSError:
@@ -192,8 +205,8 @@ def c_interrupt(S):
     check(u in (uuids(r) or []), 'user_message_uuids %r does not name the interrupted message' % uuids(r))
     time.sleep(2)
     check(p.alive(), 'the process exited after the interrupt')
-    _, _, nr, _ = p.turn('Reply only: next')
-    check(nr.get('subtype') == 'success', 'the next message got %r' % nr.get('subtype'))
+    nu, _, nr, _ = p.turn('Reply only: next')
+    check(nr.get('subtype') == 'success' and uuids(nr) == [nu], 'the next message got %r naming %r' % (nr.get('subtype'), uuids(nr)))
     return 'result after %.2fs, subtype=%s is_error=%s result_len=%d' % (dt, r.get('subtype'), r.get('is_error'), len(r.get('result') or ''))
 
 
@@ -206,8 +219,8 @@ def c_idle_interrupt(S):
     kinds = sorted(set(o.get('type', '?') + ('/' + o['subtype'] if o.get('subtype') else '') for o in new))
     check(p.alive(), 'the process exited on an idle interrupt')
     check(not any(is_result(o) for o in new), 'an idle interrupt wrote a result')
-    _, _, r, _ = p.turn('Reply only: after')
-    check(r.get('subtype') == 'success', 'the next message got %r' % r.get('subtype'))
+    u, _, r, _ = p.turn('Reply only: after')
+    check(r.get('subtype') == 'success' and uuids(r) == [u], 'the next message got %r naming %r' % (r.get('subtype'), uuids(r)))
     return 'alive, no result, wrote: %s' % (', '.join(kinds) or 'nothing')
 
 
@@ -215,10 +228,11 @@ def c_idle_interrupt(S):
 
 def c_self_started(S):
     p = S['bg'] = Proc(tools='Bash,Monitor,TaskStop')
-    u, s, r, _ = p.turn('Run this bash command with run_in_background true: sleep 8; echo BGDONE. Reply only started. When it later ends, reply only: saw BGDONE.')
+    u, s, _, _ = p.turn('Run this bash command with run_in_background true: sleep 8; echo BGDONE. Reply only started. When it later ends, reply only: saw BGDONE.')
     n = len(p.ev)
     i = p.wait(is_result, n, 60); check(i is not None, 'no self-started turn after the background command')
     r2 = p.ev[i][1]
+    check('BGDONE' in (r2.get('result') or ''), 'the second result is not the background command\'s: %r' % (r2.get('result') or '')[:60])
     ids = uuids(r2)
     check(ids in (None, []), 'self-started result names %r, want none' % ids)
     check(u not in (ids or []), 'self-started result names the earlier host uuid')
@@ -253,6 +267,10 @@ def c_api_key_helper(S):
     _, _, r, _ = p.turn('Reply only: ok')
     os.unlink(f)
     check(r.get('subtype') == 'success' and (r.get('result') or '').strip(), 'the helper turn got %r' % r.get('subtype'))
+    # A login would answer too: apiKeySource shows which credential the process used ("none" is the login).
+    src = next((o.get('apiKeySource') for _, o in p.ev if o.get('subtype') == 'init'), None)
+    check(src not in (None, 'none'), 'init apiKeySource is %r: the helper was not used' % src)
+    return 'apiKeySource %s' % src
 
 
 CASES = [
