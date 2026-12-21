@@ -26,11 +26,31 @@ runtime_write_prompt() {
   local prompt="$1" workspace_dir="$2"
   local effort=""
   [ -n "${FXA_AGENT_EFFORT-medium}" ] && effort=" --effort ${FXA_AGENT_EFFORT-medium}"
-  printf '%s\n' "$prompt" | slot_write "${workspace_dir}/.fxa-auto-prompt.txt"
+  local open=""; [ "${FXA_SESSION_MODE:-}" = 1 ] && [ "${FXA_SESSION_OPEN:-}" = 1 ] && open=1
+  [ -n "$open" ] || printf '%s\n' "$prompt" | slot_write "${workspace_dir}/.fxa-auto-prompt.txt"
   local partial="" out="tee -a /workspace/.fxa-auto-claude.jsonl"
   [ "${FXA_SESSION_MODE:-}" = 1 ] && { partial="$_SESSION_CLAUDE_PARTIAL"; out=": > /workspace/.fxa-auto-stream.jsonl; ${_SESSION_CLAUDE_SPLIT}"; }
   # A team stack: each repo's CLAUDE.md, rules, skills and agents load.
   local trees; trees="$({ trees_claude_flags "$(cat "${workspace_dir}/.fxa-trees-untrusted" 2>/dev/null)" < "${workspace_dir}/.fxa-trees.tsv"; } 2>/dev/null || true)"
+  if [ -n "$open" ]; then
+    # One process for the session: the host appends jq-built lines to the input file. The key
+    # moves to a file the helper reads, so it is not in the environment of the agent's tools.
+    jq -nc --arg p "$prompt" '{type:"user",uuid:"boot",message:{role:"user",content:$p}}' | slot_write "${workspace_dir}/.fxa-in.jsonl"
+    slot_write "${workspace_dir}/.fxa-auto-launch.sh" <<LAUNCH
+test -f /workspace/.fxa-auto-token && source /workspace/.fxa-auto-token && rm -f /workspace/.fxa-auto-token
+[ -n "\${ANTHROPIC_API_KEY:-}" ] && { ( umask 077; printf '%s\n' "\$ANTHROPIC_API_KEY" > /home/agent/.fxa-key ); unset ANTHROPIC_API_KEY; }
+source /etc/agent-env.sh
+${_MCP_LAUNCH_SNIPPET}
+cd /workspace
+${trees:+export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1}
+# An id restarts the process after a crash: resume it, and skip the lines it already answered.
+if [ -n "\${1:-}" ]; then n=0; r="--resume \$1"; else n=+1; r="${FXA_CLAUDE_RESUME:+--resume ${FXA_CLAUDE_RESUME}}"; fi
+tail -n "\$n" -f /workspace/.fxa-in.jsonl | claude -p --input-format stream-json --replay-user-messages --settings '{"apiKeyHelper":"cat /home/agent/.fxa-key"}' \$r${_CLAUDE_TOOLS_FLAG} --permission-mode bypassPermissions${_MCP_CLAUDE_FLAGS}${trees} \\
+  --model ${FXA_AGENT_MODEL:-claude-opus-5-5}${effort} --output-format stream-json --verbose${partial} 2>&1 \\
+  | { ${out}; }
+LAUNCH
+    return 0
+  fi
   slot_write "${workspace_dir}/.fxa-auto-launch.sh" <<LAUNCH
 test -f /workspace/.fxa-auto-token && source /workspace/.fxa-auto-token && rm -f /workspace/.fxa-auto-token
 source /etc/agent-env.sh

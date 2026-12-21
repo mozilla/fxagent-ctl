@@ -1380,9 +1380,15 @@ _session_cap() {
 
 # A Slack session's claude also streams its text as it writes (partial messages). Those lines go to
 # .fxa-auto-stream.jsonl, which the watch reads for the bot; the transcript holds no partial line.
+# Each result empties the stream file: an open process never restarts it between turns.
 # No single quotes: the steer script runs inside a bash -c '...'.
 _SESSION_CLAUDE_PARTIAL=' --include-partial-messages'
-_SESSION_CLAUDE_SPLIT='awk -v s=/workspace/.fxa-auto-stream.jsonl -v t=/workspace/.fxa-auto-claude.jsonl "/^[{]\"type\":\"stream_event\"/ { print >> s; fflush(s); next } { print >> t; fflush(t); print; fflush() }"'
+_SESSION_CLAUDE_SPLIT='awk -v s=/workspace/.fxa-auto-stream.jsonl -v t=/workspace/.fxa-auto-claude.jsonl "/^[{]\"type\":\"stream_event\"/ { print >> s; fflush(s); next } { print >> t; fflush(t); print; fflush(); if (/^[{]\"type\":\"result\"/) { close(s); printf \"\" > s; close(s) } }"'
+
+# _session_open <key>   Succeeds when the session keeps one open claude process.
+_session_open() {
+  [ "$(session_get "$1" proc)" = open ]
+}
 
 # _session_boot_label <log line>   One boot log line → its step in plain words, or nothing.
 _session_boot_label() {

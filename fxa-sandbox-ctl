@@ -2795,6 +2795,8 @@ _cmd_session_boot() {
   own="$(session_get "$key" agent_effort)"
   if [ -n "$own" ]; then if [ "$FXA_AGENT_RUNTIME" = codex ]; then export FXA_CODEX_EFFORT="$own"; else export FXA_AGENT_EFFORT="$own"; fi; fi
   export FXA_SESSION_MODE=1 # Codex: stream JSON events into the transcript
+  # An open session keeps one claude process; Codex never does.
+  if [ "${FXA_SESSION_OPEN:-}" = 1 ] && [ "$FXA_AGENT_RUNTIME" != codex ]; then session_set "$key" proc open; else export FXA_SESSION_OPEN=""; fi
   export _FXA_SESSION_MCP="$(session_get "$key" mcp)" # a session's own; a fix run's are CI only
   # A fix run reads only its work repos, as a pipeline run does.
   [ -z "$(session_get "$key" fix_pr)" ] || export _FXA_MCP_WORK_ONLY=1
