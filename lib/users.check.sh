@@ -43,7 +43,7 @@ check "a team admin cannot change a user" "1" "$(FXA_TEAM_ROLE=team py set a@exa
 echo '{"slack": "UAAAAAAA1"}' > "$tmp/same.json"
 check "two users cannot share a Slack user" "ERROR: another user has that Slack user or GitHub login" "$(py set z@example.com "$tmp/same.json" 2>&1)"
 echo '{"roles": ["platform_admin"]}' > "$tmp/pa.json"
-check "platform admin is not a stored role" "1" "$(py set a@example.com "$tmp/pa.json" >/dev/null 2>&1; echo $?)"
+check "a user has no global role: platform admin comes from TEAM_ADMINS" "1" "$(py set a@example.com "$tmp/pa.json" >/dev/null 2>&1; echo $?)"
 check "list joins each user with their team roles" '{"one":["admin"],"two":["start"]}|true' \
   "$(py list "$FXA_TEAMS_DIR" | jq -c '.[] | select(.email == "a@example.com") | .teams, .known' | paste -sd'|' -)"
 # cmd_users set: a disabled user's live sessions stop, and the index loses their roles.

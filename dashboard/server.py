@@ -615,7 +615,7 @@ def users_for(user, rows):
     for r in rows if isinstance(rows, list) else []:
         teams = {t: v for t, v in (r.get("teams") or {}).items() if t in mine}
         if teams:
-            out.append({**r, "teams": teams, "roles": []})
+            out.append({**r, "teams": teams})
     return out
 
 
@@ -1227,7 +1227,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict) or not EMAIL.fullmatch(email):
             self._json(400, {"error": "send {name, github, google, status, roles} for an email, at most 8 KB"})
             return
-        fields = {k: body[k] for k in ("name", "github", "google", "status", "roles") if k in body}
+        fields = {k: body[k] for k in ("name", "github", "google", "status") if k in body}
         if body.get("lookup") is True or email not in team_record.users():
             slack, why = slack_lookup(email)
             if not slack:

@@ -3,7 +3,7 @@
 
   users.py list <teams dir>                  every user and every person a team record names, with their team roles
   users.py backfill <teams dir> [--write]    the users the team records give, and the conflicts; --write adds the clean ones
-  users.py set <email> <fields.json>         add or change a user: name, slack, github, google, status, roles
+  users.py set <email> <fields.json>         add or change a user: name, slack, slack_dev, github, google, status
 
 The actor is FXA_TEAM_ACTOR. Only a platform admin (no FXA_TEAM_ROLE=team) writes. Each changed field gets a
 user_audit row. The caller resolves slack from Slack, never from a client.
@@ -21,7 +21,7 @@ import team_record  # noqa: E402
 EMAIL = team_record.EMAIL
 FIELDS = {"name": re.compile(r"^[^\x00-\x1f]{0,80}$"), "slack": team_record.USER, "slack_dev": team_record.USER, "github": team_record.GH_LOGIN,
           "google": EMAIL, "status": re.compile(r"^(active|disabled)$")}
-ROLES = ("operator", "viewer")
+
 
 
 def db():
@@ -63,13 +63,13 @@ def grants(folder):
 
 def cmd_list(folder):
     g, idents = grants(folder)
-    rows = {r["email"]: dict(r) for r in db().execute("SELECT email, name, slack, slack_dev, github, google, status, roles FROM users")}
+    rows = {r["email"]: dict(r) for r in db().execute("SELECT email, name, slack, slack_dev, github, google, status FROM users")}
     out = []
     for who in sorted(set(rows) | set(g)):
-        u = rows.get(who) or {"email": who if "@" in who else "", "name": "", "status": "", "roles": "[]",
+        u = rows.get(who) or {"email": who if "@" in who else "", "name": "", "status": "",
                                "slack": next((i["slack"] for i in idents.get(who, []) if i["slack"]), None),
                                "github": next((i["github"] for i in idents.get(who, []) if i["github"]), None), "google": None}
-        out.append({**u, "roles": json.loads(u["roles"]), "known": who in rows, "teams": g.get(who, {})})
+        out.append({**u, "known": who in rows, "teams": g.get(who, {})})
     print(json.dumps(out))
 
 
@@ -117,11 +117,7 @@ def save(email, fields):
         raise ValueError(f"not an email: {email[:80]}")
     new = {}
     for k, v in fields.items():
-        if k == "roles":
-            if not isinstance(v, list) or any(r not in ROLES for r in v):
-                raise ValueError(f"roles are a list of {', '.join(ROLES)}")
-            new[k] = json.dumps(sorted(set(v)))
-        elif k in FIELDS:
+        if k in FIELDS:
             if v in (None, ""):
                 new[k] = "" if k == "name" else None
             elif not isinstance(v, str) or not FIELDS[k].fullmatch(v):

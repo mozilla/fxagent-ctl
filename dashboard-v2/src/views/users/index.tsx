@@ -8,10 +8,10 @@ import '../teams/teams.css';
 
 // A user row of /api/users: the users table joined with each team record's people. known: a row of the users table.
 export type User = { email: string; name?: string; slack?: string | null; github?: string | null; google?: string | null;
-  status?: string; roles: string[]; known: boolean; teams: Record<string, string[]> };
+  status?: string; known: boolean; teams: Record<string, string[]> };
 type Audit = { at: number; actor: string; field: string; old: string | null; new: string | null };
 const ROLE_WORD: Record<string, string> = { admin: 'admin', start: 'start', pr: 'PR' };
-const GLOBAL = [['operator', 'Operator'], ['viewer', 'Viewer']] as const;
+
 const userHash = (email: string) => `#users//${encodeURIComponent(email)}`;
 
 function useUsers() {
@@ -50,7 +50,7 @@ export function UserList({ rows }: { rows: User[] }) {
                 <td data-l="Slack user" className="mono">{u.slack || <span className="na">none</span>}</td>
                 <td data-l="GitHub">{u.github || <span className="na">none</span>}</td>
                 <td data-l="Status">{!u.known ? <Tag tone="dim" label="not added" /> : u.status === 'disabled' ? <Tag tone="bad" label="disabled" /> : <Tag tone="ok" label="active" />}
-                  {u.roles.map((r) => <Tag key={r} tone="info" label={r} />)}</td>
+                </td>
                 <td data-l="Teams">{teamChips(u.teams)}</td>
               </tr>
             ))}
@@ -63,7 +63,7 @@ export function UserList({ rows }: { rows: User[] }) {
 }
 
 export function UserPage({ u, admin, reload }: { u: User; admin: boolean; reload: () => Promise<void> }) {
-  const [f, setF] = useState({ name: u.name ?? '', github: u.github ?? '', roles: u.roles });
+  const [f, setF] = useState({ name: u.name ?? '', github: u.github ?? '' });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [log, setLog] = useState<Audit[] | null>(null);
   const [now, setNow] = useState(0);
@@ -97,13 +97,10 @@ export function UserPage({ u, admin, reload }: { u: User; admin: boolean; reload
             <h3>{u.known ? 'Change this user' : 'Add this user'}</h3>
             <label>Name <input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
             <label>GitHub login <input className="input" value={f.github} placeholder="login" onChange={(e) => setF({ ...f, github: e.target.value })} /></label>
-            {GLOBAL.map(([k, w]) => (
-              <label key={k} className="tcheck"><input type="checkbox" checked={f.roles.includes(k)}
-                onChange={(e) => setF({ ...f, roles: e.target.checked ? [...f.roles, k] : f.roles.filter((r) => r !== k) })} /> {w}</label>
-            ))}
+
             <p className="hint">Save looks up the Slack user from the email. The Slack user and GitHub login belong to one person only.</p>
             <div className="row tsave">
-              <button type="button" onClick={() => void save({ name: f.name, github: f.github, roles: f.roles }, 'Saved.')}>{u.known ? 'Save changes' : 'Add user'}</button>
+              <button type="button" onClick={() => void save({ name: f.name, github: f.github }, 'Saved.')}>{u.known ? 'Save changes' : 'Add user'}</button>
               {u.known && <button type="button" onClick={() => void save({ lookup: true }, 'Slack user found again.')}>Find Slack user again</button>}
               {u.known && (off
                 ? <button type="button" onClick={() => void save({ status: 'active' }, 'Enabled. Their team roles are back.')}>Enable</button>

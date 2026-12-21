@@ -7,7 +7,7 @@ cat > "$tmp/ctl" <<EOF
 #!/bin/bash
 printf '%s %s\n' "\${FXA_TEAM_ROLE:-platform}" "\$*" >> "$tmp/args"
 for a in "\$@"; do [ -f "\$a" ] && cat "\$a" > "$tmp/fields"; done
-[ "\$1 \$2" = "users list" ] && echo '[{"email":"a@example.com","roles":["operator"],"teams":{"crew":["admin"],"other":["start"]}},{"email":"b@example.com","roles":[],"teams":{"other":["pr"]}}]'
+[ "\$1 \$2" = "users list" ] && echo '[{"email":"a@example.com","teams":{"crew":["admin"],"other":["start"]}},{"email":"b@example.com","teams":{"other":["pr"]}}]'
 [ "\$1 \$2" = "profile list" ] && echo '[{"profile":"crew"},{"profile":"other"}]'
 [ "\$1 \$2 \$3" = "profile get crew" ] && echo '{"name":"crew","people":[{"email":"crew@example.com","slack":"U1234567","admin":true}]}'
 exit 0
@@ -37,12 +37,12 @@ s, b = call("GET", U, A)
 check("a platform admin reads every user", (200, 2), (s, len(b)))
 s, b = call("GET", U, "crew@example.com")
 check("a team admin reads only the people of their teams, with only those teams, and no global roles",
-      (200, [{"email": "a@example.com", "roles": [], "teams": {"crew": ["admin"]}}]), (s, b))
+      (200, [{"email": "a@example.com", "teams": {"crew": ["admin"]}}]), (s, b))
 check("a person who admins no team cannot read users", 403, call("GET", U, "nobody@example.com")[0])
 check("a team admin cannot write a user", 403, call("POST", U + "/x@example.com", "crew@example.com", {"status": "disabled"})[0])
 server.slack_lookup = lambda e: ("UNEWUSER1", None)
 s, _ = call("POST", U + "/New@Example.com", A, {"name": "New", "slack": "UEVIL0001", "roles": ["operator"]})
-check("a new user's Slack user comes from Slack, never from the client", (200, "platform users set new@example.com", {"name": "New", "roles": ["operator"], "slack": "UNEWUSER1"}),
+check("a new user's Slack user comes from Slack, never from the client, and a role is not saved", (200, "platform users set new@example.com", {"name": "New", "slack": "UNEWUSER1"}),
       (s, last().rsplit(" ", 1)[0], json.load(open(f"{tmp}/fields"))))
 s, _ = call("POST", U + "/known@example.com", A, {"status": "disabled", "slack": "UEVIL0001"})
 check("a known user's change asks Slack nothing and drops a client Slack user", (200, {"status": "disabled"}), (s, json.load(open(f"{tmp}/fields"))))

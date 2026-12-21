@@ -5,7 +5,7 @@ import { format, parse } from '../../router';
 import { UserList, UserPage, type User } from './index';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-const a: User = { email: 'a@example.com', name: 'A', slack: 'U0AAAAAA1', github: 'aa', status: 'active', roles: [], known: true, teams: { crew: ['admin', 'pr'] } };
+const a: User = { email: 'a@example.com', name: 'A', slack: 'U0AAAAAA1', github: 'aa', status: 'active', known: true, teams: { crew: ['admin', 'pr'] } };
 
 test('a user link round-trips through the hash, and a bad one goes to the list', () => {
   const r = parse('#users//a%40example.com');
@@ -14,7 +14,7 @@ test('a user link round-trips through the hash, and a bad one goes to the list',
 });
 
 test('the list shows each person with their status and team roles, and search narrows it', () => {
-  render(<UserList rows={[a, { email: 'b@example.com', roles: [], known: false, teams: {} }]} />);
+  render(<UserList rows={[a, { email: 'b@example.com', known: false, teams: {} }]} />);
   expect(screen.getByText('crew · admin, PR')).toBeTruthy();
   expect(screen.getByText('not added')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Search users'), { target: { value: 'aa' } });
