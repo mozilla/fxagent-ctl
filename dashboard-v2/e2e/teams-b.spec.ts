@@ -93,7 +93,7 @@ test.describe('routines: a dependency PR routine (page-fixture-depfix-routine)',
   const F = fixture('depfix-routine');
   test('The routine page names its model and effort: the defaults', async ({ page }) => {
     await open(page, '#teams/example/routines/1', F, () => ({ body: {} }));
-    await expect(page.getByText('Default (Opus 5.5)')).toBeVisible();
+    await expect(page.getByText('Default (Opus 5.6)')).toBeVisible();
     await expect(page.getByText('Default (Medium)')).toBeVisible();
   });
   test('The routine page names a picked model and effort: Fable 5.2 at high', async ({ page }) => {

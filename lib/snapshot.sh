@@ -343,7 +343,7 @@ _stats_add_rows() {
   # A session goes direct to the API, not through the proxy, and its cost prices every token at the
   # main model, so its spend counts there, as the main agent only.
   # $llm goes in as a file: it can pass the size one argument can hold, and every session row is then lost.
-  sess="$(_session_records | jq -sc --slurpfile L <(printf '%s' "$llm") --arg cm "${FXA_AGENT_MODEL:-claude-opus-5-5}" --arg xm "${FXA_CODEX_MODEL:-gpt-6-astra}" '
+  sess="$(_session_records | jq -sc --slurpfile L <(printf '%s' "$llm") --arg cm "${FXA_AGENT_MODEL:-claude-opus-5-6}" --arg xm "${FXA_CODEX_MODEL:-gpt-6-astra}" '
     $L[0] as $llm |
     def n: if . == null or . == "" then null else (tonumber? // null) end;
     # conv: the first session of a resume chain, so one Slack conversation counts once.
@@ -704,7 +704,7 @@ snapshot_agents_json() {
        infra_hourly_usd: ($mgr + $fc), infra: {manager: $mgr, firecracker_host: $fc, fc_state: $fcs},
        runners: $runners, sessions: $sessions[0], session_cap: '"$(_session_cap)"',
        session_idle_seconds: '"${FXA_SESSION_IDLE_SECONDS:-600}"', session_max_run_seconds: '"${FXA_SESSION_MAX_RUN_SECONDS:-14400}"',
-       session_models: { claude: "'"${FXA_AGENT_MODEL:-claude-opus-5-5}"'", codex: "'"${FXA_CODEX_MODEL:-gpt-6-astra}"'" },
+       session_models: { claude: "'"${FXA_AGENT_MODEL:-claude-opus-5-6}"'", codex: "'"${FXA_CODEX_MODEL:-gpt-6-astra}"'" },
        today: $today }'
 }
 

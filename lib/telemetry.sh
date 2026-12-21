@@ -114,9 +114,9 @@ _telemetry_price_for() {
     claude-fable-5-2*) echo "8.00 40.00 10.00 0.20" ;;
     claude-fable-5-1*) echo "10.00 50.00 12.50 0.25" ;;
     claude-fable-5*)   echo "10.00 50.00 12.50 1.00" ;;
-    claude-opus-5-5*)  echo "4.00 20.00 5.00 0.20" ;;
-    claude-opus-5*)    echo "5.00 25.00 6.25 0.50" ;;
-    claude-sonnet-5-5*) echo "2.00 10.00 2.50 0.10" ;;
+    claude-opus-5-[56]*) echo "4.00 20.00 5.00 0.20" ;;
+    claude-opus-5*)     echo "5.00 25.00 6.25 0.50" ;;
+    claude-sonnet-5-[56]*) echo "2.00 10.00 2.50 0.10" ;;
     claude-sonnet-5*)  echo "2.00 10.00 2.50 0.20" ;;
     claude-haiku-5-5*) echo "0.10  0.50 0.125 0.01" ;;
     claude-haiku-4-5*) echo "1.00  5.00 1.25 0.10" ;;

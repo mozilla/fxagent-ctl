@@ -758,7 +758,7 @@ STEER
     local trees; trees="$(trees_session_flags "$key")"
     # The boot's model and effort: a change on a later turn invalidates the prompt cache.
     local model="" effort=""
-    model="$(session_get "$key" agent_model)"; model="${model:-${FXA_AGENT_MODEL:-claude-opus-5-5}}"
+    model="$(session_get "$key" agent_model)"; model="${model:-${FXA_AGENT_MODEL:-claude-opus-5-6}}"
     effort="$(session_get "$key" agent_effort)"; effort="${effort:-${FXA_AGENT_EFFORT-medium}}"
     # "--": a message that starts with a dash is text, not a flag.
     cat > "${tmp}/.fxa-steer.sh" <<STEER

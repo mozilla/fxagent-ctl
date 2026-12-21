@@ -119,15 +119,15 @@ check "a pass that may launch keeps the default model" "no" "$(grep -q -- '--mod
 run 'reconcile: FXA-5 dead-runner' >/dev/null
 check "a pass that must judge a reconcile line keeps the default model" "no" "$(grep -q -- '--model' "$tmp/claude-args" && echo yes || echo no)"
 run "$(printf 'drain: FXA-6 70 RED ok=9 fail=1 running=0\nreap: agent-x stray')" >/dev/null
-check "a pass that can only report runs on Sonnet" "yes" "$(grep -q -- '--model claude-sonnet-5-5' "$tmp/claude-args" && echo yes || echo no)"
+check "a pass that can only report runs on Sonnet" "yes" "$(grep -q -- '--model claude-sonnet-5-6' "$tmp/claude-args" && echo yes || echo no)"
 check "the row records the models that ran" '["claude-haiku-4-5","claude-opus-5-5"]' "$(tail -1 "$tmp/state/job-costs.jsonl" | jq -c .models)"
 run "$(printf 'drain: FXA-6 70 RED ok=9 fail=1 running=0\ninfo: handled already, for context only\nreconcile: FXA-10 pr #12 open\nmode: focus FXA-1; the queue is that epic'"'"'s children')" >/dev/null
-check "info lines after precheck's info marker do not keep the default model" "yes" "$(grep -q -- '--model claude-sonnet-5-5' "$tmp/claude-args" && echo yes || echo no)"
+check "info lines after precheck's info marker do not keep the default model" "yes" "$(grep -q -- '--model claude-sonnet-5-6' "$tmp/claude-args" && echo yes || echo no)"
 FXA_PASS_REPORT_MODEL= run 'drain: FXA-7 71 RED ok=1 fail=1 running=0' >/dev/null
 check "an empty FXA_PASS_REPORT_MODEL keeps the default model for reports too" "no" "$(grep -q -- '--model' "$tmp/claude-args" && echo yes || echo no)"
 # Skipped tickets that changed only: one re-judgment each, on FXA_PASS_JUDGE_MODEL.
 run "$(printf 'queue: FXA-1 changed (run: ground FXA-1)\nqueue: FXA-2 changed (run: ground FXA-2)')" >/dev/null
-check "only changed skipped tickets run on Sonnet" "yes" "$(grep -q -- '--model claude-sonnet-5-5' "$tmp/claude-args" && echo yes || echo no)"
+check "only changed skipped tickets run on Sonnet" "yes" "$(grep -q -- '--model claude-sonnet-5-6' "$tmp/claude-args" && echo yes || echo no)"
 run "$(printf 'queue: FXA-1 changed (run: ground FXA-1)\nqueue: FXA-3 new (run: ground FXA-3)')" >/dev/null
 check "a new ticket beside them keeps the default model" "no" "$(grep -q -- '--model' "$tmp/claude-args" && echo yes || echo no)"
 run "$(printf 'queue: FXA-1 changed (run: ground FXA-1)\nreconcile: FXA-5 dead-runner')" >/dev/null

@@ -380,6 +380,11 @@ class PriceTest(unittest.TestCase):
         self.assertAlmostEqual(self.cost("claude-sonnet-5-5", u), 0.10)
         self.assertAlmostEqual(self.cost("claude-sonnet-5", u), 0.20)
 
+    def test_the_5_6_models_do_not_take_the_5_0_rates(self):
+        u = {"input_tokens": 1000000, "cache_read_input_tokens": 1000000}
+        self.assertAlmostEqual(self.cost("claude-opus-5-6", u), 4.20)
+        self.assertAlmostEqual(self.cost("claude-sonnet-5-6", u), 2.10)
+
     def test_a_1_hour_cache_write_costs_twice_the_base_input(self):
         u = {"cache_creation_input_tokens": 1000000, "cache_creation": {"ephemeral_5m_input_tokens": 400000, "ephemeral_1h_input_tokens": 600000}}
         self.assertAlmostEqual(self.cost("claude-opus-5-5", u), 0.4 * 5 + 0.6 * 8)

@@ -191,8 +191,8 @@ check "a routine's model and effort reach the session record, the boot's env and
   "claude-sonnet-5-5|low|model claude-sonnet-5-5 low|--model claude-sonnet-5-5 --effort low" \
   "$(jq -r '[.agent_model, .agent_effort] | join("|")' "$tmp/agent-fx04.json")|$(grep '^model' "$tmp/booted")|$(turn agent-fx04)"
 check "a routine with no model keeps the host's: no session key, and Opus with no effort on a later turn" \
-  "|--model claude-opus-5-5" "$(jq -r '.agent_model // ""' "$tmp/agent-fx02.json")|$(turn agent-fx02)"
-check "with FXA_AGENT_EFFORT unset, a turn runs Opus 5.5 at medium effort" "--model claude-opus-5-5 --effort medium" "$(UNSET_EFFORT=1 turn agent-fx02)"
+  "|--model claude-opus-5-6" "$(jq -r '.agent_model // ""' "$tmp/agent-fx02.json")|$(turn agent-fx02)"
+check "with FXA_AGENT_EFFORT unset, a turn runs Opus 5.6 at medium effort" "--model claude-opus-5-6 --effort medium" "$(UNSET_EFFORT=1 turn agent-fx02)"
 # A Codex routine: refused where the host has Codex sessions off; else a codex session, with its model and effort in Codex's env.
 codexrun() { local r; r="$(run pyfxa claimed)"; db_exec "UPDATE routine_runs SET config = json_remove(json_set(config, '$.runtime', 'codex', '$.model', 'gpt-6-astra', '$.effort', 'high'), '$.branch') WHERE id = $r;"; echo "$r"; }
 c1="$(codexrun)"; c2="$(codexrun)"

@@ -133,7 +133,7 @@ syncserver() {
 }
 
 # The one pin for each runtime: other scripts read these lines.
-CLAUDE_CODE_VERSION=2.1.322
+CLAUDE_CODE_VERSION=2.1.354
 CODEX_VERSION=0.167.0
 
 # node_release <version>   Install that exact Node release in /usr/local, as root. Another script takes this

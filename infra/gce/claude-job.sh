@@ -37,10 +37,10 @@ ${pre}
   # A pass that may launch or must judge keeps the default model. One that can only report runs on FXA_PASS_REPORT_MODEL; empty keeps the default. Lines after precheck's "info:" marker do not count.
   work="$(printf '%s\n' "$pre" | sed '/^info:/,$d')"
   if ! grep -qE '^(queue|reconcile|feedback):' <<< "$work"; then
-    report_model="${FXA_PASS_REPORT_MODEL-claude-sonnet-5-5}"
+    report_model="${FXA_PASS_REPORT_MODEL-claude-sonnet-5-6}"
   # Only skipped tickets that changed (one question each: does the edit answer the skip) run on FXA_PASS_JUDGE_MODEL; empty keeps the default.
   elif ! grep -vqE '^queue: [A-Z][A-Z0-9]*-[0-9]+ changed ' <<< "$work"; then
-    report_model="${FXA_PASS_JUDGE_MODEL-claude-sonnet-5-5}"
+    report_model="${FXA_PASS_JUDGE_MODEL-claude-sonnet-5-6}"
   fi
   # The wrapper holds the lock for the model's turns and reads the state each pass reads, so the model
   # spends no turn on them. Precheck released its lock, so another pass can win it here: then stop.

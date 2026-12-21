@@ -166,7 +166,7 @@ defaults. Settings that are not in those files:
 | `FXA_LLM_PROXY_URL` | The LLM proxy, for example `http://10.0.0.2:8788`. `infra/gce/manager.sh` sets it on the manager. |
 | `FXA_REPO` | The FxA checkout (default `~/Desktop/working2/fxa`). |
 | `FXA_SECRETS_SOURCE` | The checkout that dev secrets are copied from (default: `FXA_REPO`; for a private fork of FxA, the FxA host clone). |
-| `FXA_AGENT_MODEL` | The model for Claude runs (default `claude-opus-5-5`). |
+| `FXA_AGENT_MODEL` | The model for Claude runs (default `claude-opus-5-6`). |
 | `FXA_JIRA_DRAFTS` | `1` lets a Slack session file Jira tickets from its drafts. Off by default. |
 | `FXA_DIRTY_IGNORE` | An extended regex of `git status` lines to ignore when a worktree must be clean. |
 | `FXA_CORE_IMAGE_TEAMS` | Teams, separated by commas, whose image builds on the core image, which has no FxA stack. |

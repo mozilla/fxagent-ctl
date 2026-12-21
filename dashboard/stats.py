@@ -795,7 +795,7 @@ def files(pipeline="fxa", env=None):
             "memory": e.get("FXA_MEMORY_LOG") or os.path.join(st, "memory.jsonl"),
             "profiles": e.get("FXA_PROFILES_DIR") or os.path.join(ROOT, "profiles"),
             "teams": e.get("FXA_TEAMS_DIR") or os.path.join(st, "teams"),
-            "agent_model": e.get("FXA_AGENT_MODEL") or "claude-opus-5-5", "codex_model": e.get("FXA_CODEX_MODEL") or "gpt-6-astra"}
+            "agent_model": e.get("FXA_AGENT_MODEL") or "claude-opus-5-6", "codex_model": e.get("FXA_CODEX_MODEL") or "gpt-6-astra"}
 
 
 class Live:

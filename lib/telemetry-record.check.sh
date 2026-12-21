@@ -70,6 +70,7 @@ printf '%s\n' '{"type":"assistant","message":{"id":"x1","model":"claude-opus-5-5
 check "a result event keeps each model's 1-hour cache writes, once per message" "700|700|result" "$(jq -s "$_TELEMETRY_LOCAL" "$tmp/stream.jsonl" | jq -r '"\(.models["claude-opus-5-5"].cache_write_1h)|\(.cache_write_1h)|\(.source)"')"
 check "prices: sonnet-5-5 cache reads are half of sonnet-5, haiku-5-5 has a row" "0.10|0.20|0.10 0.50 0.125 0.01" \
   "$(_telemetry_price_for claude-sonnet-5-5 | awk '{print $4}')|$(_telemetry_price_for claude-sonnet-5 | awk '{print $4}')|$(_telemetry_price_for claude-haiku-5-5 | tr -s ' ')"
+check "prices: the 5.6 models do not take the 5.0 rates" "4.00 20.00 5.00 0.20|2.00 10.00 2.50 0.10" "$(_telemetry_price_for claude-opus-5-6)|$(_telemetry_price_for claude-sonnet-5-6)"
 # A new ticket on a slot whose last run left its transcripts: after the reset, a run that
 # fetched no transcript of its own records nothing, not the last ticket's tokens.
 slot_write() { cat > "$1"; }

@@ -44,7 +44,7 @@ KEYS = {"name", "template", "prompt", "schedule", "zone", "repos", "branch", "ch
 # The routines that a request starts, not the clock: the host frame is their prompt.
 TRIGGERED = ("pr-label", "jira-label", "pr-comment")
 # Unset: the host's model and the CLI's default effort. Each model needs a price in the LLM proxy.
-MODELS = ("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5")
+MODELS = ("claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Each runtime's models and efforts. Each model listed needs a price.
 RUNTIMES = {"claude": (MODELS, EFFORTS), "codex": (("gpt-6-astra",), ("low", "medium", "high", "xhigh"))}
