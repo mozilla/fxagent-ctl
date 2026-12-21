@@ -155,6 +155,8 @@ def models_doc(path):
 
 TEAM_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 team_guard = threading.Lock()
+# The whole agent's spend each UTC day, every team and run together, in teams/_all.spend.json. 0 turns the cap off.
+DAY_USD = float(os.environ.get("LLM_PROXY_DAY_USD", "150"))
 
 
 def team_files(team):
@@ -177,6 +179,8 @@ def team_spend(team, now=None):
 
 def team_capped(team):
     """Why the team may spend no more, or None. Its caps come from its record, through the controller."""
+    if DAY_USD > 0 and team_spend("_all")["day_usd"] >= DAY_USD:
+        return f"the agent reached its daily spend cap of ${DAY_USD:g} for all teams; it resets at 00:00 UTC"
     if not TEAM_RE.match(team or ""):
         return None
     try:
@@ -193,16 +197,15 @@ def team_capped(team):
 
 
 def team_charge(team, usd):
-    if not TEAM_RE.match(team or ""):
-        return
     with team_guard:
-        s = team_spend(team)
-        s["day_usd"], s["month_usd"] = round(s["day_usd"] + usd, 6), round(s["month_usd"] + usd, 6)
-        path = team_files(team)[1]
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path + ".tmp", "w") as f:
-            json.dump(s, f)
-        os.replace(path + ".tmp", path)
+        for t in ["_all"] + ([team] if TEAM_RE.match(team or "") else []):
+            s = team_spend(t)
+            s["day_usd"], s["month_usd"] = round(s["day_usd"] + usd, 6), round(s["month_usd"] + usd, 6)
+            path = team_files(t)[1]
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".tmp", "w") as f:
+                json.dump(s, f)
+            os.replace(path + ".tmp", path)
 
 
 def token_lock(tok):

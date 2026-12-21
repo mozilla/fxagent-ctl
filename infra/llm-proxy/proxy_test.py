@@ -222,6 +222,21 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn(b"monthly spend cap", body)
 
+    def test_the_whole_agent_stops_at_its_daily_cap_for_every_team_and_a_run_with_no_team(self):
+        path = os.path.join(self.dir, "teams", "_all.spend.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        today, month = time.strftime("%Y-%m-%d", time.gmtime()), time.strftime("%Y-%m", time.gmtime())
+        with open(path, "w") as f:
+            json.dump({"day": today, "day_usd": 149, "month": month, "month_usd": 149}, f)
+        try:
+            self.assertEqual(self.call(self.token("ga1", team="gone"))[0], 200)  # $149 of $150, then $151
+            for tok in (self.token("ga2", team="gtwo"), self.token("ga3")):
+                status, body = self.call(tok)
+                self.assertEqual(status, 403)
+                self.assertIn(b"the agent reached its daily spend cap of $150", body)
+        finally:
+            os.remove(path)
+
     def test_a_team_with_no_caps_or_a_bad_name_is_never_capped_by_team(self):
         self.assertEqual(self.call(self.token("tn1", team="tnone"))[0], 200)
         self.assertEqual(self.call(self.token("tn2", team="../x"))[0], 200)
