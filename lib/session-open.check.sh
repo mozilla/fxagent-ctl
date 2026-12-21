@@ -4,8 +4,10 @@
 source "$(dirname "$0")/session-check-head.sh"
 fake="$(cd "$(dirname "$0")" && pwd)/testdata/fake-claude-stream.sh"
 # This trap replaces the head's: it ends the feeder and the fake, and removes $tmp itself.
-trap 'pkill -f "tail .*-f $tmp/" 2>/dev/null; [ -z "${fake_pid:-}" ] || kill "$fake_pid" 2>/dev/null; rm -rf "$tmp"' EXIT
+trap 'pkill -f "tail .*-f $tmp/" 2>/dev/null; fake_kill; rm -rf "$tmp"' EXIT
 fake_pid=""
+# Signal the fake only while the pid is still a claude -p process: an old pid may have been reused.
+fake_kill() { case "$(ps -o command= -p "${fake_pid:-0}" 2>/dev/null)" in "claude -p"*) kill "$fake_pid" 2>/dev/null ;; esac; }
 fake_start() { # fake_start <dir>: the fake reads <dir>/.fxa-in.jsonl and appends to <dir>/.fxa-auto-claude.jsonl
   : > "$1/.fxa-in.jsonl"
   # The process name starts with "claude -p", as the real one does; $$ is the fake's own pid.
@@ -131,7 +133,7 @@ check "an old lock is taken over, the line is appended and the lock is gone" "0|
 
 # A turn and a mid-turn steer through the open process.
 T="$tmp" # the stubs cannot use $tmp: _session_turn has its own
-kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/send/" 2>/dev/null
+fake_kill; pkill -f "tail .*-f $tmp/send/" 2>/dev/null
 d="$tmp/turn"; mkdir -p "$d"; fake_start "$d"
 printf '{"key":"agent-open1","state":"active","runtime":"claude","proc":"open","turns":"1","claude_session_id":"fake-sid-0001"}\n' > "$SESSION_DIR/agent-open1.json"
 rm -f "$SESSION_DIR/agent-open1.ledger.jsonl"
@@ -194,7 +196,7 @@ check "the side-file call only unpacks and starts nothing" "1|0" \
   "$(grep -c 'tar -xf -' "$T/vmargs")|$(grep -c 'nohup\|steer.sh' "$T/vmargs")"
 
 # Each result is matched to the turn the host started.
-kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/turn/" 2>/dev/null
+fake_kill; pkill -f "tail .*-f $tmp/turn/" 2>/dev/null
 d="$tmp/own"; mkdir -p "$d"; fake_start "$d"
 export _ASKS_NO_JOB=1
 vm_exec_as_agent() { printf '@@run 1\n'; cat "$d/.fxa-auto-claude.jsonl"; }
@@ -297,7 +299,7 @@ check "a self-started event with a target ask never reaches the target handler, 
   "$([ -e "$T/tcalls" ] && echo yes || echo no)|$(jq '[.events[] | select(.type == "turn_end")] | length' <<< "$ev")"
 eval "$(declare -f _real_open_own | sed '1s/^_real_open_own/_session_open_own/')"
 # A dead open process is started again with the session id; the real launch script starts a new fake.
-kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/own/" 2>/dev/null
+fake_kill; pkill -f "tail .*-f $tmp/own/" 2>/dev/null
 x="$tmp/rst"; mkdir -p "$x/home"; d="$x"; fake_start "$x"
 FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'first' "$tmp/slot"
 printf '%s\n' '#!/usr/bin/env bash' "echo \$\$ > $x/.pid; echo \"\$*\" >> $x/args" "exec -a 'claude -p' bash $fake \"\$@\"" > "$x/claude-wrap"
@@ -380,7 +382,7 @@ session_set agent-rst1 turn_open 0 proc_restart_at "$(( $(date +%s) - 30 ))"; ol
 cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)" >/dev/null
 check "two polls inside 60 s give one restart" "$n0|$old" "$(starts)|$(session_get agent-rst1 proc_restart_at)"
 # An interrupt goes to the open process as a control line; a process that ignores it is killed and started again.
-kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/rst/" 2>/dev/null
+fake_kill; pkill -f "tail .*-f $tmp/rst/" 2>/dev/null
 x="$tmp/int"; mkdir -p "$x/home"; d="$x"; fake_start "$x"
 FXA_SESSION_MODE=1 FXA_SESSION_OPEN=1 runtime_write_prompt 'first' "$tmp/slot"
 printf '%s\n' '#!/usr/bin/env bash' "echo \$\$ > $x/.pid; echo \"\$*\" >> $x/args" "exec -a 'claude -p' bash $fake \"\$@\"" > "$x/claude-wrap"
@@ -426,7 +428,7 @@ check "a quiet turn waits for its own uuid" "1" "$(FXA_INTERRUPT_WAIT=1 runtime_
 _session_sh_in() { cat > /dev/null; return 255; }
 check "a runner that cannot be reached: runtime_interrupt fails" "1" "$(runtime_interrupt agent-int1 >/dev/null; echo $?)"
 # A fake that ignores the control line is killed and started again; the turn still ends.
-kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/int/" 2>/dev/null; sleep 0.3
+fake_kill; pkill -f "tail .*-f $tmp/int/" 2>/dev/null; sleep 0.3
 FAKE_NO_INTERRUPT=1 fake_start "$x"; : > "$x/args"; rm -f "$T/pkills"; fake1="$fake_pid"
 _session_sh_in() { local sc="${4//nohup setsid bash /nohup bash $x/delay.sh }"; printf '%s' "$4" > "$T/rscript"; bash -c "pgrep() { [ \"\$(cat $x/.pid 2>/dev/null)\" ] && kill -0 \$(cat $x/.pid) 2>/dev/null && echo 1 || echo 0; }; ${sc//\/workspace/$x}"; }
 _claude_auth_line() { echo 'export ANTHROPIC_API_KEY=int-key'; }
@@ -446,10 +448,11 @@ out="$(session_interrupt agent-int1)"
 check "a legacy session is killed as before and gets no control line" "agent-int1 interrupted|yes|$n|0" \
   "$out|$([ -e "$T/pkills" ] && echo yes)|$(wc -l < "$x/.fxa-in.jsonl" | tr -d ' ')|$(session_get agent-int1 turn_open)"
 # A stop or a pause ends the open process before the save.
-kill "$fake_pid" 2>/dev/null; pkill -f "tail .*-f $tmp/int/" 2>/dev/null
+fake_kill; pkill -f "tail .*-f $tmp/int/" 2>/dev/null
 e="$tmp/end"; mkdir -p "$e/home"; d="$e"; fake_start "$e"
 # The runner shell: pkill and pgrep are functions that reach only this check's feeder and fake.
 END_KEEP=""
+vm_is_running() { return 0; }
 end_sh() { local fp sc; fp="$(pgrep -f "tail .*-f $e/" | head -1)"; sc="${2//\/workspace/$e}"; sc="${sc//\/home\/agent/$e/home}"
   bash -c "pkill() { echo \"\$*\" >> $T/epkills; case \"\$*\" in *KILL*) kill -KILL $fake_pid;; *tail*) [ -n \"$END_KEEP\" ] || kill $fp;; esac; }; pgrep() { kill -0 $fake_pid 2>/dev/null; }; $sc"; }
 _session_sh() { end_sh "$@"; }
@@ -477,6 +480,15 @@ check "a legacy record makes no runner call" "no" "$([ -e "$T/endcalls" ] && ech
 session_set agent-end1 proc open turn_open 1; _session_sh() { return 255; }; _session_sh_in() { cat > /dev/null; return 255; }
 out="$(_session_open_end agent-end1 2>&1; echo "rc=$?")"
 check "a runner that cannot be reached: end returns 0 and prints nothing" "rc=0" "$out"
+# The interrupt gets a 5 s wait. A runner that is gone gets no interrupt and no runner call.
+runtime_interrupt() { echo "${FXA_INTERRUPT_WAIT:-unset}" >> "$T/iwait"; return 1; }
+_session_sh() { echo sh >> "$T/gone"; }; _session_sh_in() { echo sh_in >> "$T/gone"; }
+rm -f "$T/iwait" "$T/gone"; session_set agent-end1 proc open turn_open 1; _session_open_end agent-end1
+check "the interrupt before the end waits at most 5 s, and the runner is called once" "5|sh" "$(cat "$T/iwait")|$(cat "$T/gone")"
+vm_is_running() { return 1; }; rm -f "$T/iwait" "$T/gone"; _session_open_end agent-end1; rc=$?
+check "a runner that is gone gets no interrupt and no runner call" "0|no|no" \
+  "$rc|$([ -e "$T/iwait" ] && echo yes || echo no)|$([ -e "$T/gone" ] && echo yes || echo no)"
+vm_is_running() { return 0; }
 # session_stop and session_pause: the end comes after the state is stopped and before the save.
 _session_usage_close() { :; }; _session_desktop_close() { :; }
 _session_open_end() { echo "end:$(session_get "$1" state)" >> "$T/order"; }

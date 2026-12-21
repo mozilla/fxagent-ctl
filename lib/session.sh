@@ -1461,7 +1461,9 @@ _session_open_restart() {
 _session_open_end() {
   local key="$1" name
   _session_open "$key" || return 0
-  name="$(worktree_branch_for "$key" 2>/dev/null)" || true
+  name="$(worktree_branch_for "$key")"
+  # A paused or stopped record keeps proc open; a gone runner needs no ssh call.
+  vm_is_running "$name" 2>/dev/null || return 0
   if [ "$(session_get "$key" turn_open)" = 1 ]; then FXA_INTERRUPT_WAIT=5 runtime_interrupt "$key" >/dev/null 2>&1 || true; fi
   # The bracket in the pkill pattern keeps it from matching this script's own command line.
   _session_sh "$name" "pkill -f 'tail -n [+0-9]* -f /workspace/[.]fxa-in.jsonl'
