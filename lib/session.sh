@@ -1204,6 +1204,9 @@ _session_lock() {
 _session_unlock() { rmdir "${SESSION_DIR}/$1.lock" 2>/dev/null; }
 
 _SESSION_AGENT_PAT='^(claude -p|(node )?[^ ]*codex exec)'
+# _session_uuid   A random uuid for a message line, from openssl: a host may have no uuidgen.
+_session_uuid() { local h; h="$(openssl rand -hex 16 2>/dev/null)" || return 1; printf '%s-%s-%s-%s-%s\n' "${h:0:8}" "${h:8:4}" "${h:12:4}" "${h:16:4}" "${h:20:12}"; }
+_SESSION_UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # _session_turn_uuid <key>   The uuid whose result ends the open turn. Fails on a malformed one.
 _session_turn_uuid() {
   local u; u="$(session_get "$1" turn_uuid)"

@@ -136,7 +136,7 @@ _RT_IN_PUT='cat "$t" >> /workspace/.fxa-in.jsonl; rc=$?; rmdir "$l"; h=; [ $rc =
 # runtime_send <key> <message file>: append one user line to the open process; prints "<uuid> <results so far>".
 runtime_send() {
   local key="$1" uuid line out s
-  uuid="$(uuidgen | tr A-Z a-z)"
+  uuid="$(_session_uuid)"; [[ "$uuid" =~ $_SESSION_UUID_RE ]] || return 1
   line="$(jq -cn --arg u "$uuid" --rawfile t "$2" '{type:"user",uuid:$u,message:{role:"user",content:$t}}')" || return 1
   [ -n "$line" ] || return 1
   # The runner counts results first, so the caller knows which result is the reply. Empty output means the call failed.
@@ -156,7 +156,7 @@ runtime_interrupt() {
   local key="$1" u line w="${FXA_INTERRUPT_WAIT:-10}" out s
   u="$(_session_turn_uuid "$key")" || return 1
   [[ "$w" =~ ^[0-9]+$ ]] || w=10
-  line="$(jq -cn --arg r "$(uuidgen | tr -d - | tr A-Z a-z | cut -c1-8)" '{type:"control_request",request_id:$r,request:{subtype:"interrupt"}}')" || return 1
+  line="$(jq -cn --arg r "$(openssl rand -hex 4)" '{type:"control_request",request_id:$r,request:{subtype:"interrupt"}}')" || return 1
   [ -n "$line" ] || return 1
   s="$_RT_IN_TAKE
     $_RT_IN_PUT

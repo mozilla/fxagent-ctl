@@ -194,6 +194,14 @@ check "a failed side-file transfer returns 1 and sends no line" "1|$n|7" \
   "$(_session_turn agent-open1 "see https://circleci.com/x" >/dev/null 2>&1; echo $?)|$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')|$(session_get agent-open1 turns)"
 check "the side-file call only unpacks and starts nothing" "1|0" \
   "$(grep -c 'tar -xf -' "$T/vmargs")|$(grep -c 'nohup\|steer.sh' "$T/vmargs")"
+# The uuid comes from openssl; a helper that prints nothing sends nothing.
+check "the uuid helper prints a lower-case uuid" "yes" "$([[ "$(_session_uuid)" =~ $_SESSION_UUID_RE ]] && echo yes)"
+circleci_digests() { return 0; }; vm_exec() { cat > /dev/null; }
+eval "$(declare -f _session_uuid | sed '1s/^_session_uuid/_real_uuid/')"; _session_uuid() { :; }
+n="$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')"
+check "an empty uuid fails the turn and appends nothing" "1|$n|7" \
+  "$(_session_turn agent-open1 "no uuid" >/dev/null 2>&1; echo $?)|$(wc -l < "$d/.fxa-in.jsonl" | tr -d ' ')|$(session_get agent-open1 turns)"
+eval "$(declare -f _real_uuid | sed '1s/^_real_uuid/_session_uuid/')"
 
 # Each result is matched to the turn the host started.
 fake_kill; pkill -f "tail .*-f $tmp/turn/" 2>/dev/null
