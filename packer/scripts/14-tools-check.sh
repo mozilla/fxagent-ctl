@@ -19,6 +19,10 @@ runs claude claude --version
 runs codex codex --version
 # Firefox loads GTK for --version too, so this also proves its libraries are there.
 [ "${AGENT_IMAGE_KIND:-fxa}" = core ] || runs "firefox nightly" as_agent "$OPT/firefox-nightly/firefox" --headless --version
+# The FxA sign-in page never loads without Firestore. The journal gives the reason when it does not start.
+[ "${AGENT_IMAGE_KIND:-fxa}" = core ] || runs firestore bash -c 'systemctl start firestore-emulator
+  for _ in $(seq 30); do curl -fs -m 3 localhost:9090 && exit 0; sleep 2; done
+  journalctl -u firestore-emulator -n 8 --no-pager -o cat; exit 1'
 for b in "$PW"/firefox-*/firefox/firefox "$PW"/chromium-*/chrome-linux/chrome; do
   [ -x "$b" ] && runs "playwright ${b#"$PW"/}" as_agent "$b" --version
 done

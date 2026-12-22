@@ -53,7 +53,8 @@ echo "==> Installing Java (for Firestore emulator)..."
 apt-get install -y -qq default-jre-headless
 
 echo "==> Installing Firebase CLI (for Firestore emulator)..."
-npm install -g firebase-tools
+# Pinned: 16 needs Java 25, and default-jre-headless here is Java 21.
+npm install -g firebase-tools@15.40.0
 
 mkdir -p /opt/firestore
 cat > /opt/firestore/firebase.json <<'FIREBASE'
