@@ -583,6 +583,7 @@ HMAC_FILE = Path(os.environ.get("FXA_DASHBOARD_HMAC_FILE") or Path.home() / ".co
 SIGN_WINDOW_S = 60
 EMAIL = re.compile(r"[^@\s|]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}")
 TEAM_NAME = r"[a-z][a-z0-9-]{1,30}"
+SKILL_NAME = r"[a-z][a-z0-9-]{1,40}"
 
 
 def read_hmac_key():
@@ -1456,6 +1457,44 @@ class Handler(BaseHTTPRequestHandler):
         rec = {"v": body.get("v") or "", "scope": str(body.get("scope") or "team")} if delete else {"entry": body.get("entry"), "v": body.get("v") or ""}
         self._team_ctl(user, ["delete" if delete else "set", name, mid or "", None], record=rec, cmd="memory", refresh=False)
 
+    def _skill_write(self, path):
+        """POST /api/teams/<name>/skills/<skill>[/revert|/delete]: a signed admin of the team saves a team skill's
+        text {base, reason, files, remove}, makes a version live again {version}, or removes the live version."""
+        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/skills/({SKILL_NAME})(?:/(revert|delete))?", path)
+        user = self._admin("POST", path, team=m.group(1))
+        if not user:
+            return
+        team, skill, verb = m.groups()
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            self._json(415, {"error": "send JSON"})
+            return
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0 or n > 262144:
+            self._json(400 if n < 0 else 413, {"error": "bad Content-Length" if n < 0 else "the skill is over 256 KB"})
+            return
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"error": "bad JSON"})
+            return
+        if not isinstance(body, dict):
+            self._json(400, {"error": "send a JSON object"})
+            return
+        if verb == "revert":
+            v = str(body.get("version") or "")
+            if not re.fullmatch(r"[0-9a-f]{12}", v):
+                self._json(400, {"error": "send the version to make live"})
+                return
+            self._team_ctl(user, ["revert", team, skill, v], cmd="skill", refresh=False)
+        elif verb == "delete":
+            self._team_ctl(user, ["rm", team, skill], cmd="skill", refresh=False)
+        else:
+            rec = {k: body.get(k) for k in ("base", "reason", "files", "remove")}
+            self._team_ctl(user, ["save", team, skill, None], record=rec, cmd="skill", refresh=False)
+
     def _routine_write(self, path):
         """POST /api/teams/<name>/routines[/<id>[/pause|resume|delete]]: a signed admin's change, JSON only, 64 KB at most."""
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/routines(?:/([0-9]{{1,9}})(?:/(pause|resume|delete|run|stop))?)?", path)
@@ -1692,6 +1731,9 @@ class Handler(BaseHTTPRequestHandler):
         if re.fullmatch(rf"/api/teams/{TEAM_NAME}/pipeline/[A-Z][A-Z0-9]*-[0-9]{{1,9}}/(rounds|stop|launch|relaunch)", path):
             self._pipeline_write(path)
             return
+        if re.fullmatch(rf"/api/teams/{TEAM_NAME}/skills/{SKILL_NAME}(/(revert|delete))?", path):
+            self._skill_write(path)
+            return
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/people", path)
         if m:
             self._people("POST", path, m.group(1))
@@ -1887,10 +1929,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._team_ctl(user, ["list", m.group(1)], read=True, cmd="memory")
             return
         # The skills a team's runners get, and one skill's files: admins only, since a store skill is not public.
-        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/skills(?:/([a-z][a-z0-9-]{{1,40}}))?", path)
+        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/skills(?:/({SKILL_NAME})(/history)?)?", path)
         if m:
             user = self._admin("GET", path, team=m.group(1))
-            if user:
+            if user and m.group(3):
+                self._team_ctl(user, ["history-json", m.group(1), m.group(2)], read=True, cmd="skill")
+            elif user:
                 team = PIPELINE if m.group(1) == "fxa" else m.group(1)
                 self._team_ctl(user, [team, "skill", *(["show", m.group(2)] if m.group(2) else ["team"])], read=True, cmd="--pipeline")
             return

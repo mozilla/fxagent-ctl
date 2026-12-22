@@ -3853,6 +3853,8 @@ main() {
                   history) [ -n "${3:-}" ] || { echo "usage: skill history <scope> <name>" >&2; return 1; }; skills_history "$2" "$3" ;;
                   sync) skills_sync ;;
                   team) skills_team_json ;;
+                  save) [ -f "${4:-}" ] || { echo "usage: skill save <team> <name> <record.json>" >&2; return 1; }; skills_save "$2" "$3" "$4" ;;
+                  history-json) [ -n "${3:-}" ] || { echo "usage: skill history-json <scope> <name>" >&2; return 1; }; _skills_ok "$2" "$3" && _skills_meta "$2" "$3" ;;
                   show) [ -n "${2:-}" ] || { echo "usage: --pipeline <team> skill show <name>" >&2; return 1; }; skills_show_json "$2" ;;
                   *) echo "usage: fxa-sandbox-ctl skill list [<scope>] | get <scope> <name> <dir> | put <scope> <name> <dir> [<reason>] | revert <scope> <name> <version> | rm <scope> <name> | history <scope> <name> | sync | team | show <name>   (a scope is a team name or _platform; team and show answer JSON for the --pipeline team)" >&2; return 1 ;;
                 esac ;;

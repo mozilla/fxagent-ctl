@@ -65,8 +65,23 @@ check "the team's skills JSON has a store skill with its version, and a git skil
   "$(jq -r '.[] | select(.name == "team-check") | [.source, .version, .description, (.files | length | tostring)] | join("|")' <<< "$j") $(jq -r '.[] | select(.name == "fxa-end") | [.source, .version] | join("|")' <<< "$j")"
 check "show gives a file's text and its exec bit, and refuses a skill the team does not get" "one|true|1" \
   "$(skills_show_json team-check | jq -r '.[] | select(.path == "SKILL.md") | .text' | sed -n 5p)|$(skills_show_json team-check | jq -r '.[] | select(.path == "run.sh") | .exec')|$(skills_show_json nope >/dev/null 2>&1; echo $?)"
+# A page's save: text changes on the live version, a stale base is refused with 2, and a script cannot change yet.
+R="$tmp/rec.json"
+rec() { jq -n --arg b "$1" --arg p "$2" --arg t "$3" '{base: $b, reason: "from the page", files: [{path: $p, text: $t}]}' > "$R"; }
+rec "$v1" notes.md "a note"; skills_save merino team-check "$R" >/dev/null
+v3="$(skills_list merino | cut -f3)"
+check "a save adds a file to the live version, keeps the others, and records the reason" "a note|x|from the page" \
+  "$(cat "$FXA_SKILLS_DIR/merino/skills/team-check/notes.md")|$([ -x "$FXA_SKILLS_DIR/merino/skills/team-check/run.sh" ] && echo x)|$(skills_history merino team-check | sed -n 1p | cut -f5)"
+rec "$v1" notes.md x; skills_save merino team-check "$R" 2>/dev/null; r1=$?
+rec "$v3" run.sh "rm -rf /"; skills_save merino team-check "$R" 2>/dev/null; r2=$?
+rec "$v3" ../../x.md x; skills_save merino team-check "$R" 2>/dev/null; r3=$?
+check "a save from a stale base is refused with 2, and a save of a script or of a path outside is refused" "2|1|1|$v3" "$r1|$r2|$r3|$(skills_list merino | cut -f3)"
+rec "" SKILL.md "$(printf -- '---\nname: new-check\ndescription: Use for the check.\n---\nbody')"; skills_save merino new-check "$R" >/dev/null
+rec "" SKILL.md x; skills_save _platform shared-check "$R" 2>/dev/null; r4=$?
+check "a save makes a new team skill, and a platform skill cannot be saved from a page" "new-check|1" "$(skills_list merino | cut -f2 | grep -x new-check)|$r4"
+skills_rm merino new-check >/dev/null; skills_revert merino team-check "$v1" >/dev/null
 unset PIPE_PROFILE
 
 skills_rm merino team-check >/dev/null
-check "rm leaves no live version, and keeps the history" "|1|5" "$(skills_list merino)|$(skills_dir merino team-check >/dev/null; echo $?)|$(skills_history merino team-check | grep -c .)"
+check "rm leaves no live version, and keeps the history" "|1|7" "$(skills_list merino)|$(skills_dir merino team-check >/dev/null; echo $?)|$(skills_history merino team-check | grep -c .)"
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

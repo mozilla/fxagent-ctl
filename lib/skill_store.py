@@ -6,6 +6,7 @@
   skill_store.py unpack <tgz> <dir>      checks each member before it writes
   skill_store.py describe                JSON for a page, from name<TAB>source<TAB>version<TAB>dir lines on stdin
   skill_store.py show <dir>              JSON of a skill's files with their text
+  skill_store.py apply <base|''> <record.json> <out> <ext>...   a new folder from a base and a page's edits
 """
 import gzip, hashlib, io, json, os, re, subprocess, sys, tarfile
 
@@ -157,7 +158,42 @@ def show(root):
     return out
 
 
+def apply(base, record, out, ext):
+    """Make <out> from the files of <base> (may be empty) and a save record {files: [{path, text}], remove: [path]}.
+    Only a path that ends in one of <ext> can change. Errors are returned, and then <out> is not complete."""
+    import shutil
+    with open(record, encoding="utf-8") as f:
+        rec = json.load(f)
+    if base:
+        shutil.copytree(base, out, symlinks=True, ignore=shutil.ignore_patterns(".version"))
+    else:
+        os.makedirs(out)
+    bad = []
+    edits = [(str(x.get("path") or ""), x.get("text")) for x in rec.get("files") or [] if isinstance(x, dict)]
+    for rel, text in edits + [(str(r), None) for r in rec.get("remove") or []]:
+        if not rel_ok(rel) or not rel.endswith(tuple(ext)):
+            bad.append(f"{rel or '?'}: only a file that ends in {' or '.join(ext)} can change here")
+        elif text is None:
+            if os.path.isfile(os.path.join(out, rel)):
+                os.remove(os.path.join(out, rel))
+        elif not isinstance(text, str):
+            bad.append(f"{rel}: the text is not a string")
+        else:
+            p = os.path.join(out, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            mode = os.stat(p).st_mode & 0o777 if os.path.isfile(p) else 0o644
+            with open(p, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text if text.endswith("\n") or not text else text + "\n")
+            os.chmod(p, mode)
+    return bad
+
+
 def main(a):
+    if len(a) >= 5 and a[0] == "apply":
+        bad = apply(a[1], a[2], a[3], a[4:])
+        for b in bad:
+            print(f"ERROR: {b}", file=sys.stderr)
+        return 1 if bad else 0
     if a == ["describe"]:
         print(json.dumps(describe(sys.stdin))); return 0
     if len(a) == 2 and a[0] == "show":

@@ -1,26 +1,80 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterAll, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
 import SkillsTab from './index';
 
-afterAll(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-test('the skills table shows where each skill is kept, and a click shows its files', async () => {
-  const list = [
-    { name: 'team-check', source: 'team', version: 'aaaaaaaaaaaa', description: 'Use for the check.', files: [{ path: 'SKILL.md', size: 100 }, { path: 'run.sh', size: 2048 }] },
-    { name: 'humanizer', source: 'git', version: '', description: '', files: [{ path: 'SKILL.md', size: 1 }] },
-  ];
-  const files = [{ path: 'SKILL.md', size: 100, exec: false, text: 'the <b>text</b>' }, { path: 'logo.png', size: 9, exec: false, text: null }];
-  const urls: string[] = [];
-  vi.stubGlobal('fetch', async (u: string) => { urls.push(u); return { ok: true, status: 200, headers: { get: () => null }, json: async () => (u.endsWith('/skills') ? list : files) }; });
+const list = [
+  { name: 'team-check', source: 'team', version: 'aaaaaaaaaaaa', description: 'Use for the check.', files: [{ path: 'SKILL.md', size: 100 }, { path: 'run.sh', size: 2048 }] },
+  { name: 'humanizer', source: 'git', version: '', description: '', files: [{ path: 'SKILL.md', size: 1 }] },
+];
+const files = [{ path: 'SKILL.md', size: 100, exec: false, text: 'the <b>text</b>' }, { path: 'run.sh', size: 2048, exec: true, text: 'echo hi' }, { path: 'logo.png', size: 9, exec: false, text: null }];
+const meta = { live: 'aaaaaaaaaaaa', history: [{ version: 'bbbbbbbbbbbb', at: '2026-12-01T00:00:00Z', actor: 'user@example.com', reason: 'first' }, { version: 'aaaaaaaaaaaa', at: '2026-12-02T00:00:00Z', actor: 'user@example.com', reason: 'second' }] };
+// Answers by URL; a POST is kept, and answers what `post` gives.
+function server(post: () => { status: number; body: unknown } = () => ({ status: 200, body: { ok: true } })) {
+  const sent: { url: string; body: unknown }[] = [], got: string[] = [];
+  vi.stubGlobal('fetch', async (u: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { sent.push({ url: u, body: JSON.parse(String(init.body)) }); const r = post(); return { ok: r.status === 200, status: r.status, headers: { get: () => null }, json: async () => r.body }; }
+    got.push(u);
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => (u.endsWith('/skills') ? list : u.endsWith('/history') ? meta : files) };
+  });
+  return { sent, got };
+}
+const q = (s: string) => document.querySelector(s) as HTMLElement;
+
+test('the list shows where each skill is kept, and a click shows its files as text', async () => {
+  const { got } = server();
   render(<SkillsTab team={{ profile: 'example' }} />);
   fireEvent.click(await screen.findByText('team-check'));
-  expect(document.querySelector('[data-skill="team-check"]')!.textContent).toContain('this team');
-  expect(document.querySelector('[data-skill="team-check"]')!.textContent).toContain('2 files, 2.1 KB');
-  expect(document.querySelector('[data-skill="humanizer"]')!.textContent).toContain('No description.');
-  // A file's text is shown as text, never as markup.
+  expect(q('[data-skill="team-check"]').textContent).toContain('this team');
+  expect(q('[data-skill="team-check"]').textContent).toContain('2 files, 2.1 KB');
+  expect(q('[data-skill="humanizer"]').textContent).toContain('No description.');
   expect((await screen.findByText('the <b>text</b>')).tagName).toBe('PRE');
-  expect(document.querySelector('[data-skill="team-check"] [data-skill-file="SKILL.md"]')).not.toBeNull();
-  expect(document.querySelector('[data-skill-file="logo.png"]')!.textContent).toContain('not text');
-  expect(urls).toEqual(['/api/teams/example/skills', '/api/teams/example/skills/team-check']);
+  expect(q('[data-skill="team-check"] [data-skill-file="logo.png"]').textContent).toContain('not text');
+  expect(got).toEqual(['/api/teams/example/skills', '/api/teams/example/skills/team-check', '/api/teams/example/skills/team-check/history']);
+});
+
+test('a save posts only the changed text with the base version; a script has no field; a 409 keeps the draft', async () => {
+  let status = 409;
+  const { sent } = server(() => ({ status, body: status === 200 ? { ok: true } : { error: 'stale' } }));
+  render(<SkillsTab team={{ profile: 'example' }} />);
+  fireEvent.click(await screen.findByText('team-check'));
+  fireEvent.click(await screen.findByText('Edit the text'));
+  expect(document.querySelectorAll('[data-skill-text]').length).toBe(1);
+  fireEvent.change(q('[data-skill-text="SKILL.md"]'), { target: { value: 'new text' } });
+  fireEvent.change(q('[data-skill-reason]'), { target: { value: 'why' } });
+  await act(async () => { fireEvent.click(q('[data-skill-save]')); });
+  expect(q('[data-skill-msg]').textContent).toContain('Someone changed this skill');
+  expect((q('[data-skill-text="SKILL.md"]') as HTMLTextAreaElement).value).toBe('new text');
+  status = 200;
+  await act(async () => { fireEvent.click(q('[data-skill-save]')); });
+  expect(sent[1]).toEqual({ url: '/api/teams/example/skills/team-check', body: { base: 'aaaaaaaaaaaa', reason: 'why', files: [{ path: 'SKILL.md', text: 'new text' }] } });
+  expect(q('[data-skill-msg]').textContent).toContain('Saved team-check');
+});
+
+test('history makes an old version live; remove asks twice; a skill of all teams has no edit; a new skill posts with no base', async () => {
+  const { sent } = server();
+  render(<SkillsTab team={{ profile: 'example' }} />);
+  fireEvent.click(await screen.findByText('team-check'));
+  await screen.findByText('Edit the text');
+  expect(document.querySelector('[data-skill-revert="aaaaaaaaaaaa"]')).toBeNull();
+  await act(async () => { fireEvent.click(await screen.findByText('Make live')); });
+  expect(sent[0]).toEqual({ url: '/api/teams/example/skills/team-check/revert', body: { version: 'bbbbbbbbbbbb' } });
+  await screen.findByText('Edit the text');
+  fireEvent.click(q('[data-skill-rm]'));
+  expect(sent.length).toBe(1);
+  await act(async () => { fireEvent.click(q('[data-skill-rm]')); });
+  expect(sent[1]!.url).toBe('/api/teams/example/skills/team-check/delete');
+  fireEvent.click(screen.getByText('humanizer'));
+  await screen.findByText('This skill is for all teams. It changes in git.');
+  expect(document.querySelector('[data-skill-edit]')).toBeNull();
+  fireEvent.change(q('[data-skill-new]'), { target: { value: 'humanizer' } });
+  expect((q('[data-skill-add]') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(q('[data-skill-new]'), { target: { value: 'my-skill' } });
+  fireEvent.click(q('[data-skill-add]'));
+  await act(async () => { fireEvent.click(q('[data-skill-save]')); });
+  expect(sent[2]!.url).toBe('/api/teams/example/skills/my-skill');
+  expect((sent[2]!.body as { base: string; files: { path: string }[] }).base).toBe('');
+  expect((sent[2]!.body as { files: { path: string; text: string }[] }).files[0]!.text).toContain('name: my-skill');
 });

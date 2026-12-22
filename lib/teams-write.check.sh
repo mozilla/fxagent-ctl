@@ -14,6 +14,7 @@ for a in "\$@"; do [ -f "\$a" ] && { cat "\$a" > "$tmp/record"; echo "\$a" > "$t
 # secret-set: keep stdin, and echo it back, so a check can see the answer leaves it out.
 [ "\$2" = secret-set ] && { v="\$(cat)"; printf '%s' "\$v" > "$tmp/secretval"; echo "stored \$4 (\$v)"; exit 0; }
 [ "\$1 \$3" = "--pipeline skill" ] && { echo '[{"name":"team-check"}]'; exit 0; }
+[ "\$1" = skill ] && { [ "\$2" = history-json ] && echo '{"live":"aaaaaaaaaaaa","history":[]}' || echo "skill \$2 done"; exit "\$(cat "$tmp/rc" 2>/dev/null || echo 0)"; }
 if [ "\$1" = memory ]; then
   [ "\$2" = list ] && echo '{"on":true,"entries":[]}' || echo "\$2 mem-0000aaaa"
   [ "\$(cat "$tmp/rc" 2>/dev/null || echo 0)" = 0 ] || { echo "ERROR: someone changed or removed this fact since you opened it; load it again" >&2; exit "\$(cat "$tmp/rc")"; }
@@ -175,6 +176,19 @@ check("skills: unsigned 401, a non-admin 403, an admin gets the team's skills JS
       (401, 403, (200, [{"name": "team-check"}]), "--pipeline rusty skill team", 200, "--pipeline rusty skill show team-check", 404),
       (call("GET", K)[0], call("GET", K, headers=sig(V, "GET", K))[0], call("GET", K, headers=sig(A, "GET", K)), args(),
        call("GET", K + "/team-check", headers=sig(A, "GET", K + "/team-check"))[0], args(), call("GET", K + "/..%2Fx", headers=sig(A, "GET", K + "/..%2Fx"))[0]))
+KS = K + "/team-check"
+SV = {"base": "aaaaaaaaaaaa", "reason": "why", "files": [{"path": "SKILL.md", "text": "x"}], "extra": "dropped"}
+check("skill save: unsigned 401, a non-admin 403; the admin's save runs with the record in a file, as the admin, with no key it does not know",
+      (401, 403, 200, "skill save rusty team-check ", {"base": "aaaaaaaaaaaa", "reason": "why", "files": [{"path": "SKILL.md", "text": "x"}], "remove": None}, A),
+      (call("POST", KS, SV)[0], call("POST", KS, SV, sig(V, "POST", KS))[0], call("POST", KS, SV, sig(A, "POST", KS))[0],
+       args().replace(open(os.path.join(tmp, "recfile")).read().strip(), ""), json.load(open(os.path.join(tmp, "record"))), open(os.path.join(tmp, "actor")).read().split()[-1]))
+check("skill revert, delete and history: each runs its command for the URL team; a bad version is 400 and runs nothing",
+      (200, "skill revert rusty team-check bbbbbbbbbbbb", 200, "skill rm rusty team-check", (200, {"live": "aaaaaaaaaaaa", "history": []}), "skill history-json rusty team-check", 400),
+      (call("POST", KS + "/revert", {"version": "bbbbbbbbbbbb"}, sig(A, "POST", KS + "/revert"))[0], args(), call("POST", KS + "/delete", {}, sig(A, "POST", KS + "/delete"))[0], args(),
+       call("GET", KS + "/history", headers=sig(A, "GET", KS + "/history")), args(), call("POST", KS + "/revert", {"version": "x; rm"}, sig(A, "POST", KS + "/revert"))[0]))
+open(os.path.join(tmp, "rc"), "w").write("2")
+check("a skill save from a stale base is 409 with the command's words", 409, call("POST", KS, SV, sig(A, "POST", KS))[0])
+os.remove(os.path.join(tmp, "rc"))
 O = "/api/teams/options"
 check("options: unsigned 401, any signed person gets profile options' JSON, never a team named options", (401, 200, (200, {"skills": ["s"]}), "profile options"),
       (call("GET", O)[0], call("GET", O, headers=sig(V, "GET", O))[0], call("GET", O, headers=sig(A, "GET", O)), args()))

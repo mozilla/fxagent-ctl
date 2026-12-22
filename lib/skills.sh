@@ -153,9 +153,12 @@ skills_team_rows() {
       printf '%s\t%s\t%s\t%s\n' "$s" "$([ "$sd" = "${FXA_SKILLS_DIR}/_platform" ] && echo platform || echo team)" "$(cat "${sd}/skills/${s}/.version" 2>/dev/null)" "${sd}/skills/${s}"
       continue
     fi
-    for d in "${home}/skills/${s}" "${SANDBOX_ROOT}/skills/${s}" "${SANDBOX_ROOT}/profiles/${team:-_}/skills/${s}"; do
-      [ -f "${d}/SKILL.md" ] && { printf '%s\tgit\t\t%s\n' "$s" "$d"; break; }
+    for d in "${home}/skills/${s}" "${SANDBOX_ROOT}/skills/${s}"; do
+      [ -f "${d}/SKILL.md" ] && { printf '%s\tgit\t\t%s\n' "$s" "$d"; continue 2; }
     done
+    # team-git: the team's own copy in git, which a save here replaces.
+    d="${SANDBOX_ROOT}/profiles/${team:-_}/skills/${s}"
+    [ ! -f "${d}/SKILL.md" ] || printf '%s\tteam-git\t\t%s\n' "$s" "$d"
   done
 }
 
@@ -168,6 +171,28 @@ skills_show_json() {
   dir="$(skills_team_rows | awk -F'\t' -v n="$1" '$1 == n && !f { print $4; f = 1 }')"
   [ -n "$dir" ] || { echo "ERROR: this team's runners get no skill ${1:-?}" >&2; return 1; }
   _SKILLS_PY show "$dir"
+}
+
+# Which files a page's save can change. Scripts are not here yet.
+FXA_SKILLS_EDIT_EXT="${FXA_SKILLS_EDIT_EXT-.md}"
+
+# skills_save <team> <name> <record.json>   A page's save of a team skill: {base, reason, files: [{path, text}],
+# remove: [path]}. base is the version the page read ("" for a git copy or a new skill); 2 when it is not live now.
+skills_save() {
+  local scope="$1" name="$2" rec="$3" live base="" from="" tmp rc=0
+  _skills_ok "$scope" "$name" || return 1
+  [ "$scope" != _platform ] || { echo "ERROR: a page cannot change a skill of every team yet" >&2; return 1; }
+  # ponytail: the base is checked against this host's cache; run skill sync first if a second host ever writes.
+  live="$(_skills_meta "$scope" "$name" | jq -r '.live // ""')"
+  base="$(jq -r '.base // ""' "$rec")" || return 1
+  [ "$base" = "$live" ] || { echo "ERROR: someone changed this skill since you opened it; load it again" >&2; return 2; }
+  # The base files: the live version, else the team's copy in git, else none (a new skill).
+  if [ -n "$live" ]; then from="${FXA_SKILLS_DIR}/${scope}/skills/${name}"
+  elif [ -d "${SANDBOX_ROOT}/profiles/${scope}/skills/${name}" ]; then from="${SANDBOX_ROOT}/profiles/${scope}/skills/${name}"; fi
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/fxa-skill.XXXXXX")" || return 1
+  # shellcheck disable=SC2086  # one extension per word
+  _SKILLS_PY apply "$from" "$rec" "${tmp}/${name}" $FXA_SKILLS_EDIT_EXT && skills_put "$scope" "$name" "${tmp}/${name}" "$(jq -r '.reason // "" | tostring | .[0:200]' "$rec")" || rc=$?
+  rm -rf "$tmp"; return "$rc"
 }
 
 # skills_sync   Bring the cache to the store's state: each meta.json and its live version.

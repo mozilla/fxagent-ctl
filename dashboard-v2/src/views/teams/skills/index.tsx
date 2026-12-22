@@ -1,61 +1,158 @@
-import { useEffect, useState } from 'react';
-import { getJson } from '../../../live/api';
-import { plural } from '../../../format';
+import { useCallback, useEffect, useState } from 'react';
+import { getJson, postJson } from '../../../live/api';
+import { ago, plural } from '../../../format';
 import type { J } from '../../../model/base';
 import { Card, EmptyBox, Tag } from '../../../ui';
 
-type Skill = { name: string; source: 'team' | 'platform' | 'git'; version: string; description: string; files: { path: string; size: number }[] };
+type Source = 'team' | 'team-git' | 'platform' | 'git';
+type Skill = { name: string; source: Source; version: string; description: string; files: { path: string; size: number }[] };
 type File = { path: string; size: number; exec: boolean; text: string | null };
+type Meta = { live: string; history: { version: string; at: string; actor: string; reason: string }[] };
+type Draft = { name: string; base: string; isNew: boolean; texts: Record<string, string>; reason: string };
 // Where a skill's text is kept, in a person's words.
-const FROM: Record<Skill['source'], [string, 'info' | 'dim']> = { team: ['this team', 'info'], platform: ['all teams', 'info'], git: ['git', 'dim'] };
+const FROM: Record<Source, [string, 'info' | 'dim']> = { team: ['this team', 'info'], 'team-git': ['this team, in git', 'dim'], platform: ['all teams', 'info'], git: ['git', 'dim'] };
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+const NAME = /^[a-z][a-z0-9-]{1,40}$/;
+// A page changes text files only; a script stays as it is.
+const canEdit = (f: File) => f.text != null && f.path.endsWith('.md');
+const blank = (name: string) => `---\nname: ${name}\ndescription: Use when \n---\n\n`;
+const fail = (g: { error: string; status: number }) => (g.status === 409 ? 'Someone changed this skill since you opened it. Reload, then make your change again.' : g.error || `the dashboard did not answer (${g.status || 'no answer'})`);
 
-// Read-only: the skills that this team's runners get, and each skill's files.
+// The skills that this team's runners get. A team admin edits the text of the team's own skills here.
 export default function SkillsTab({ team }: { team: J }) {
   const p: string = team.profile, base = `/api/teams/${encodeURIComponent(p)}/skills`;
   const [list, setList] = useState<Skill[] | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState('');
   const [files, setFiles] = useState<File[] | string | null>(null);
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    let on = true;
-    void getJson<Skill[]>(base).then((g) => { if (on) { if ('data' in g) { setList(g.data); setErr(''); } else setErr(g.error || 'the dashboard did not answer'); } });
-    return () => { on = false; };
-  }, [base, n]);
-  useEffect(() => {
-    if (!open) return;
-    let on = true;
-    void getJson<File[]>(`${base}/${open}`).then((g) => on && setFiles('data' in g ? g.data : g.error || 'the dashboard did not answer'));
-    return () => { on = false; };
-  }, [base, open]);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [d, setD] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [arm, setArm] = useState(false);
+  const [newName, setNewName] = useState('');
 
-  if (err && !list) return <Card><p className="m-0 text-sub">The team skills did not load: {err}</p><button type="button" onClick={() => setN(n + 1)}>Reload</button></Card>;
+  const take = (g: Awaited<ReturnType<typeof getJson<Skill[]>>>) => { if ('data' in g) { setList(g.data); setErr(''); } else setErr(g.error || 'the dashboard did not answer'); };
+  const load = useCallback(async () => take(await getJson<Skill[]>(base)), [base]);
+  const loadOne = useCallback(async (name: string, stored: boolean) => {
+    setFiles(null); setMeta(null);
+    const g = await getJson<File[]>(`${base}/${name}`);
+    setFiles('data' in g ? g.data : g.error || 'the dashboard did not answer');
+    if (stored) { const h = await getJson<Meta>(`${base}/${name}/history`); if ('data' in h) setMeta(h.data); }
+  }, [base]);
+  useEffect(() => {
+    let on = true;
+    void getJson<Skill[]>(base).then((g) => on && take(g));
+    return () => { on = false; };
+  }, [base]);
+
+  const pick = (s: Skill) => {
+    setD(null); setArm(false); setMsg(null);
+    if (open === s.name) { setOpen(''); return; }
+    setOpen(s.name); void loadOne(s.name, s.source === 'team');
+  };
+  // After a change: the list again, and the open skill if it is still there.
+  const after = async (name: string, text: string) => {
+    setD(null); setArm(false); setMsg({ text, ok: true });
+    const g = await getJson<Skill[]>(base);
+    if (!('data' in g)) return;
+    setList(g.data);
+    const s = g.data.find((x) => x.name === name);
+    if (s) { setOpen(name); void loadOne(name, s.source === 'team'); } else setOpen('');
+  };
+  const post = async (url: string, body: unknown, name: string, done: string) => {
+    if (busy) return;
+    setBusy(true);
+    const g = await postJson<J>(url, body);
+    setBusy(false);
+    if ('data' in g) await after(name, done); else setMsg({ text: fail(g), ok: false });
+  };
+  const save = () => {
+    if (!d) return;
+    const was = Array.isArray(files) ? files : [];
+    const changed = Object.entries(d.texts).filter(([path, text]) => d.isNew || was.find((f) => f.path === path)?.text !== text).map(([path, text]) => ({ path, text }));
+    if (!changed.length) { setMsg({ text: 'Nothing changed.', ok: false }); return; }
+    void post(`${base}/${d.name}`, { base: d.base, reason: d.reason, files: changed }, d.name, `Saved ${d.name}. A runner that starts now gets it.`);
+  };
+
+  if (err && !list) return <Card><p className="m-0 text-sub">The team skills did not load: {err}</p><button type="button" onClick={() => void load()}>Reload</button></Card>;
   if (!list) return <EmptyBox>Loading the team skills…</EmptyBox>;
   const size = (s: Skill) => s.files.reduce((a, f) => a + f.size, 0);
+  const taken = list.some((s) => s.name === newName);
+  const form = d && (
+    <div className="skform" data-skill-form>
+      {Object.keys(d.texts).map((path) => (
+        <label key={path} className="skfield"><span className="mono">{path}</span>
+          <textarea className="input mono" rows={path === 'SKILL.md' ? 16 : 8} spellCheck={false} data-skill-text={path} value={d.texts[path]} onChange={(e) => setD({ ...d, texts: { ...d.texts, [path]: e.target.value } })} />
+        </label>
+      ))}
+      <label className="skfield"><span>Why this change <span className="hint">· shows in the history</span></span>
+        <input className="input" data-skill-reason maxLength={200} value={d.reason} onChange={(e) => setD({ ...d, reason: e.target.value })} />
+      </label>
+      <p className="hint m-0">The save goes live at once, with no review. A runner that starts after it gets the new text.</p>
+      <div className="skrow">
+        <button type="button" data-skill-save disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" disabled={busy} onClick={() => { setD(null); setMsg(null); }}>Cancel</button>
+      </div>
+    </div>
+  );
   return (
     <div data-skills className="flex flex-col gap-s4">
       <Card>
         <p className="hint m-0">{plural(list.length, 'skill')} on this team's runners. A runner that starts after a change gets it. The skills in a repo's own .claude/skills folder come with the checkout and are not in this list.</p>
+        <p className={msg && !msg.ok ? 'm-0 text-sub font-semibold text-warn' : 'hint m-0'} data-skill-msg role="status">{msg?.text ?? ''}</p>
         {list.length === 0 ? <EmptyBox>This team's runners get no skill from the platform.</EmptyBox> : (
-          <ul className="sklist">{list.map((s) => (
-            <li key={s.name} data-skill={s.name}>
-              <div className="skrow">
-                <button type="button" aria-expanded={open === s.name} onClick={() => { setFiles(null); setOpen(open === s.name ? '' : s.name); }}>{s.name}</button>
-                <Tag label={FROM[s.source][0]} tone={FROM[s.source][1]} sq />
-                {s.version && <span className="hint mono">{s.version}</span>}
-                <span className="hint skn">{plural(s.files.length, 'file')}, {kb(size(s))}</span>
-              </div>
-              <p className={open === s.name ? 'skd' : 'skd clamp'}>{s.description || 'No description.'}</p>
-              {open === s.name && (files == null ? <p className="hint">Loading the files…</p> : typeof files === 'string' ? <p className="m-0 text-sub">The files did not load: {files}</p>
-                : [...files].sort((x, y) => Number(y.path === 'SKILL.md') - Number(x.path === 'SKILL.md')).map((f) => (
-                  <details key={f.path} open={f.path === 'SKILL.md'} data-skill-file={f.path}>
-                    <summary className="cursor-pointer text-link"><span className="mono">{f.path}</span> <span className="hint">{kb(f.size)}{f.exec ? ', a script' : ''}</span></summary>
-                    {f.text == null ? <p className="hint">This file is not text, or it is too large to show.</p> : <pre className="log tall">{f.text}</pre>}
-                  </details>
-                )))}
-            </li>
-          ))}</ul>
+          <ul className="sklist">{list.map((s) => {
+            const mine = s.source === 'team' || s.source === 'team-git', on = open === s.name;
+            return (
+              <li key={s.name} data-skill={s.name}>
+                <div className="skrow">
+                  <button type="button" className="skname" aria-expanded={on} onClick={() => pick(s)}>{s.name}</button>
+                  <Tag label={FROM[s.source][0]} tone={FROM[s.source][1]} sq />
+                  {s.version && <span className="hint mono">{s.version}</span>}
+                  <span className="hint skn">{plural(s.files.length, 'file')}, {kb(size(s))}</span>
+                </div>
+                <p className={on ? 'skd' : 'skd clamp'}>{s.description || 'No description.'}</p>
+                {on && (files == null ? <p className="hint">Loading the files…</p> : typeof files === 'string' ? <p className="m-0 text-sub">The files did not load: {files}</p> : d?.name === s.name ? form : (
+                  <>
+                    <div className="skrow skact">
+                      {mine ? <button type="button" data-skill-edit onClick={() => { setMsg(null); setD({ name: s.name, base: s.version, isNew: false, reason: '', texts: Object.fromEntries(files.filter(canEdit).map((f) => [f.path, f.text ?? ''])) }); }}>Edit the text</button>
+                        : <span className="hint">This skill is for all teams. It changes in git.</span>}
+                      {s.source === 'team' && <button type="button" data-skill-rm disabled={busy} onClick={() => (arm ? void post(`${base}/${s.name}/delete`, {}, s.name, `Removed the saved version of ${s.name}.`) : setArm(true))}>{arm ? 'Remove: are you sure?' : 'Remove the saved version'}</button>}
+                    </div>
+                    {[...files].sort((x, y) => Number(y.path === 'SKILL.md') - Number(x.path === 'SKILL.md')).map((f) => (
+                      <details key={f.path} open={f.path === 'SKILL.md'} data-skill-file={f.path}>
+                        <summary className="cursor-pointer text-link"><span className="mono">{f.path}</span> <span className="hint">{kb(f.size)}{f.exec ? ', a script' : ''}</span></summary>
+                        {f.text == null ? <p className="hint">This file is not text, or it is too large to show.</p> : <pre className="log tall">{f.text}</pre>}
+                      </details>
+                    ))}
+                    {meta && meta.history.length > 0 && (
+                      <details data-skill-history>
+                        <summary className="cursor-pointer text-link">History <span className="hint">{plural(meta.history.length, 'change')}</span></summary>
+                        <ul className="skhist">{[...meta.history].reverse().map((h, i) => (
+                          <li key={i}>
+                            <span className="mono">{h.version || 'removed'}</span>
+                            <span className="hint">{ago((Date.now() - Date.parse(h.at)) / 1000)} · {h.actor}{h.reason ? ` · ${h.reason}` : ''}</span>
+                            {h.version === meta.live ? <Tag label="live" tone="ok" /> : h.version && <button type="button" data-skill-revert={h.version} disabled={busy} onClick={() => void post(`${base}/${s.name}/revert`, { version: h.version }, s.name, `${s.name} is at version ${h.version} again.`)}>Make live</button>}
+                          </li>
+                        ))}</ul>
+                      </details>
+                    )}
+                  </>
+                ))}
+              </li>
+            );
+          })}</ul>
+        )}
+      </Card>
+      <Card>
+        <h3 className="m-0">Add a team skill</h3>
+        {d?.isNew ? form : (
+          <div className="skrow skact">
+            <input className="input mono sknew" data-skill-new aria-label="The name of the new skill" placeholder="skill-name" value={newName} onChange={(e) => setNewName(e.target.value.trim())} />
+            <button type="button" data-skill-add disabled={!NAME.test(newName) || taken} onClick={() => { setOpen(''); setMsg(null); setD({ name: newName, base: '', isNew: true, reason: '', texts: { 'SKILL.md': blank(newName) } }); }}>Write it</button>
+            <span className="hint">{taken ? 'This team has a skill with this name.' : 'Lower-case letters, digits and -. Only this team gets it.'}</span>
+          </div>
         )}
       </Card>
     </div>
