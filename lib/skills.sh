@@ -173,8 +173,8 @@ skills_show_json() {
   _SKILLS_PY show "$dir"
 }
 
-# Which files a page's save can change. Scripts are not here yet.
-FXA_SKILLS_EDIT_EXT="${FXA_SKILLS_EDIT_EXT-.md}"
+# Which files a page's save can change: text and scripts. A new script can run.
+FXA_SKILLS_EDIT_EXT="${FXA_SKILLS_EDIT_EXT-.md .sh .py .json .txt}"
 
 # skills_save <team> <name> <record.json>   A page's save of a team skill: {base, reason, files: [{path, text}],
 # remove: [path]}. base is the version the page read ("" for a git copy or a new skill); 2 when it is not live now.

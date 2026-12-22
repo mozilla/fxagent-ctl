@@ -8,17 +8,20 @@ type Source = 'team' | 'team-git' | 'platform' | 'git';
 type Skill = { name: string; source: Source; version: string; description: string; files: { path: string; size: number }[] };
 type File = { path: string; size: number; exec: boolean; text: string | null };
 type Meta = { live: string; history: { version: string; at: string; actor: string; reason: string }[] };
-type Draft = { name: string; base: string; isNew: boolean; texts: Record<string, string>; reason: string };
+type Draft = { name: string; base: string; isNew: boolean; texts: Record<string, string>; remove: string[]; add: string; reason: string };
 // Where a skill's text is kept, in a person's words.
 const FROM: Record<Source, [string, 'info' | 'dim']> = { team: ['this team', 'info'], 'team-git': ['this team, in git', 'dim'], platform: ['all teams', 'info'], git: ['git', 'dim'] };
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
 const NAME = /^[a-z][a-z0-9-]{1,40}$/;
-// A page changes text files only; a script stays as it is.
-const canEdit = (f: File) => f.text != null && f.path.endsWith('.md');
+// The file types a page can change; the server has the same list.
+const EXT = ['.md', '.sh', '.py', '.json', '.txt'], FILE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)?$/;
+const okPath = (p: string) => FILE.test(p) && !p.split('/').some((x) => x === '.' || x === '..') && EXT.some((e) => p.endsWith(e));
+const canEdit = (f: File) => f.text != null && okPath(f.path);
+const isScript = (p: string) => p.endsWith('.sh') || p.endsWith('.py');
 const blank = (name: string) => `---\nname: ${name}\ndescription: Use when \n---\n\n`;
 const fail = (g: { error: string; status: number }) => (g.status === 409 ? 'Someone changed this skill since you opened it. Reload, then make your change again.' : g.error || `the dashboard did not answer (${g.status || 'no answer'})`);
 
-// The skills that this team's runners get. A team admin edits the text of the team's own skills here.
+// The skills that this team's runners get. A team admin edits the files of the team's own skills here.
 export default function SkillsTab({ team }: { team: J }) {
   const p: string = team.profile, base = `/api/teams/${encodeURIComponent(p)}/skills`;
   const [list, setList] = useState<Skill[] | null>(null);
@@ -70,9 +73,10 @@ export default function SkillsTab({ team }: { team: J }) {
   const save = () => {
     if (!d) return;
     const was = Array.isArray(files) ? files : [];
-    const changed = Object.entries(d.texts).filter(([path, text]) => d.isNew || was.find((f) => f.path === path)?.text !== text).map(([path, text]) => ({ path, text }));
-    if (!changed.length) { setMsg({ text: 'Nothing changed.', ok: false }); return; }
-    void post(`${base}/${d.name}`, { base: d.base, reason: d.reason, files: changed }, d.name, `Saved ${d.name}. A runner that starts now gets it.`);
+    const changed = Object.entries(d.texts).filter(([path, text]) => !d.remove.includes(path) && (d.isNew || was.find((f) => f.path === path)?.text !== text)).map(([path, text]) => ({ path, text }));
+    const remove = d.remove.filter((path) => was.some((f) => f.path === path));
+    if (!changed.length && !remove.length) { setMsg({ text: 'Nothing changed.', ok: false }); return; }
+    void post(`${base}/${d.name}`, { base: d.base, reason: d.reason, files: changed, ...(remove.length ? { remove } : {}) }, d.name, `Saved ${d.name}. A runner that starts now gets it.`);
   };
 
   if (err && !list) return <Card><p className="m-0 text-sub">The team skills did not load: {err}</p><button type="button" onClick={() => void load()}>Reload</button></Card>;
@@ -81,11 +85,25 @@ export default function SkillsTab({ team }: { team: J }) {
   const taken = list.some((s) => s.name === newName);
   const form = d && (
     <div className="skform" data-skill-form>
-      {Object.keys(d.texts).map((path) => (
-        <label key={path} className="skfield"><span className="mono">{path}</span>
-          <textarea className="input mono" rows={path === 'SKILL.md' ? 16 : 8} spellCheck={false} data-skill-text={path} value={d.texts[path]} onChange={(e) => setD({ ...d, texts: { ...d.texts, [path]: e.target.value } })} />
-        </label>
-      ))}
+      {Object.keys(d.texts).map((path) => {
+        const gone = d.remove.includes(path);
+        return (
+          <div key={path} className="skfield">
+            <div className="skrow">
+              <label htmlFor={`sk-${path}`} className="mono">{path}</label>
+              {isScript(path) && <Tag label="script" tone="warn" sq />}
+              {path !== 'SKILL.md' && <label className="skgone"><input type="checkbox" data-skill-gone={path} checked={gone} onChange={() => setD({ ...d, remove: gone ? d.remove.filter((x) => x !== path) : [...d.remove, path] })} /> Remove this file</label>}
+            </div>
+            {!gone && <textarea id={`sk-${path}`} className="input mono" rows={path === 'SKILL.md' ? 16 : 8} spellCheck={false} data-skill-text={path} value={d.texts[path]} onChange={(e) => setD({ ...d, texts: { ...d.texts, [path]: e.target.value } })} />}
+          </div>
+        );
+      })}
+      <div className="skrow">
+        <input className="input mono sknew" data-skill-path aria-label="The name of a new file" placeholder="check.sh" value={d.add} onChange={(e) => setD({ ...d, add: e.target.value.trim() })} />
+        <button type="button" data-skill-addfile disabled={!okPath(d.add) || d.add in d.texts} onClick={() => setD({ ...d, add: '', texts: { ...d.texts, [d.add]: d.add.endsWith('.sh') ? '#!/usr/bin/env bash\nset -euo pipefail\n' : '' } })}>Add a file</button>
+        <span className="hint">A file name that ends in {EXT.join(', ')}. One folder at most.</span>
+      </div>
+      {Object.keys(d.texts).some((x) => isScript(x) && !d.remove.includes(x)) && <p className="m-0 text-sub" data-skill-warn>A script runs on this team's runners, with the access that they have. The save checks its syntax only.</p>}
       <label className="skfield"><span>Why this change <span className="hint">· shows in the history</span></span>
         <input className="input" data-skill-reason maxLength={200} value={d.reason} onChange={(e) => setD({ ...d, reason: e.target.value })} />
       </label>
@@ -116,7 +134,7 @@ export default function SkillsTab({ team }: { team: J }) {
                 {on && (files == null ? <p className="hint">Loading the files…</p> : typeof files === 'string' ? <p className="m-0 text-sub">The files did not load: {files}</p> : d?.name === s.name ? form : (
                   <>
                     <div className="skrow skact">
-                      {mine ? <button type="button" data-skill-edit onClick={() => { setMsg(null); setD({ name: s.name, base: s.version, isNew: false, reason: '', texts: Object.fromEntries(files.filter(canEdit).map((f) => [f.path, f.text ?? ''])) }); }}>Edit the text</button>
+                      {mine ? <button type="button" data-skill-edit onClick={() => { setMsg(null); setD({ name: s.name, base: s.version, isNew: false, reason: '', remove: [], add: '', texts: Object.fromEntries(files.filter(canEdit).map((f) => [f.path, f.text ?? ''])) }); }}>Edit</button>
                         : <span className="hint">This skill is for all teams. It changes in git.</span>}
                       {s.source === 'team' && <button type="button" data-skill-rm disabled={busy} onClick={() => (arm ? void post(`${base}/${s.name}/delete`, {}, s.name, `Removed the saved version of ${s.name}.`) : setArm(true))}>{arm ? 'Remove: are you sure?' : 'Remove the saved version'}</button>}
                     </div>
@@ -150,7 +168,7 @@ export default function SkillsTab({ team }: { team: J }) {
         {d?.isNew ? form : (
           <div className="skrow skact">
             <input className="input mono sknew" data-skill-new aria-label="The name of the new skill" placeholder="skill-name" value={newName} onChange={(e) => setNewName(e.target.value.trim())} />
-            <button type="button" data-skill-add disabled={!NAME.test(newName) || taken} onClick={() => { setOpen(''); setMsg(null); setD({ name: newName, base: '', isNew: true, reason: '', texts: { 'SKILL.md': blank(newName) } }); }}>Write it</button>
+            <button type="button" data-skill-add disabled={!NAME.test(newName) || taken} onClick={() => { setOpen(''); setMsg(null); setD({ name: newName, base: '', isNew: true, reason: '', remove: [], add: '', texts: { 'SKILL.md': blank(newName) } }); }}>Write it</button>
             <span className="hint">{taken ? 'This team has a skill with this name.' : 'Lower-case letters, digits and -. Only this team gets it.'}</span>
           </div>
         )}

@@ -35,13 +35,14 @@ test('the list shows where each skill is kept, and a click shows its files as te
   expect(got).toEqual(['/api/teams/example/skills', '/api/teams/example/skills/team-check', '/api/teams/example/skills/team-check/history']);
 });
 
-test('a save posts only the changed text with the base version; a script has no field; a 409 keeps the draft', async () => {
+test('a save posts only the changed files with the base version; a 409 keeps the draft; a script can change, be added and be removed', async () => {
   let status = 409;
   const { sent } = server(() => ({ status, body: status === 200 ? { ok: true } : { error: 'stale' } }));
   render(<SkillsTab team={{ profile: 'example' }} />);
   fireEvent.click(await screen.findByText('team-check'));
-  fireEvent.click(await screen.findByText('Edit the text'));
-  expect(document.querySelectorAll('[data-skill-text]').length).toBe(1);
+  fireEvent.click(await screen.findByText('Edit'));
+  expect(document.querySelectorAll('[data-skill-text]').length).toBe(2);
+  expect(q('[data-skill-warn]').textContent).toContain('A script runs');
   fireEvent.change(q('[data-skill-text="SKILL.md"]'), { target: { value: 'new text' } });
   fireEvent.change(q('[data-skill-reason]'), { target: { value: 'why' } });
   await act(async () => { fireEvent.click(q('[data-skill-save]')); });
@@ -51,17 +52,25 @@ test('a save posts only the changed text with the base version; a script has no 
   await act(async () => { fireEvent.click(q('[data-skill-save]')); });
   expect(sent[1]).toEqual({ url: '/api/teams/example/skills/team-check', body: { base: 'aaaaaaaaaaaa', reason: 'why', files: [{ path: 'SKILL.md', text: 'new text' }] } });
   expect(q('[data-skill-msg]').textContent).toContain('Saved team-check');
+  fireEvent.click(await screen.findByText('Edit'));
+  fireEvent.change(q('[data-skill-path]'), { target: { value: '../x.sh' } });
+  expect((q('[data-skill-addfile]') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(q('[data-skill-path]'), { target: { value: 'check.sh' } });
+  fireEvent.click(q('[data-skill-addfile]'));
+  fireEvent.click(q('[data-skill-gone="run.sh"]'));
+  await act(async () => { fireEvent.click(q('[data-skill-save]')); });
+  expect(sent[2]!.body).toEqual({ base: 'aaaaaaaaaaaa', reason: '', files: [{ path: 'check.sh', text: '#!/usr/bin/env bash\nset -euo pipefail\n' }], remove: ['run.sh'] });
 });
 
 test('history makes an old version live; remove asks twice; a skill of all teams has no edit; a new skill posts with no base', async () => {
   const { sent } = server();
   render(<SkillsTab team={{ profile: 'example' }} />);
   fireEvent.click(await screen.findByText('team-check'));
-  await screen.findByText('Edit the text');
+  await screen.findByText('Edit');
   expect(document.querySelector('[data-skill-revert="aaaaaaaaaaaa"]')).toBeNull();
   await act(async () => { fireEvent.click(await screen.findByText('Make live')); });
   expect(sent[0]).toEqual({ url: '/api/teams/example/skills/team-check/revert', body: { version: 'bbbbbbbbbbbb' } });
-  await screen.findByText('Edit the text');
+  await screen.findByText('Edit');
   fireEvent.click(q('[data-skill-rm]'));
   expect(sent.length).toBe(1);
   await act(async () => { fireEvent.click(q('[data-skill-rm]')); });

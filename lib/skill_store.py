@@ -181,7 +181,7 @@ def apply(base, record, out, ext):
         else:
             p = os.path.join(out, rel)
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            mode = os.stat(p).st_mode & 0o777 if os.path.isfile(p) else 0o644
+            mode = os.stat(p).st_mode & 0o777 if os.path.isfile(p) else 0o755 if rel.endswith((".sh", ".py")) else 0o644
             with open(p, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text if text.endswith("\n") or not text else text + "\n")
             os.chmod(p, mode)
