@@ -70,6 +70,7 @@ source "${SCRIPT_DIR}/lib/turn-words.sh"
 source "${SCRIPT_DIR}/lib/targets.sh"
 source "${SCRIPT_DIR}/lib/asks.sh"
 source "${SCRIPT_DIR}/lib/teams.sh"
+source "${SCRIPT_DIR}/lib/skills.sh"
 source "${SCRIPT_DIR}/lib/routines.sh"
 source "${SCRIPT_DIR}/lib/answer.sh"
 source "${SCRIPT_DIR}/lib/devslot.sh"
@@ -3842,6 +3843,17 @@ main() {
                   *) echo "usage: fxa-sandbox-ctl [--pipeline <profile>] profile show | list | lint | get <name> | validate <file> | create <file> | set <name> <file> [--generation <g>] | enable|disable|draft <name> | delete <name> | sync" >&2; return 1 ;;
                 esac ;;
     routine)    cmd_routine "$@" ;;
+    # The skill store: a team's or the platform's skills as versions, outside git.
+    skill)      case "${1:-}" in
+                  list) skills_list "${2:-}" ;;
+                  get) [ -n "${4:-}" ] || { echo "usage: skill get <scope> <name> <dir>" >&2; return 1; }; skills_get "$2" "$3" "$4" ;;
+                  put) [ -d "${4:-}" ] || { echo "usage: skill put <scope> <name> <dir> [<reason>]" >&2; return 1; }; skills_put "$2" "$3" "$4" "${5:-}" ;;
+                  revert) [ -n "${4:-}" ] || { echo "usage: skill revert <scope> <name> <version>" >&2; return 1; }; skills_revert "$2" "$3" "$4" ;;
+                  rm) [ -n "${3:-}" ] || { echo "usage: skill rm <scope> <name>" >&2; return 1; }; skills_rm "$2" "$3" ;;
+                  history) [ -n "${3:-}" ] || { echo "usage: skill history <scope> <name>" >&2; return 1; }; skills_history "$2" "$3" ;;
+                  sync) skills_sync ;;
+                  *) echo "usage: fxa-sandbox-ctl skill list [<scope>] | get <scope> <name> <dir> | put <scope> <name> <dir> [<reason>] | revert <scope> <name> <version> | rm <scope> <name> | history <scope> <name> | sync   (a scope is a team name or _platform)" >&2; return 1 ;;
+                esac ;;
     users)      cmd_users "$@" ;;
     memory)     cmd_memory "$@" ;;
     list|ls)    cmd_list "$@" ;;
