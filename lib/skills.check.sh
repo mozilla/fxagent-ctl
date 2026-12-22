@@ -58,6 +58,15 @@ with tarfile.open(sys.argv[1], "w:gz") as t:
 PY
 check "unpack refuses a member that leaves the folder" "1|0" "$(python3 -I "$here/skill_store.py" unpack "$tmp/evil.tgz" "$tmp/u/d" >/dev/null 2>&1; echo $?)|$(ls "$tmp/u" 2>/dev/null | grep -c evil)"
 
+# The dashboard's JSON: where each skill is kept, and one skill's files with their text.
+mkdir -p "$tmp/home"; PIPE_PROFILE=merino
+j="$(skills_team_json)"
+check "the team's skills JSON has a store skill with its version, and a git skill with none" "team|$v1|Use for the check.|2 git|" \
+  "$(jq -r '.[] | select(.name == "team-check") | [.source, .version, .description, (.files | length | tostring)] | join("|")' <<< "$j") $(jq -r '.[] | select(.name == "fxa-end") | [.source, .version] | join("|")' <<< "$j")"
+check "show gives a file's text and its exec bit, and refuses a skill the team does not get" "one|true|1" \
+  "$(skills_show_json team-check | jq -r '.[] | select(.path == "SKILL.md") | .text' | sed -n 5p)|$(skills_show_json team-check | jq -r '.[] | select(.path == "run.sh") | .exec')|$(skills_show_json nope >/dev/null 2>&1; echo $?)"
+unset PIPE_PROFILE
+
 skills_rm merino team-check >/dev/null
 check "rm leaves no live version, and keeps the history" "|1|5" "$(skills_list merino)|$(skills_dir merino team-check >/dev/null; echo $?)|$(skills_history merino team-check | grep -c .)"
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

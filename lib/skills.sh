@@ -143,6 +143,33 @@ skills_dir() {
   return 1
 }
 
+# skills_team_rows   For the loaded team: each skill its runners get, as name<TAB>source<TAB>version<TAB>folder.
+# The source is team or platform (the skill store) or git. A repo's own .claude/skills are not here.
+skills_team_rows() {
+  local s sd d team="${PIPE_PROFILE:-}" home="${CLAUDE_HOME_DIR:-$HOME/.claude}" seen=" "
+  for s in $(_vm_skill_allowlist) $( [ -z "$team" ] || ls "${SANDBOX_ROOT}/profiles/${team}/skills" 2>/dev/null ); do
+    case "$seen" in *" $s "*) continue ;; esac; seen="${seen}${s} "
+    if sd="$(skills_dir "$team" "$s")"; then
+      printf '%s\t%s\t%s\t%s\n' "$s" "$([ "$sd" = "${FXA_SKILLS_DIR}/_platform" ] && echo platform || echo team)" "$(cat "${sd}/skills/${s}/.version" 2>/dev/null)" "${sd}/skills/${s}"
+      continue
+    fi
+    for d in "${home}/skills/${s}" "${SANDBOX_ROOT}/skills/${s}" "${SANDBOX_ROOT}/profiles/${team:-_}/skills/${s}"; do
+      [ -f "${d}/SKILL.md" ] && { printf '%s\tgit\t\t%s\n' "$s" "$d"; break; }
+    done
+  done
+}
+
+# skills_team_json   The loaded team's skills for the dashboard.
+skills_team_json() { skills_team_rows | _SKILLS_PY describe; }
+
+# skills_show_json <name>   One of the loaded team's skills with its files' text.
+skills_show_json() {
+  local dir
+  dir="$(skills_team_rows | awk -F'\t' -v n="$1" '$1 == n && !f { print $4; f = 1 }')"
+  [ -n "$dir" ] || { echo "ERROR: this team's runners get no skill ${1:-?}" >&2; return 1; }
+  _SKILLS_PY show "$dir"
+}
+
 # skills_sync   Bring the cache to the store's state: each meta.json and its live version.
 skills_sync() {
   [ -n "$FXA_SKILLS_URI" ] || { echo "no skill store (FXA_GCE_PROJECT is unset): the cache is the store"; return 0; }

@@ -1886,6 +1886,14 @@ class Handler(BaseHTTPRequestHandler):
             if user:
                 self._team_ctl(user, ["list", m.group(1)], read=True, cmd="memory")
             return
+        # The skills a team's runners get, and one skill's files: admins only, since a store skill is not public.
+        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/skills(?:/([a-z][a-z0-9-]{{1,40}}))?", path)
+        if m:
+            user = self._admin("GET", path, team=m.group(1))
+            if user:
+                team = PIPELINE if m.group(1) == "fxa" else m.group(1)
+                self._team_ctl(user, [team, "skill", *(["show", m.group(2)] if m.group(2) else ["team"])], read=True, cmd="--pipeline")
+            return
         # A team's test, for a page that watches one: its state and log tail. Admins only: the log carries runner text.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/test", path)
         if m:

@@ -4,8 +4,10 @@
   skill_store.py check <dir> <name>      errors on stderr, exit 1 when any
   skill_store.py pack <dir> <out.tgz>    the same bytes for the same files; prints the version
   skill_store.py unpack <tgz> <dir>      checks each member before it writes
+  skill_store.py describe                JSON for a page, from name<TAB>source<TAB>version<TAB>dir lines on stdin
+  skill_store.py show <dir>              JSON of a skill's files with their text
 """
-import gzip, hashlib, io, os, re, subprocess, sys, tarfile
+import gzip, hashlib, io, json, os, re, subprocess, sys, tarfile
 
 MAX_BYTES, MAX_FILES, MAX_DESC = 200 * 1024, 40, 1024
 NAME = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
@@ -114,7 +116,52 @@ def unpack(tgz, dest):
             os.chmod(p, 0o755 if m.mode & 0o100 else 0o644)
 
 
+def describe(rows):
+    """[{name, source, version, description, files: [{path, size}]}] from name<TAB>source<TAB>version<TAB>dir lines."""
+    out = []
+    for line in rows:
+        name, source, version, root = (line.rstrip("\n").split("\t") + ["", "", ""])[:4]
+        if not name or not os.path.isdir(root):
+            continue
+        fs = _plain(root)
+        desc = ""
+        try:
+            with open(os.path.join(root, "SKILL.md"), encoding="utf-8", errors="replace") as f:
+                m = re.match(r"---\n(.*?)\n---", f.read(8192), re.S)
+            d = re.search(r"^description:[ \t]*(.*(?:\n[ \t]+.*)*)", m.group(1), re.M) if m else None
+            desc = " ".join(d.group(1).split()).strip("\"'>|- ") if d else ""
+        except OSError:
+            pass
+        out.append({"name": name, "source": source, "version": version, "description": desc[:1024],
+                    "files": [{"path": f, "size": os.path.getsize(p)} for f, p in fs]})
+    return out
+
+
+def _plain(root):
+    """A skill's regular files, for a page: no version mark, no installed packages."""
+    return [(f, p) for f, p in files(root) if os.path.isfile(p) and f != ".version" and "node_modules/" not in f]
+
+
+def show(root):
+    """A skill's files with their text; a file that is not UTF-8 text, or is past the limit, has none."""
+    out = []
+    for f, p in _plain(root):
+        size, text = os.path.getsize(p), None
+        if size <= MAX_BYTES and not os.path.islink(p):
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    text = fh.read()
+            except (UnicodeDecodeError, OSError):
+                text = None
+        out.append({"path": f, "size": size, "exec": os.access(p, os.X_OK), "text": text})
+    return out
+
+
 def main(a):
+    if a == ["describe"]:
+        print(json.dumps(describe(sys.stdin))); return 0
+    if len(a) == 2 and a[0] == "show":
+        print(json.dumps(show(a[1]))); return 0
     if len(a) == 3 and a[0] == "check":
         bad = check(a[1], a[2])
         for b in bad:

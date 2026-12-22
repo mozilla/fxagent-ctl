@@ -9,8 +9,8 @@ import { Settings } from './Settings';
 import { useTs } from './state';
 
 // Routines and Memory are admin tabs: they load in their own chunks when opened.
-const RoutinesTab = lazy(() => import('./routines')), MemoryTab = lazy(() => import('./memory'));
-const TABS = [['overview', 'Overview'], ['routines', 'Routines'], ['memory', 'Memory'], ['settings', 'Settings']] as const;
+const RoutinesTab = lazy(() => import('./routines')), MemoryTab = lazy(() => import('./memory')), SkillsTab = lazy(() => import('./skills'));
+const TABS = [['overview', 'Overview'], ['routines', 'Routines'], ['memory', 'Memory'], ['skills', 'Skills'], ['settings', 'Settings']] as const;
 
 export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
   const ts = useApp((s) => TEAMS(s)?.teams), admin = useApp((s) => teamAdmin(s, p)), r = useApp((s) => rtSum(s, p));
@@ -27,8 +27,8 @@ export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
   if (!t) return <div className="tpage"><h2 className="th" id="team-h" tabIndex={-1}>No team {p}</h2><p className="tsub">It may have been deleted. <a className="lnk" href="#teams">All teams</a></p></div>;
   const draft = teamDraftOf(t), rec = R?.rec ?? null, base = `#teams/${t.profile}`;
   // A draft has no Overview and no Memory: nothing runs for it yet.
-  const tab = draft && (want === 'overview' || want === 'memory') ? 'settings' : want;
-  const tabs = draft ? [TABS[3], TABS[1]] : TABS;
+  const tab = draft && (want === 'overview' || want === 'memory' || want === 'skills') ? 'settings' : want;
+  const tabs = draft ? [TABS[4], TABS[1]] : TABS;
   const st = rec?.status ?? t.access?.status;
   const stateTag = (running || feedRun) && admin ? <Tag label="testing" tone="info" run live />
     : !t.access?.record ? <Tag label={teamAccess(t)[0]} tone={teamLevel(t) || 'ok'} />
@@ -41,6 +41,7 @@ export function TeamPage({ p, tab: want }: { p: string; tab: string }) {
   const body = t.load_error ? <Card><p>profile.conf did not load. Check it with <span className="mono">fxa-sandbox-ctl --pipeline {t.profile} profile show</span></p></Card>
     : tab === 'routines' ? (admin ? <>{draft && <Card flat><p className="hint">Routines run only when the team is active.</p></Card>}<RoutinesTab team={t} /></> : gate('Only a team admin can see and change routines.'))
     : tab === 'memory' ? (admin ? <MemoryTab team={t} /> : gate('Only a team admin can see and change team memory.'))
+    : tab === 'skills' ? (admin ? <SkillsTab team={t} /> : gate('Only a team admin can see the team skills.'))
     : tab === 'settings' ? <Settings t={t} />
     : <Overview t={t} />;
   return (

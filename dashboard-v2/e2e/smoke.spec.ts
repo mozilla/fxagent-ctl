@@ -7,7 +7,7 @@ const VIEWS: [h1: string, hashes: string[]][] = [
   ['Stats', ['#stats/spend', '#stats/prs', '#stats/runners', '#stats/pipeline']],
   ['Errors', ['#errors/open', '#errors/all/a1b2c3d4e5']],
   ['Sandboxes', ['#runners/all', '#runners/routines']],
-  ['Teams', ['#teams', '#teams/new', '#teams/fxa', '#teams/example/settings', '#teams/example/routines', '#teams/fxa/memory']],
+  ['Teams', ['#teams', '#teams/new', '#teams/fxa', '#teams/example/settings', '#teams/example/routines', '#teams/fxa/memory', '#teams/fxa/skills']],
 ];
 
 for (const [h1, hashes] of VIEWS) {

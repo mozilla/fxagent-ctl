@@ -13,6 +13,7 @@ for a in "\$@"; do [ -f "\$a" ] && { cat "\$a" > "$tmp/record"; echo "\$a" > "$t
 [ "\$2" = validate ] && echo "WARN: the agent's GitHub App is not installed on a/b, so its changes ship as a diff"
 # secret-set: keep stdin, and echo it back, so a check can see the answer leaves it out.
 [ "\$2" = secret-set ] && { v="\$(cat)"; printf '%s' "\$v" > "$tmp/secretval"; echo "stored \$4 (\$v)"; exit 0; }
+[ "\$1 \$3" = "--pipeline skill" ] && { echo '[{"name":"team-check"}]'; exit 0; }
 if [ "\$1" = memory ]; then
   [ "\$2" = list ] && echo '{"on":true,"entries":[]}' || echo "\$2 mem-0000aaaa"
   [ "\$(cat "$tmp/rc" 2>/dev/null || echo 0)" = 0 ] || { echo "ERROR: someone changed or removed this fact since you opened it; load it again" >&2; exit "\$(cat "$tmp/rc")"; }
@@ -169,6 +170,11 @@ M = "/api/teams/rusty/memory"
 check("memory: unsigned 401, a non-admin 403, an admin runs memory list for the URL team and gets its JSON",
       (401, 403, (200, {"on": True, "entries": []}), "memory list rusty"),
       (call("GET", M)[0], call("GET", M, headers=sig(V, "GET", M))[0], call("GET", M, headers=sig(A, "GET", M)), args()))
+K = "/api/teams/rusty/skills"
+check("skills: unsigned 401, a non-admin 403, an admin gets the team's skills JSON, and one skill's files by name",
+      (401, 403, (200, [{"name": "team-check"}]), "--pipeline rusty skill team", 200, "--pipeline rusty skill show team-check", 404),
+      (call("GET", K)[0], call("GET", K, headers=sig(V, "GET", K))[0], call("GET", K, headers=sig(A, "GET", K)), args(),
+       call("GET", K + "/team-check", headers=sig(A, "GET", K + "/team-check"))[0], args(), call("GET", K + "/..%2Fx", headers=sig(A, "GET", K + "/..%2Fx"))[0]))
 O = "/api/teams/options"
 check("options: unsigned 401, any signed person gets profile options' JSON, never a team named options", (401, 200, (200, {"skills": ["s"]}), "profile options"),
       (call("GET", O)[0], call("GET", O, headers=sig(V, "GET", O))[0], call("GET", O, headers=sig(A, "GET", O)), args()))
