@@ -1459,12 +1459,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _skill_write(self, path):
         """POST /api/teams/<name>/skills/<skill>[/revert|/delete]: a signed admin of the team saves a team skill's
-        text {base, reason, files, remove}, makes a version live again {version}, or removes the live version."""
-        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/skills/({SKILL_NAME})(?:/(revert|delete))?", path)
+        files {base, reason, files, remove}, makes a version live again {version}, or removes the live version.
+        /api/skills/<skill>... is the same for a skill of every team: platform admins only."""
+        m = re.fullmatch(rf"/api/(?:teams/({TEAM_NAME})/)?skills/({SKILL_NAME})(?:/(revert|delete))?", path)
         user = self._admin("POST", path, team=m.group(1))
         if not user:
             return
-        team, skill, verb = m.groups()
+        team, skill, verb = m.group(1) or "_platform", m.group(2), m.group(3)
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             self._json(415, {"error": "send JSON"})
             return
@@ -1731,7 +1732,7 @@ class Handler(BaseHTTPRequestHandler):
         if re.fullmatch(rf"/api/teams/{TEAM_NAME}/pipeline/[A-Z][A-Z0-9]*-[0-9]{{1,9}}/(rounds|stop|launch|relaunch)", path):
             self._pipeline_write(path)
             return
-        if re.fullmatch(rf"/api/teams/{TEAM_NAME}/skills/{SKILL_NAME}(/(revert|delete))?", path):
+        if re.fullmatch(rf"/api/(teams/{TEAM_NAME}/)?skills/{SKILL_NAME}(/(revert|delete))?", path):
             self._skill_write(path)
             return
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/people", path)
@@ -1927,6 +1928,13 @@ class Handler(BaseHTTPRequestHandler):
             user = self._admin("GET", path, team=m.group(1))
             if user:
                 self._team_ctl(user, ["list", m.group(1)], read=True, cmd="memory")
+            return
+        # The history of a skill of every team: platform admins only.
+        m = re.fullmatch(rf"/api/skills/({SKILL_NAME})/history", path)
+        if m:
+            user = self._admin("GET", path)
+            if user:
+                self._team_ctl(user, ["history-json", "_platform", m.group(1)], read=True, cmd="skill")
             return
         # The skills a team's runners get, and one skill's files: admins only, since a store skill is not public.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/skills(?:/({SKILL_NAME})(/history)?)?", path)

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { dispatch } from '../../../store';
 import SkillsTab from './index';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -76,7 +77,7 @@ test('history makes an old version live; remove asks twice; a skill of all teams
   await act(async () => { fireEvent.click(q('[data-skill-rm]')); });
   expect(sent[1]!.url).toBe('/api/teams/example/skills/team-check/delete');
   fireEvent.click(screen.getByText('humanizer'));
-  await screen.findByText('This skill is for all teams. It changes in git.');
+  await screen.findByText('This skill is for all teams. A platform admin changes it.');
   expect(document.querySelector('[data-skill-edit]')).toBeNull();
   fireEvent.change(q('[data-skill-new]'), { target: { value: 'humanizer' } });
   expect((q('[data-skill-add]') as HTMLButtonElement).disabled).toBe(true);
@@ -86,4 +87,23 @@ test('history makes an old version live; remove asks twice; a skill of all teams
   expect(sent[2]!.url).toBe('/api/teams/example/skills/my-skill');
   expect((sent[2]!.body as { base: string; files: { path: string }[] }).base).toBe('');
   expect((sent[2]!.body as { files: { path: string; text: string }[] }).files[0]!.text).toContain('name: my-skill');
+});
+
+test('a platform admin saves a skill of all teams to its own route, with a warning; a git-only skill has no edit', async () => {
+  const { sent, got } = server();
+  list.push({ name: 'fxa-vm-handoff', source: 'git-only', version: '', description: '', files: [] });
+  dispatch({ event: 'viewer', data: { user: 'user@example.com', admin: true, teams: [] } });
+  render(<SkillsTab team={{ profile: 'example' }} />);
+  fireEvent.click(await screen.findByText('humanizer'));
+  fireEvent.click(await screen.findByText('Edit'));
+  expect(q('[data-skill-scope]').textContent).toContain('for all teams');
+  fireEvent.change(q('[data-skill-text="SKILL.md"]'), { target: { value: 'for all' } });
+  await act(async () => { fireEvent.click(q('[data-skill-save]')); });
+  expect(sent[0]).toEqual({ url: '/api/skills/humanizer', body: { base: '', reason: '', files: [{ path: 'SKILL.md', text: 'for all' }] } });
+  // A git copy has no history to read.
+  expect(got.some((u) => u.includes('/api/skills/'))).toBe(false);
+  fireEvent.click(screen.getByText('fxa-vm-handoff'));
+  await screen.findByText('The host runs the scripts of this skill, so it changes only in git.');
+  expect(document.querySelector('[data-skill-edit]')).toBeNull();
+  dispatch({ event: 'viewer', data: { user: 'user@example.com', admin: false, teams: ['example'] } });
 });

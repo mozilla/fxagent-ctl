@@ -186,6 +186,13 @@ check("skill revert, delete and history: each runs its command for the URL team;
       (200, "skill revert rusty team-check bbbbbbbbbbbb", 200, "skill rm rusty team-check", (200, {"live": "aaaaaaaaaaaa", "history": []}), "skill history-json rusty team-check", 400),
       (call("POST", KS + "/revert", {"version": "bbbbbbbbbbbb"}, sig(A, "POST", KS + "/revert"))[0], args(), call("POST", KS + "/delete", {}, sig(A, "POST", KS + "/delete"))[0], args(),
        call("GET", KS + "/history", headers=sig(A, "GET", KS + "/history")), args(), call("POST", KS + "/revert", {"version": "x; rm"}, sig(A, "POST", KS + "/revert"))[0]))
+PS, CA2 = "/api/skills/fxa-end", "crew@example.com"
+check("a skill of every team: a team's own admin gets 403 and runs nothing; a platform admin saves, reverts, removes and reads the history in the _platform scope",
+      (403, 403, 403, n0 := len(ran()), 200, "skill save _platform fxa-end ", 200, "skill revert _platform fxa-end bbbbbbbbbbbb", 200, "skill rm _platform fxa-end", 200, "skill history-json _platform fxa-end"),
+      (call("POST", PS, SV, sig(CA2, "POST", PS))[0], call("POST", PS + "/delete", {}, sig(CA2, "POST", PS + "/delete"))[0], call("GET", PS + "/history", headers=sig(CA2, "GET", PS + "/history"))[0], len(ran()),
+       call("POST", PS, SV, sig(A, "POST", PS))[0], args().replace(open(os.path.join(tmp, "recfile")).read().strip(), ""),
+       call("POST", PS + "/revert", {"version": "bbbbbbbbbbbb"}, sig(A, "POST", PS + "/revert"))[0], args(), call("POST", PS + "/delete", {}, sig(A, "POST", PS + "/delete"))[0], args(),
+       call("GET", PS + "/history", headers=sig(A, "GET", PS + "/history"))[0], args()))
 open(os.path.join(tmp, "rc"), "w").write("2")
 check("a skill save from a stale base is 409 with the command's words", 409, call("POST", KS, SV, sig(A, "POST", KS))[0])
 os.remove(os.path.join(tmp, "rc"))

@@ -49,6 +49,7 @@ _skills_live() {
 # the meta.json: to the store only when no one else wrote since this host read it, then to the cache.
 _skills_commit() {
   local scope="$1" name="$2" v="$3" why="$4" new gen=0 out
+  [ "$scope" != _platform ] || [ "${FXA_TEAM_ROLE:-platform}" = platform ] || { echo "ERROR: only a platform admin changes a skill of every team" >&2; return 1; }
   new="$(mktemp "${TMPDIR:-/tmp}/fxa-skill.XXXXXX")" || return 1
   if [ -n "$FXA_SKILLS_URI" ]; then
     gen="$(gcloud storage objects describe "${FXA_SKILLS_URI}/${scope}/${name}/meta.json" --format='value(generation)' 2>/dev/null)"; [[ "$gen" =~ ^[0-9]+$ ]] || gen=0
@@ -146,7 +147,7 @@ skills_dir() {
 # skills_team_rows   For the loaded team: each skill its runners get, as name<TAB>source<TAB>version<TAB>folder.
 # The source is team or platform (the skill store) or git. A repo's own .claude/skills are not here.
 skills_team_rows() {
-  local s sd d team="${PIPE_PROFILE:-}" home="${CLAUDE_HOME_DIR:-$HOME/.claude}" seen=" "
+  local s sd d src="" team="${PIPE_PROFILE:-}" home="${CLAUDE_HOME_DIR:-$HOME/.claude}" seen=" "
   for s in $(_vm_skill_allowlist) $( [ -z "$team" ] || ls "${SANDBOX_ROOT}/profiles/${team}/skills" 2>/dev/null ); do
     case "$seen" in *" $s "*) continue ;; esac; seen="${seen}${s} "
     if sd="$(skills_dir "$team" "$s")"; then
@@ -154,7 +155,9 @@ skills_team_rows() {
       continue
     fi
     for d in "${home}/skills/${s}" "${SANDBOX_ROOT}/skills/${s}"; do
-      [ -f "${d}/SKILL.md" ] && { printf '%s\tgit\t\t%s\n' "$s" "$d"; continue 2; }
+      # git-only: the host runs its scripts, so no page changes it.
+      src=git; case " $FXA_SKILLS_GIT_ONLY " in *" $s "*) src=git-only ;; esac
+      [ -f "${d}/SKILL.md" ] && { printf '%s\t%s\t\t%s\n' "$s" "$src" "$d"; continue 2; }
     done
     # team-git: the team's own copy in git, which a save here replaces.
     d="${SANDBOX_ROOT}/profiles/${team:-_}/skills/${s}"
@@ -176,18 +179,23 @@ skills_show_json() {
 # Which files a page's save can change: text and scripts. A new script can run.
 FXA_SKILLS_EDIT_EXT="${FXA_SKILLS_EDIT_EXT-.md .sh .py .json .txt}"
 
-# skills_save <team> <name> <record.json>   A page's save of a team skill: {base, reason, files: [{path, text}],
+# skills_save <scope> <name> <record.json>   A page's save of a skill: {base, reason, files: [{path, text}],
 # remove: [path]}. base is the version the page read ("" for a git copy or a new skill); 2 when it is not live now.
 skills_save() {
-  local scope="$1" name="$2" rec="$3" live base="" from="" tmp rc=0
+  local scope="$1" name="$2" rec="$3" live base="" from="" tmp rc=0 d
   _skills_ok "$scope" "$name" || return 1
-  [ "$scope" != _platform ] || { echo "ERROR: a page cannot change a skill of every team yet" >&2; return 1; }
   # ponytail: the base is checked against this host's cache; run skill sync first if a second host ever writes.
   live="$(_skills_meta "$scope" "$name" | jq -r '.live // ""')"
   base="$(jq -r '.base // ""' "$rec")" || return 1
   [ "$base" = "$live" ] || { echo "ERROR: someone changed this skill since you opened it; load it again" >&2; return 2; }
-  # The base files: the live version, else the team's copy in git, else none (a new skill).
+  # The base files: the live version, else the copy in git, else none (a new team skill).
   if [ -n "$live" ]; then from="${FXA_SKILLS_DIR}/${scope}/skills/${name}"
+  elif [ "$scope" = _platform ]; then
+    for d in "${SANDBOX_ROOT}/skills/${name}" "${CLAUDE_HOME_DIR:-$HOME/.claude}/skills/${name}"; do
+      [ -n "$from" ] || [ ! -f "${d}/SKILL.md" ] || from="$d"
+    done
+    # A new one would reach no runner: a team's list has only the names that git or its record gives.
+    [ -n "$from" ] || { echo "ERROR: ${name} is not a skill of every team; a new one starts in git" >&2; return 1; }
   elif [ -d "${SANDBOX_ROOT}/profiles/${scope}/skills/${name}" ]; then from="${SANDBOX_ROOT}/profiles/${scope}/skills/${name}"; fi
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/fxa-skill.XXXXXX")" || return 1
   # shellcheck disable=SC2086  # one extension per word

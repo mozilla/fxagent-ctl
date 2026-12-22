@@ -82,8 +82,17 @@ jq -n --arg b "$(skills_list merino | cut -f3)" '{base: $b, remove: ["notes.md"]
 check "a save adds a script that can run, changes none of the others, and a save removes a file" "new|hi|0" \
   "$(bash "$FXA_SKILLS_DIR/merino/skills/team-check/new.sh" 2>&1; [ -x "$FXA_SKILLS_DIR/merino/skills/team-check/new.sh" ] || echo no-x)|$(bash "$FXA_SKILLS_DIR/merino/skills/team-check/run.sh")|$(ls "$FXA_SKILLS_DIR/merino/skills/team-check" | grep -c notes.md)"
 rec "" SKILL.md "$(printf -- '---\nname: new-check\ndescription: Use for the check.\n---\nbody')"; skills_save merino new-check "$R" >/dev/null
-rec "" SKILL.md x; skills_save _platform shared-check "$R" 2>/dev/null; r4=$?
-check "a save makes a new team skill, and a platform skill cannot be saved from a page" "new-check|1" "$(skills_list merino | cut -f2 | grep -x new-check)|$r4"
+check "a save makes a new team skill" "new-check" "$(skills_list merino | cut -f2 | grep -x new-check)"
+# A skill of every team: the first save starts from the git copy; only a platform admin saves; a new name is refused.
+rec "" notes.md "for all teams"; skills_save _platform fxa-end "$R" >/dev/null
+rec "" SKILL.md x; skills_save _platform never-in-git "$R" 2>/dev/null; r4=$?
+rec "$(skills_list _platform | awk '$2 == "fxa-end" { print $3 }')" notes.md "by a team admin"; FXA_TEAM_ROLE=team skills_save _platform fxa-end "$R" 2>/dev/null; r6=$?
+check "a platform save keeps the git files and adds the change; a new platform name and a team admin are refused" "1|for all teams|1|1" \
+  "$(diff -q "$here/../skills/fxa-end/SKILL.md" "$FXA_SKILLS_DIR/_platform/skills/fxa-end/SKILL.md" >/dev/null && echo 1)|$(cat "$FXA_SKILLS_DIR/_platform/skills/fxa-end/notes.md")|$r4|$r6"
+check "each team's runners then take the platform version, and the page's list says so; a git-only skill is marked" "$FXA_SKILLS_DIR/_platform|platform|git-only" \
+  "$(skills_dir relay fxa-end)|$(skills_team_rows | awk -F'\t' '$1 == "fxa-end" { print $2 }')|$(skills_team_rows | awk -F'\t' '$1 == "fxa-vm-handoff" { print $2 }')"
+skills_rm _platform fxa-end >/dev/null
+check "with the platform version removed, runners take the git copy again" "1|git" "$(skills_dir relay fxa-end >/dev/null; echo $?)|$(skills_team_rows | awk -F'\t' '$1 == "fxa-end" { print $2 }')"
 skills_rm merino new-check >/dev/null; skills_revert merino team-check "$v1" >/dev/null
 unset PIPE_PROFILE
 
