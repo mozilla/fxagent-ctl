@@ -40,10 +40,11 @@ case "$a" in
     jq -c '{key, id: "1"}' "$f" ;;
   "jira workitem view") need; if [ "$json" = 1 ]; then jq "$view" "$f"; else jq -r '"Key: \(.key)\nType: \(.type)\nSummary: \(.summary)\nStatus: \(.status)\nDescription: \(.description)"' "$f"; fi ;;
   "jira workitem search")
-    # Only "project = X" and "summary ~ \"words\"" (any word matches) are read from the JQL; closed tickets are left out.
+    # Only "project = X", "key = X", "labels NOT IN (...)" and "summary ~ \"words\"" (any word matches) are read from the JQL; closed tickets are left out.
     p="$(sed -n 's/.*project = \([A-Z][A-Z0-9]*\).*/\1/p' <<< "$jql")" t="$(sed -n 's/.*summary ~ "\([^"]*\)".*/\1/p' <<< "$jql")"
-    cat "$dir"/*-*.json 2>/dev/null | jq -s --arg p "$p" --arg t "$t" '($t | ascii_downcase | split(" ") | map(select(. != ""))) as $w
-      | [.[] | select(($p == "" or .project == $p) and (.status | IN("Done", "Cancelled", "Closed", "Won'"'"'t Do", "Won'"'"'t Fix", "Rejected") | not))
+    k="$(sed -n 's/.*key = \([A-Z][A-Z0-9]*-[0-9]*\).*/\1/p' <<< "$jql")" no="$(sed -n 's/.*labels NOT IN (\([^)]*\)).*/\1/p' <<< "$jql")"
+    cat "$dir"/*-*.json 2>/dev/null | jq -s --arg p "$p" --arg t "$t" --arg k "$k" --argjson no "[$no]" '($t | ascii_downcase | split(" ") | map(select(. != ""))) as $w
+      | [.[] | select(($p == "" or .project == $p) and ($k == "" or .key == $k) and ((.labels - $no) == .labels) and (.status | IN("Done", "Cancelled", "Closed", "Won'"'"'t Do", "Won'"'"'t Fix", "Rejected") | not))
         | select((.summary | ascii_downcase) as $s | ($w | length) == 0 or any($w[]; . as $x | $s | contains($x)))
         | '"$view"']' ;;
   "jira workitem edit")

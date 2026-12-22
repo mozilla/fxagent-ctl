@@ -76,7 +76,20 @@ Procedure:
 7. `label KEY done` fires `thumbsup` on the recorded ids and clears them. A round whose handoff had no
    `feedback_summary` gets a "no summary" note on Jira that names its comments: report that ticket under ⚠️.
 
-**On the PR, only the 👍, the answer, the decline and the defer reply.** For each question you answer, run
+**A comment on another ticket.** A trusted reviewer's comment may ask, in its own words, for a comment on a
+ticket it names ("add a comment on FXA-123 saying X"). Only then, run
+`$CTL feedback KEY jira-comment <id> <TICKET> '<text>'` once per ticket. Write the text from what the reviewer
+asked for and nothing else: no fact from a ticket, a log or another comment that they did not ask for, under 2000
+characters, in single quotes, with no single quote in it. The host does the rest: it checks that a team admin wrote the
+comment, that the comment names the ticket, and that the ticket is open to this team; it posts once, then replies on the PR with
+the link or the reason. Run it for a trusted reviewer who is not an admin too, and do not `defer`: the host replies
+that a team admin must ask. It needs no round and counts toward no cap. A refusal is final: do not post the
+text another way, and list it under ⚠️ with no guess why. The command does not mark the comment as handled:
+- The comment asks for nothing else: run `$CTL feedback KEY ack <id>` after it, also after a refusal.
+- The comment also asks for a code change, or a question: judge that part by the rules above. Do not `ack` it before the
+  round launches. Leave the Jira part out of the round's context file.
+
+**On the PR, only the 👍, the answer, the decline, the defer and the `jira-comment` reply.** For each question you answer, run
 `$CTL feedback KEY answer <id> '<answer>'` once: the facts that answer it, with `file:line` or
 the files on `origin/main`, under 600 characters, in single quotes, with no single quote in it.
 For each comment you decline, run

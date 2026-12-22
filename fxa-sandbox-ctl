@@ -201,6 +201,8 @@ PIPELINE COMMANDS:
                                (merge main, re-resolve, fast-forward push)
   feedback <KEY> [sub]         Unhandled review comments
                                subs: ack | rounds [bump] | admin-rounds [bump] | acted <id>... | thumbsup
+                               jira-comment <id> <TICKET> '<text>': WRITE: a team admin's review comment
+                               asks for a comment on another ticket; the reply on the PR links it
                                bundle: write /tmp/feedback/fxa-KEY-bundle.md with each comment
                                and the branch/main lines it cites
   rounds-give <KEY>            WRITE: one more review round for a ticket blocked at its

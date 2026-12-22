@@ -311,20 +311,13 @@ gh_feedback() {
     [ "$sub" != defer ] || body="Not changed yet: ${why%.}. A person on the team decides; reply here to have the agent do it."
     # Before the post: a failed or crashed post then leaves the comment for the precheck to report again.
     rm -f "${PIPE_STATE_DIR}/${key}.feedback-noted"
-    # rid: our reply's own id, seen at once, so it is never feedback, also when gh posts as a person, not the App.
-    local err="" rid="" ef foot=$'\n\n_This comment is from an AI agent._'; ef="$(mktemp)"
-    case "$id" in
-      [0-9]*) rid="$(gh api --method POST "repos/${PIPE_REPO_SLUG}/pulls/${pr}/comments/${id}/replies" -f body="${body}${foot}" --jq .id 2>"$ef")" ;;
-      *) local url; url="$(gh api "repos/${PIPE_REPO_SLUG}/$( [ "${id:0:1}" = i ] && echo "issues/comments/${id#i}" || echo "pulls/${pr}/reviews/${id#r}")" --jq .html_url 2>/dev/null)" \
-           && [ -n "$url" ] && rid="$(gh api --method POST "repos/${PIPE_REPO_SLUG}/issues/${pr}/comments" -f body="${body} (${url})${foot}" --jq '"i\(.id)"' 2>"$ef")" ;;
-    esac || { err="$(tr '\n' ' ' < "$ef" | cut -c1-200)"; rm -f "$ef"
-      echo "ERROR: could not reply on $id${err:+: $err}; check the PR before you try again" >&2
-      errors_record github "${sub}_failed" "$key" "feedback $sub" "could not reply on ${id}${err:+: $err}" "" 2>/dev/null || true; return 1; }
-    rm -f "$ef"
-    printf '%s\n' "$id" >>"$declined"; printf '%s\n' "$id" ${rid:+"$rid"} >>"$seen"; sort -u -o "$seen" "$seen" 2>/dev/null || true
+    _gh_feedback_reply "$key" "$pr" "$id" "$body" "$sub" || return 1
+    printf '%s\n' "$id" >>"$declined"; printf '%s\n' "$id" >>"$seen"; sort -u -o "$seen" "$seen" 2>/dev/null || true
     echo "replied on $id$( [ "$sub" = decline ] && echo ": Not changed")$( [ "$sub" = defer ] && echo ": Not changed yet")"
     return 0
   fi
+
+  if [ "$sub" = "jira-comment" ]; then _gh_feedback_jira "$key" "$pr" "${3:-}" "${4:-}" "${5:-}"; return; fi
 
   # Inline comments, then conversation comments, where reviewers often put the
   # big asks, then review summaries. The `i` and `r` id prefixes tell the
@@ -408,6 +401,96 @@ gh_feedback() {
   left="$(printf '%s' "$out" | jq -r '.waiting.seconds_left // empty')"
   if [ -n "$left" ]; then echo "$((now + left))" > "${PIPE_STATE_DIR}/${key}.feedback-waiting"; else rm -f "${PIPE_STATE_DIR}/${key}.feedback-waiting"; fi
   printf '%s\n' "$out"
+}
+
+# _gh_feedback_reply <KEY> <pr> <comment id> <body> <sub>   One reply on a review comment, posted once with no retry.
+# Our reply's own id is seen at once, so it is never feedback, also when gh posts as a person, not the App.
+_gh_feedback_reply() {
+  local key="$1" pr="$2" id="$3" body="$4" sub="$5" err="" rid="" url="" ef foot=$'\n\n_This comment is from an AI agent._'; ef="$(mktemp)"
+  case "$id" in
+    [0-9]*) rid="$(_retry() { "$@"; }; gh api --method POST "repos/${PIPE_REPO_SLUG}/pulls/${pr}/comments/${id}/replies" -f body="${body}${foot}" --jq .id 2>"$ef")" ;;
+    *) url="$(gh api "repos/${PIPE_REPO_SLUG}/$( [ "${id:0:1}" = i ] && echo "issues/comments/${id#i}" || echo "pulls/${pr}/reviews/${id#r}")" --jq .html_url 2>/dev/null)" \
+         && [ -n "$url" ] && rid="$(_retry() { "$@"; }; gh api --method POST "repos/${PIPE_REPO_SLUG}/issues/${pr}/comments" -f body="${body} (${url})${foot}" --jq '"i\(.id)"' 2>"$ef")" ;;
+  esac || { err="$(tr '\n' ' ' < "$ef" | cut -c1-200)"; rm -f "$ef"
+    echo "ERROR: could not reply on $id${err:+: $err}; check the PR before you try again" >&2
+    errors_record github "${sub}_failed" "$key" "feedback $sub" "could not reply on ${id}${err:+: $err}" "" 2>/dev/null || true; return 1; }
+  rm -f "$ef"
+  [ -z "$rid" ] || printf '%s\n' "$rid" >>"${PIPE_STATE_DIR}/${key}.feedback-seen"
+}
+
+# _feedback_names_key <KEY>   The review comment on stdin names exactly this ticket in its author's own words:
+# not in a quote, a code block or an HTML comment. When the Markdown is unclear, the answer is no.
+_feedback_names_key() {
+  python3 -I -c '
+import re, sys
+s = re.sub(r"(?s)<!--.*?(?:-->|\Z)", "", sys.stdin.read())
+s = re.sub(r"(?is)<(pre|blockquote)\b.*?(?:</\1>|\Z)", "", s)
+item = r"\s*(?:(?:[-*+]|\d+[.)])\s+)*"
+fence, quote, blank, own = "", False, True, []
+for line in s.split("\n"):
+    t = line.strip()
+    m = re.match(item + r"(`{3,}|~{3,})", line)
+    if fence:
+        if len(t) >= len(fence) and set(t) == {fence[0]}: fence = ""
+    elif m: fence, quote = m.group(1), False
+    elif not t: quote, blank = False, True
+    elif re.match(item + ">", line): quote = True
+    elif quote or (blank and re.match(r" {4}| {0,3}\t", line)): pass  # GitHub joins the line after a quote to the quote
+    else:
+        blank = False
+        own.append(line)
+sys.exit(not re.search(r"(?<![\w-])" + re.escape(sys.argv[1]) + r"(?![\w-])", "\n".join(own)))' "$1"
+}
+
+# _gh_feedback_jira <KEY> <pr> <comment id> <TARGET-KEY> <text>   WRITE: post the text on another ticket, because a
+# team admin's review comment asks for it, and reply with the link. The pass reads untrusted text, so the host checks
+# the ask itself. The review comment stays unhandled: it can ask for a code change too.
+# One file per comment and ticket, so nothing posts twice: posting, posted, then replied; or refused.
+_gh_feedback_jira() {
+  local key="$1" pr="$2" id="$3" target="$4" text="$5" f path c="" st="" who="" url="" to="$3" why="" say
+  [[ "$id" =~ ^[ir]?[0-9]+$ && "$target" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ && "$text" == *[![:space:]]* ]] \
+    || { echo "usage: feedback <KEY> jira-comment <comment id> <TICKET-KEY> '<text>'" >&2; return 1; }
+  [ "${#text}" -le 2000 ] || { echo "ERROR: the text has ${#text} characters, and the limit is 2000. Nothing was posted: shorten it." >&2; return 1; }
+  case "$id" in i*) path="issues/comments/${id#i}" ;; r*) path="pulls/${pr}/reviews/${id#r}" ;; *) path="pulls/comments/${id}" ;; esac
+  c="$(gh api "repos/${PIPE_REPO_SLUG}/${path}" 2>/dev/null)" \
+    && jq -e --arg pr "$pr" '(.pull_request_url // .issue_url // "") | endswith("/" + $pr)' <<< "$c" >/dev/null 2>&1 \
+    || { echo "ERROR: could not read comment $id on PR #${pr}. Nothing was posted." >&2; return 1; }
+  f="${PIPE_STATE_DIR}/${key}.feedback-jira-${id}-${target}"
+  [ ! -e "$f" ] || { st="$(cat "$f")"; st="${st:-posting}"; }
+  case "$st" in replied|refused) echo "$key: comment $id for $target is handled already (${st})"; return 0 ;; esac
+  who="$(jq -r '.user.login // ""' <<< "$c")"; url="$(jq -r '.html_url // ""' <<< "$c")"
+  # GitHub takes a reply only on a thread's first comment.
+  [[ "$id" =~ ^[ir] ]] || to="$(jq -r '.in_reply_to_id // .id' <<< "$c")"
+  # Before the post: a failed or crashed post then leaves the comment for the precheck to report again.
+  rm -f "${PIPE_STATE_DIR}/${key}.feedback-noted"
+  if [ -z "$st" ]; then
+    # Our own reply names the ticket too, and gh can post it under an admin's login.
+    if [ -z "$who" ] || ! grep -qxF -- "$(tr '[:upper:]' '[:lower:]' <<< "$who")" <<< "$(gh_admin_logins | tr '[:upper:]' '[:lower:]')" \
+      || jq -e '.body | startswith("🤖") or contains("_This comment is from an AI agent._")' <<< "$c" >/dev/null 2>&1; then
+      why="only a team admin can ask me to comment on a ticket. A team admin can ask in a new comment on this PR."
+    elif ! jq -r '.body // ""' <<< "$c" | _feedback_names_key "$target"; then
+      why="I did not find the ticket's key in this comment. Write the full key in a new comment, outside quotes and code blocks."
+    # One reason for each of these, since the PR is public: it must not say that a ticket is restricted.
+    elif [ "${PIPE_SECRET_TICKETS:-}" = 1 ] || ! pipeline_key_in_scope "$target" 2>/dev/null; then
+      why="I cannot comment on ${target} from this PR. A person can add the comment in Jira."
+    elif ! _ask_pii "$text" >&2; then
+      why="the text for ${target} looks like it has personal or secret data. A person can add the comment in Jira."
+    elif ! ( set -C; echo posting > "$f" ) 2>/dev/null; then
+      echo "ERROR: another run has the comment for $target. Nothing was posted." >&2; return 1
+    elif ( _retry() { "$@"; }; jira_comment "$target" "${text}"$'\n\n'"Asked by ${who} in [a review comment on PR #${pr}](${url})." ) >/dev/null 2>&1; then
+      st=posted; echo posted > "$f"
+    else
+      st=posting; errors_record jira feedback_comment "$key" "feedback jira-comment" "the comment on ${target} for review comment ${id} failed" "" 2>/dev/null || true
+    fi
+  fi
+  case "$st" in
+    posted) say="I posted the comment on [${target}](${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse/${target})." ;;
+    posting) say="I could not confirm the comment on ${target}. Check the ticket before you ask again, because the comment may be there." ;;
+    *) say="I did not post a Jira comment: ${why}" ;;
+  esac
+  _gh_feedback_reply "$key" "$pr" "$to" "$say" jira-comment || return 1
+  if [ "$st" = posted ]; then echo replied > "$f"; echo "posted on $target, and replied on $id"; return 0; fi
+  echo refused > "$f"; echo "$key: replied on $id: ${say}" >&2; return 1
 }
 
 # team_login_map   "email<TAB>login" lines: the team record's people first, then the reporters file,

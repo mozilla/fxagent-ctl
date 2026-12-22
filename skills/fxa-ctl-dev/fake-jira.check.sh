@@ -38,6 +38,9 @@ check "a filed draft gets a fake key, with its labels and the trailer" "FXA-9000
   "$new|$(acli jira workitem view FXA-90001 --json | jq -r '.fields.labels | join(",")')|$(acli jira workitem view FXA-90001 --json | jq -r '.fields.description' | tail -1)"
 check "the pipeline's label read comes from the store, and any other REST call still fails" "yes|no|1" \
   "$(jira_has_label FXA-90001 ai-fixme && echo yes || echo no)|$(jira_has_label FXA-90001 nope && echo yes || echo no)|$(_jira_rest GET /rest/api/3/myself >/dev/null 2>&1; echo $(( $? != 0 )))"
+check "a search reads the key and the labels a scope leaves out" "FXA-90001||" \
+  "$(for q in 'labels NOT IN ("security", "hackerone")) AND key = FXA-90001' 'labels NOT IN ("security")) AND key = FXA-9000' 'labels NOT IN ("ai-fixme")) AND key = FXA-90001'; do
+    acli jira workitem search --jql "project = FXA AND (labels IS EMPTY OR $q" --json | jq -r '[.[].key] | join(",")'; done | paste -sd'|' -)"
 check "the next draft lists it as a likely duplicate" "FXA-90001" \
   "$(printf '%s' '{"type":"Task","summary":"Slow networks break sign-in","description":"x"}' | session_jira_draft agent-a2 --stdin | jq -r '.dups[0].key')"
 check "undo closes it as Cancelled, a status FxA's Jira has, and the next search leaves it out" "0|Cancelled|0" \
