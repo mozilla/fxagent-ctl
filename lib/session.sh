@@ -1541,6 +1541,7 @@ _session_boot_label() {
     "Waiting for ssh"*) echo "waiting for the sandbox to boot" ;;
     "Waiting for fxa-gce-checkout"*|"Waiting for infrastructure"*) echo "waiting for the sandbox's services" ;;
     "Pinning the runner"*) echo "checking out the commit" ;;
+    "Setting up the stack's repos"*|"Cloning "*" into "*) echo "setting up the stack's repos" ;;
     "Checking out the commit"*) echo "checking out the commit, and installing keys and settings" ;;
     "Applying security"*) echo "locking down the sandbox" ;;
     "Setting up SSH"*|"Setting up claude"*|"Setting up codex"*) echo "installing keys and settings" ;;
@@ -1548,9 +1549,12 @@ _session_boot_label() {
   esac
 }
 
+# _session_boot_part <log line>   Exit 0 when the line belongs to the step shown before it, so it needs no name of its own.
+_session_boot_part() { case "$1" in "  Claude credential written"*|*": on main at "*) return 0 ;; esac; return 1; }
+
 # _session_boot_step <key>   The runner's boot progress in plain words.
 _session_boot_step() {
-  local l; l="$(grep -E '^(Starting the runner host|  The runner host is rebuilding|Creating GCE|Restoring|Waiting for ssh|Waiting for fxa-gce-checkout|Waiting for infrastructure|Pinning the runner|Checking out the commit|Applying security|Setting up (SSH|claude|codex)|Shipping|Starting (claude|codex))' "${SESSION_DIR}/$1.log" 2>/dev/null | tail -1 || true)"
+  local l; l="$(grep -E '^(Starting the runner host|  The runner host is rebuilding|Creating GCE|Restoring|Waiting for ssh|Waiting for fxa-gce-checkout|Waiting for infrastructure|Pinning the runner|Checking out the commit|Applying security|Setting up (SSH|claude|codex|the stack)|Cloning |Shipping|Starting (claude|codex))' "${SESSION_DIR}/$1.log" 2>/dev/null | tail -1 || true)"
   l="$(_session_boot_label "$l")"; echo "${l:-preparing}"
 }
 
@@ -1564,10 +1568,11 @@ my $t0 = time; printf $t "#t0\t%.3f\n", $t0;
 while (my $x = <STDIN>) { print $l $x; printf $t "%.1f\t%s", time - $t0, $x; }'
 
 # _session_boot_times <key>   The boot's steps and how long each took, as JSON:
-# {steps: [{step, s}], elapsed, done, total, expect}. Each step lasts until the
+# {steps: [{step, s}], elapsed, done, total, expect, unnamed}. Each step lasts until the
 # next one starts; the last one runs until the agent starts or now.
+# unnamed: {line, s} when the newest log line is not a step, so the thread shows an earlier one.
 _session_boot_times() {
-  local f="${SESSION_DIR}/$1.boot.tsv" t0 x line lab rows="" done=false end
+  local f="${SESSION_DIR}/$1.boot.tsv" t0 x line lab rows="" done=false end="" last="" at=0
   [ -f "$f" ] || { echo null; return 0; }
   t0="$(awk -F'\t' '$1 == "#t0" { print $2; exit }' "$f")"
   while IFS=$'\t' read -r x line; do
@@ -1575,16 +1580,20 @@ _session_boot_times() {
     case "$line" in *"is running ==="*) done=true; end="$x"; break ;; esac
     lab="$(_session_boot_label "$line")"
     [ -n "$lab" ] && rows="${rows}${x}"$'\t'"${lab}"$'\n'
+    [ -n "$line" ] || continue
+    at="$x"; last="$line"
+    if [ -n "$lab" ] || _session_boot_part "$line"; then last=""; fi
   done < "$f"
   [ "$done" = true ] || end="$(awk -v t0="${t0:-0}" -v now="$(date +%s)" 'BEGIN { printf "%.1f", now - t0 }')"
   # A restore prints its own sub-second timing; keep it as a detail.
   local fc; fc="$(grep -oE 'restore_ms=[0-9]+ ssh_ms=[0-9]+' "$f" | tail -1 || true)"
-  printf '%s' "$rows" | jq -R -s --argjson end "$end" --argjson done "$done" --arg fc "$fc" '
+  printf '%s' "$rows" | jq -R -s --argjson end "$end" --argjson done "$done" --arg fc "$fc" --arg last "$last" --argjson at "${at:-0}" '
     split("\n") | map(select(. != "") | split("\t") | {at: (.[0] | tonumber), step: .[1]})
     | reduce .[] as $r ([]; if length > 0 and .[-1].step == $r.step then . else . + [$r] end)
     | [range(length) as $i | {step: .[$i].step, s: ((if $i + 1 < length then .[$i + 1].at else $end end) - .[$i].at | . * 10 | round / 10)}] as $steps
     | {steps: $steps, elapsed: ([$end, 0] | max), done: $done, total: (if $done then $end else null end),
        restore: (if $fc == "" then null else ($fc | capture("restore_ms=(?<r>[0-9]+) ssh_ms=(?<s>[0-9]+)") | {restore_ms: (.r | tonumber), ssh_ms: (.s | tonumber)}) end),
+       unnamed: (if $done or $last == "" then null else {line: $last[0:200], s: ($end - $at | round)} end),
        expect: (if any($steps[]; .step | startswith("restoring")) then 20 else 80 end)}'
 }
 

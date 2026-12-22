@@ -151,7 +151,7 @@ events() {
                          elif .state == "active" and .inturn then $last else null end)},
        boot: (if .now - .t0 > 600 then null else
               {steps: [{step: "cloning the runner", s: 2}, {step: "restoring the snapshot", s: 3}]
-                , total: 5, done: (.state != "starting")} end)}' <<< "$sc"
+                , total: 5, done: (.state != "starting"), unnamed: (if env.FAKE_BOOT_UNNAMED then {line: env.FAKE_BOOT_UNNAMED, s: 30} else null end)} end)}' <<< "$sc"
 }
 
 # prstatus <key> [--repo <slug>]
