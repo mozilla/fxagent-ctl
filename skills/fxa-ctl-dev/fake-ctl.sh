@@ -217,12 +217,18 @@ case "$cmd" in
     ss="$(a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" = --repo ] && echo "${a[$((i + 1))]:-}"; done; true)"; ss="${ss:--}"
     # Several --repo: each repo's wrap-up runs one after another, as the real job does.
     n=0; for s in $ss; do
-      get "$k" fins | awk -v s="$s" '$3 == s && $2 != "fail" {f=1} END {exit !f}' && { echo "ERROR: the fake opens one PR per repo" >&2; exit 1; }
+      get "$k" fins | awk -v s="$s" '$3 == s && $2 != "fail" && $2 != "cancel" {f=1} END {exit !f}' && { echo "ERROR: the fake opens one PR per repo" >&2; exit 1; }
       echo "$(( AT + 12 * n )) $m $s" >> "$DIR/$k/fins"; n=$((n + 1))
     done ;;
   stop) echo stopped > "$DIR/$1/over" ;;
   # FAKE_INTERRUPT_FAILS=1: the interrupt fails, as when the runner does not answer.
-  interrupt) [ -n "${FAKE_INTERRUPT_FAILS:-}" ] && exit 1; k="$1"; last="$(sort -n "$DIR/$k/turns" 2>/dev/null | tail -1)"
+  # During a wrap-up it cancels each repo's ship; in the last 3 s of one the push is under way.
+  interrupt) [ -n "${FAKE_INTERRUPT_FAILS:-}" ] && exit 1; k="$1"; n="$(now)"
+    w="$(get "$k" fins | awk -v n="$n" '($2 == "pr" || $2 == "push") && n < $1 + 12 {print (n >= $1 + 9 ? "pushing" : "interrupted"); exit}')"
+    if [ "$w" = interrupted ]; then
+      awk -v n="$n" '($2 == "pr" || $2 == "push") && n < $1 + 12 {$2 = "cancel"} {print}' "$DIR/$k/fins" > "$DIR/$k/fins.t"; mv "$DIR/$k/fins.t" "$DIR/$k/fins"; fi
+    [ -z "$w" ] || { echo "$k $w"; exit 0; }
+    last="$(sort -n "$DIR/$k/turns" 2>/dev/null | tail -1)"
     [ -n "$last" ] && [ "$(now)" -lt $(( last + 10 )) ] && echo interrupted || true ;;
   diff) s="$(opt --repo "$@")"; [ -n "$s" ] && { n="$(printf %s "${s#*/}" | tr A-Z a-z)"; printf -- '--- a/%s/README.md\n+++ b/%s/README.md\n@@ -1 +1 @@\n-old line\n+new line (fake)\n' "$n" "$n"; exit 0; }
     printf -- '--- a/packages/fxa-settings/src/index.tsx\n+++ b/packages/fxa-settings/src/index.tsx\n@@ -1 +1 @@\n-old line\n+new line (fake)\n'

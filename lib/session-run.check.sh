@@ -263,9 +263,9 @@ runtime_skill_ref() { printf '/%s' "$1"; }
 check "the first prompt carries the voice" "1" "$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'helpful fox')"
 check "the first prompt says how a stack ships, and to give each check its final result" "1|1" \
   "$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'Never ask the engineer to tap Open PR')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'Give each check its final result')"
-# A clear change request ships itself, and the agent does not end with an offer or a confirm.
-check "the first prompt ships an asked-for change and acts on a clear request" "1|1|1" \
-  "$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'When the engineer asked for a code change')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c '^- Act on a clear request')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'take it and say so in one line')"
+# Only an ask for a PR ships, and the agent does not end with an offer or a confirm.
+check "the first prompt ships only when a person asked for the PR, and acts on a clear request" "1|1|1" \
+  "$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'only when a person in this thread asked')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c '^- Act on a clear request')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'take it and say so in one line')"
 # A turn with no code change runs no tests; a code change reruns only the stale rows.
 check "the first prompt: no tests for a turn with no change, --stale after a fix" "1|1|1" \
   "$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'changes no file in the repo needs no test plan')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c '/fxa-verify --stale')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'turn changed no code')"

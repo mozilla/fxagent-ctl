@@ -3403,7 +3403,7 @@ _finish_session() {
   fi
   _session_history_add "$key" action "$( [ "$mode" = --no-pr ] && echo "Push branch" || echo "Open PR" )"
   # job_pid "" in the same write: until the new pid lands, the boot job's dead pid read as a died finish.
-  session_set "$key" state wrapping wrap_mode "$( [ "$mode" = --no-pr ] && echo push || echo pr )" job_pid ""
+  session_set "$key" state wrapping wrap_mode "$( [ "$mode" = --no-pr ] && echo push || echo pr )" job_pid "" wrap_cancel "" wrap_pushing ""
   _session_unlock "$key"
   nohup "$0" --backend gce session-finish "$key" "${mode:--}" ${ships:+"$ships"} > "${SESSION_DIR}/${key}.finish.log" 2>&1 &
   session_set "$key" job_pid "$!"
@@ -3441,13 +3441,18 @@ _session_finish_fail() {
 # ships each repo of <idx,idx...> in turn, with that tree selected.
 _cmd_session_finish() {
   local key="$1" mode="${2:-}" i="" rc=0 n=0; [ "$mode" = - ] && mode=""
-  [ -n "${3:-}" ] || { targets_enter "$key"; _session_finish_one "$key" "$mode"; return; }
+  # A stop that came too late (the push was under way) is spent once the ship is done.
+  [ -n "${3:-}" ] || { targets_enter "$key"; _session_finish_one "$key" "$mode" && session_set "$key" wrap_cancel ""; return; }
   for i in ${3//,/ }; do
     # Each finish leaves the session active: the next repo's wrap-up is still part of this ship.
-    [ "$n" = 0 ] || session_set "$key" state wrapping
+    if [ "$n" != 0 ]; then
+      [ "$(session_get "$key" wrap_cancel)" != 1 ] || return 1
+      session_set "$key" state wrapping wrap_pushing ""
+    fi
     n=$((n + 1))
     ( _tree_enter "$key" "$i" && _session_finish_one "$key" "$mode" ) || rc=1
   done
+  [ "$rc" != 0 ] || session_set "$key" wrap_cancel ""
   return "$rc"
 }
 
@@ -3469,13 +3474,14 @@ _session_finish_one() {
   runtime_load || { _session_finish_fail "$key" "could not load the runtime" "$mode"; return 1; }
   name="$(worktree_branch_for "$key")"
   [ "$mode" = --no-pr ] && create=false
+  _session_finish_cancelled "$key" "$at" && return 1
   _session_turn "$key" "$(_session_wrapup_prompt "$key" "$mode")" || { _session_finish_fail "$key" "the wrap-up turn did not start" "$mode"; return 1; }
-  sleep 20
+  _session_finish_nap "$key" 20
   deadline=$(( $(date +%s) + 2700 ))
   while _session_turn_running "$key"; do
-    _session_finish_stopped "$key" && return 1
+    { _session_finish_stopped "$key" || _session_finish_cancelled "$key" "$at"; } && return 1
     [ "$(date +%s)" -lt "$deadline" ] || { _session_finish_fail "$key" "the wrap-up ran past 45 min" "$mode"; return 1; }
-    sleep 15
+    _session_finish_nap "$key" 15
   done
   session_set "$key" turn_open 0
   # 1 is "no handoff"; 255 is ssh failing. After a long wrap-up, do not read a
@@ -3510,11 +3516,11 @@ _session_finish_one() {
     _session_turn "$key" "The host's checks found problems in the change or the handoff. Fix each one, then write
 $( [ -n "${FXA_TREE_NAME:-}" ] && _tree_agent_path || echo "$at")/.fxa-auto-done.json again (to .tmp, then mv). Do nothing else.
 $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key" "the repair turn did not start" "$mode"; return 1; }
-    sleep 20
+    _session_finish_nap "$key" 20
     while _session_turn_running "$key"; do
-      _session_finish_stopped "$key" && return 1
+      { _session_finish_stopped "$key" || _session_finish_cancelled "$key" "$at"; } && return 1
       [ "$(date +%s)" -lt "$deadline" ] || { _session_finish_fail "$key" "the wrap-up ran past 45 min" "$mode"; return 1; }
-      sleep 15
+      _session_finish_nap "$key" 15
     done
     session_set "$key" turn_open 0
     crc=0; chk="$(_session_sh "$name" "$chk_cmd" 2>&1)" || crc=$?
@@ -3537,6 +3543,7 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
   local parent; parent="$(mktemp -d)"; tmp="${parent}/${key}"
   # A Slack session never ships CI config: a role or an earlier turn is not consent.
   FXA_ALLOW_CI_EDITS="" session_checkout "$key" "$tmp" || { session_checkout_remove "$tmp"; rm -rf "$parent"; _session_finish_fail "$key" "could not stage the work" "$mode"; return 1; }
+  _session_finish_claim "$key" || { session_checkout_remove "$tmp"; rm -rf "$parent"; _session_finish_cancelled "$key" "$at"; return 1; }
   # Draft, so CODEOWNERS asks nobody yet; finish asks Copilot itself. A person marks it ready.
   # A checked-out PR (task --checkout) is the PR to update: finish never searches for it by branch name.
   local fpr=""; [ -n "$(session_get "$key" checkout)" ] && fpr="$(session_get "$key" review_pr)"

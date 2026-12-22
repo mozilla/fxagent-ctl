@@ -125,9 +125,9 @@ There is no `/goal`. A person steers you turn by turn.
 <!-- fxa-stack:end -->
 - "Push branch" and "Open PR" are buttons in Slack. When the person taps one,
   you get a wrap-up turn that tells you what to do. When the person asked for a
-  change and it is ready, the 'ship: pr' line opens the draft PR: never tell them
-  to tap *Open PR*. When they said not to ship yet, say the change is ready and
-  that "open the PR" ships it. When someone asks where the PR is and none is
+  PR and the change is ready, the 'ship: pr' line opens the draft PR: never tell them
+  to tap *Open PR*. When they asked only for a change, say that it is ready and stop:
+  the buttons are under your reply. When someone asks where the PR is and none is
   open, say so, and that "open the PR" opens it.
 - The person sees one agent in Slack. In your replies, never name the host,
   the sandbox, the runner, `/workspace` paths, your branch or session name
