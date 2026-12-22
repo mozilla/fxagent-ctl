@@ -3176,7 +3176,9 @@ cmd_events() {
           # The process is gone and never wrote a result: auth, resume, or a crash.
           # The turn's stderr lands in the transcript as plain lines: an expired token says so there.
           local why; why="$(grep -v '^[[:space:]]*[{]' "$tmp" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-240 || true)"
-          events="$(jq --arg w "$why" '. + [{type: "error", text: ("I stopped without replying." + (if $w == "" then "" else " The last output was: " + $w end) + " Send a message to try again.")}]' <<< "$events")"
+          # An open process starts again and may finish the turn by itself, so its line does not tell the person to send again at once.
+          local retry=" Send a message to try again."; [ "$isopen" = 1 ] && retry=" I am starting again. If no reply follows in a minute, send the message again."
+          events="$(jq --arg w "$why" --arg r "$retry" '. + [{type: "error", text: ("I stopped without replying." + (if $w == "" then "" else " The last output was: " + $w end) + $r)}]' <<< "$events")"
           errors_record session turn_died "$key" "session turn" "${why:-no output}" "agent-sessions/${key}.log"
           _session_turn_log "$key"
           session_set "$key" turn_open 0; open=0

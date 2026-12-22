@@ -457,7 +457,7 @@ fake_kill; sleep 0.3; rm -f "$T/rerrs"
 session_set agent-rst1 turn_open 1 turn_started "$(( $(date +%s) - 100 ))" proc_restart_at "$(( $(date +%s) - 100 ))"
 ev="$(cmd_events agent-rst1 --since "$(session_get agent-rst1 history_cursor)")"; wait_starts 3
 check "a death with a turn open gives one error event and one restart" "1|1|3|0" \
-  "$(jq '[.events[] | select(.type == "error" and (.text | test("I stopped without replying")))] | length' <<< "$ev")|$(grep -c turn_died "$T/rerrs")|$(starts)|$(session_get agent-rst1 turn_open)"
+  "$(jq '[.events[] | select(.type == "error" and (.text | test("I stopped without replying.*I am starting again")))] | length' <<< "$ev")|$(grep -c turn_died "$T/rerrs")|$(starts)|$(session_get agent-rst1 turn_open)"
 fake_pid="$(cat "$x/.pid")"
 # A turn that just started is not a death: the boot launch may not have started claude yet.
 fake_kill; sleep 0.3
