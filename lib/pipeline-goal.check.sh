@@ -15,6 +15,8 @@ for ft in false true; do
   [ "${#p}" -le 4000 ] && ok "claude goal fits the cap (functional=$ft, ${#p} chars)" || bad "claude goal over the cap" "${#p} chars"
   grep -q 'fxa-reviewer subagent' <<< "$p" && grep -q 'fxa-writer subagent' <<< "$p" && ok "claude goal names both subagents" || bad "subagents" "not named"
 done
+p="$(FXA_ANDROID=1 render claude true)"
+[ "${#p}" -le 4000 ] && grep -q '/android-verify' <<< "$p" && ok "claude Android goal fits the cap (${#p} chars)" || bad "claude Android goal over the cap, or without its step" "${#p} chars"
 p="$(render codex false)"
 grep -q 'fxa-reviewer' <<< "$p" && bad "codex goal" "names a Claude subagent" || ok "codex goal keeps the general wording"
 # Another team's own steps (its goal.md, here a record's copy) take the place of FxA's steps; the shared tail stays.

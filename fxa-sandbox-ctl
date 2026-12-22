@@ -771,8 +771,8 @@ _jira_render_prompt() {
   local step4
   if [ "${FXA_ANDROID:-}" = 1 ]; then
     step4="4. Android verification is REQUIRED: $(runtime_skill_ref android-verify) passes on the
-   emulator, and its evidence (screenshots, logcat lines) is in /workspace/.fxa-auto-media/.
-   A change a user sees in desktop Firefox also passes the functional spec for it."
+   emulator, with its screenshots and logcat lines in /workspace/.fxa-auto-media/.
+   A change a user sees in desktop Firefox also passes its functional spec."
   elif [ "$functional_tests" = "true" ]; then
     step4="4. Functional tests are REQUIRED: your test plan names the one spec that
    covers the changed flow, and the step 2 run must PASS it. It records video
