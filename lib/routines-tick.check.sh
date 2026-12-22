@@ -131,12 +131,13 @@ _routine_profile() { echo "$OPEN"; }
 _routine_head() { cat "$tmp/head" 2>/dev/null || echo "$H1"; }
 
 # A run waits for a slot: unclaimed at first, then starts; another's slots stay full and it fails at the limit (D16).
-r9="$(mk fxa "daily 13:00")"; echo 1 > "$tmp/free"
+r9="$(mk fxa "daily 13:00")"; echo 0 > "$tmp/free"
 check "a run with no free slot stays unclaimed at 20 min" "0|0" "$(tick $((T + 14400 + 1200)) | jq '.runs | length')|$(rows "$r9")"
-echo 5 > "$tmp/free"
-check "then starts when slots are free, and is not failed" "1|claimed" \
+echo 1 > "$tmp/free"
+check "then starts with exactly one place free, and is not failed" "1|claimed" \
   "$(tick $((T + 14400 + 1260)) | jq --argjson r "$r9" '[.runs[] | select(.routine == $r)] | length')|$(db_value "SELECT state FROM routine_runs WHERE routine_id = $r9;")"
-r10="$(mk fxa "daily 14:00")"; echo 1 > "$tmp/free"
+echo 5 > "$tmp/free"
+r10="$(mk fxa "daily 14:00")"; echo 0 > "$tmp/free"
 tick $((T + 18000 + 1200)) >/dev/null
 p10="$(tick $((T + 18000 + 1860)) | jq -r --argjson r "$r10" '.skips[] | select(.routine == $r) | .post')"
 check "slots full for 31 min: failed 'no runner free', in the skips with post true" "failed|no runner free|true" \
@@ -258,9 +259,11 @@ check "a run now in the same second as the last one says try again, not in progr
   "$(FXA_ROUTINE_NOW=$((N + 330)) routine_runnow fxa "$rn" 2>&1)"
 # A queued run waits for a slot too, and takes one.
 FXA_ROUTINE_NOW=$((N + 400)) routine_runnow fxa "$rn" >/dev/null; qw="$(db_value "SELECT max(id) FROM routine_runs WHERE routine_id = $rn;")"
-echo 1 > "$tmp/free"
+echo 0 > "$tmp/free"
 check "a queued run waits while slots are full" "queued" "$(tick $((N + 420)) >/dev/null; db_value "SELECT state FROM routine_runs WHERE id = $qw;")"
-echo 5 > "$tmp/free"; tick $((N + 480)) >/dev/null; routine_stop fxa "$rn" >/dev/null
+echo 1 > "$tmp/free"
+check "and starts with exactly one place free" "claimed" "$(tick $((N + 480)) >/dev/null; db_value "SELECT state FROM routine_runs WHERE id = $qw;")"
+echo 5 > "$tmp/free"; routine_stop fxa "$rn" >/dev/null
 # 'queued' is live for delete, the team drop and routine_run_fail.
 FXA_ROUTINE_NOW=$((N + 500)) routine_runnow fxa "$rn" >/dev/null; qd="$(db_value "SELECT max(id) FROM routine_runs WHERE routine_id = $rn;")"
 check "delete is refused while a queued run waits" "ERROR: a run of routine ${rn} is in progress; stop it first" "$(routine_state fxa "$rn" delete 2>&1)"
@@ -462,7 +465,7 @@ check "a refused queued run of a routine with no channel does not post" "false" 
 # A queued run with no free runner for too long fails with that reason, not one that blames the tick.
 rw="$(mk fxa "weekly sun 05:00")"
 qn="$(db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, started_at) VALUES ($rw, 'manual-8', 'manual', 'queued', $((T - 3660))); SELECT last_insert_rowid();")"
-echo 1 > "$tmp/free"; tick "$T" >/dev/null; echo 5 > "$tmp/free"
+echo 0 > "$tmp/free"; tick "$T" >/dev/null; echo 5 > "$tmp/free"
 check "a queued run with no free runner after 60 min fails as no runner free" "failed|no runner free within 60 min" "$(s_of "$qn")"
 qf="$(db_value "INSERT INTO routine_runs (routine_id, period, trigger, state, started_at) VALUES ($rw, 'manual-12', 'manual', 'queued', $((T - 3660))); SELECT last_insert_rowid();")"
 FXA_ROUTINE_NOW=$T routine_reconcile "$T" live

@@ -81,6 +81,8 @@ rm -rf "$pd"
     {src: "slack", at: "2026-10-01T10:30:00Z", t0: ($t + 1800), end: ($t + 5400), live: false, queued_s: 90},
     {src: "slack", at: "2026-10-01T11:00:00Z", t0: ($t + 3600), end: ($t + 7200), live: false, queued_s: 400},
     {src: "slack", at: "2026-10-01T09:00:00Z", t0: ($t - 3600), end: null, live: false},
+    {src: "slack", routine: true, at: "2026-10-01T10:00:00Z", t0: $t, end: ($t + 9999), queued_s: 900},
+    {src: "depfix", routine: true, at: "2026-10-01T10:00:00Z", t0: $t, end: ($t + 9999)},
     {src: "pipeline", at: "2026-10-01T10:00:00Z", t0: $t, end: ($t + 9999)}]}')"
   out="$(echo "$rows" | _stats_add_load | jq -c '.load')"
   check "load: a stop at the same second as a start does not count both" '{"cap":2,"days":[{"day":"2026-10-01","peak":2,"queued":2,"wait_max_s":400,"dropped":1}]}' "$out"
@@ -251,7 +253,7 @@ rm -rf "$pd"
   check "stats: a fix session is depfix, a scheduled routine session stays slack" "agent-fx01 depfix|agent-rt01 slack" "$(jq -r '[.rows[] | "\(.key) \(.src)"] | join("|")' <<< "$out")"
   check "stats: the public feed has no fix_pr, PR or person on a depfix row" "null null null null false" \
     "$(jq -r '.rows[] | select(.src == "depfix") | "\(.fix_pr) \(.fix_actor) \(.prn) \(.who) \(.pr)"' <<< "$out")"
-  check "load: a fix session holds a session slot" "2" "$(_stats_add_load <<< "$out" | jq '.load.days[0].peak')"
+  check "load: routine runs, fixes too, do not count against the session cap" "0" "$(_stats_add_load <<< "$out" | jq '.load.days[0].peak // 0')"
   exit "$fail" ) || fail=1
 
 # Agent PRs for the PRs tab: the source and key come from the branch, a session row

@@ -1427,6 +1427,19 @@ _session_cap() {
   [ -n "${FXA_FC_HOST:-}" ] && [ "${FXA_FC_SLOTS:-4}" -gt "$c" ] && c="${FXA_FC_SLOTS:-4}"
   echo "$c"
 }
+# _routine_cap   The most routine runs live at once, for all teams together: their own limit, apart from the session cap.
+_routine_cap() { [[ "${FXA_ROUTINE_MAX:-}" =~ ^(0|[1-9][0-9]{0,2})$ ]] && echo "$FXA_ROUTINE_MAX" || echo 2; }
+# _session_live_count [routine]   The live sessions that count against the session cap, or the live routine runs.
+_session_live_count() {
+  local f k src n=0
+  for f in "$SESSION_DIR"/agent-*.json; do
+    [ -f "$f" ] || continue
+    k="$(basename "$f" .json)"; session_live "$k" || continue
+    src="$(session_get "$k" source 2>/dev/null || true)"; [ "$src" = routine ] || src=""
+    [ "$src" != "${1:-}" ] || n=$(( n + 1 ))
+  done
+  echo "$n"
+}
 
 # A Slack session's claude also streams its text as it writes (partial messages). Those lines go to
 # .fxa-auto-stream.jsonl, which the watch reads for the bot; the transcript holds no partial line.

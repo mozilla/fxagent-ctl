@@ -2664,17 +2664,22 @@ cmd_task() {
     esac
   fi
   # ponytail: one cap for all sessions, separate from the pool's; per-owner caps when a second engineer joins.
+  # Routine runs have their own limit: they never take a person's place, and a person never takes theirs.
   # One task at a time from the count to the record: two at once both counted a free slot.
-  local live=0 f w=0
+  local live cap w=0
   mkdir -p "$SESSION_DIR"
   until _session_lock .task-cap; do
     w=$(( w + 1 )); [ "$w" -lt 120 ] || { echo "ERROR: another session start holds the cap lock; try again" >&2; return 1; }; sleep 0.5
   done
-  for f in "$SESSION_DIR"/agent-*.json; do [ -f "$f" ] && session_live "$(basename "$f" .json)" && live=$(( live + 1 )); done
-  local cap; cap="$(_session_cap)"
-  # A retry (--queued-s) is the same request that waits in line: its first refusal was the one error.
-  [ "$live" -lt "$cap" ] || { _session_unlock .task-cap; echo "ERROR: ${live} sessions running, cap ${cap} (FXA_SESSION_MAX)" >&2
-    [ -n "$queued_s" ] || errors_record session session_cap "" "session task" "a request waited in line: the session cap is reached (FXA_SESSION_MAX)" ""; return 1; }
+  if [ "$source" = routine ]; then
+    live="$(_session_live_count routine)"; cap="$(_routine_cap)"
+    [ "$live" -lt "$cap" ] || { _session_unlock .task-cap; echo "ERROR: no runner free: ${live} routine runs are live, cap ${cap} (FXA_ROUTINE_MAX)" >&2; return 1; }
+  else
+    live="$(_session_live_count)"; cap="$(_session_cap)"
+    # A retry (--queued-s) is the same request that waits in line: its first refusal was the one error.
+    [ "$live" -lt "$cap" ] || { _session_unlock .task-cap; echo "ERROR: ${live} sessions running, cap ${cap} (FXA_SESSION_MAX)" >&2
+      [ -n "$queued_s" ] || errors_record session session_cap "" "session task" "a request waited in line: the session cap is reached (FXA_SESSION_MAX)" ""; return 1; }
+  fi
   # The run is this session's only now: a second caller with the same run is refused here, before any record.
   if [ -n "$rrun" ]; then
     routine_run_start "$rrun" "$key" || { _session_unlock .task-cap; return 1; }

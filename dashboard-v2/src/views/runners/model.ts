@@ -57,7 +57,7 @@ export function sbCards(s: Store, now = Date.now() / 1000): Cards {
       slotsUnk: pt.some((t) => t.state === 'unknown'), segs: pt.map((t) => ({ cls: t.kind === 'pipe' ? 'busy' : t.state, title: `${t.slot || t.key}: ${t.kind === 'pipe' ? t.key : t.state}` })),
       line: statsOk ? `7 days: ${plural(pr.length, 'run')}, ${hrs(pr.reduce((n, r) => n + (r.min || 0), 0) / 60)}` : `7 days: ${unk}`, more: agentsMore(SNAP(s)?.mode?.newtickets === 'off', g) };
   }
-  const cap = g?.session_cap, live: J[] = (g?.sessions ?? []).filter((x: J) => LIVE_SESSION.includes(x.state)), gce = live.filter((x) => x.boot_backend === 'gce').length;
+  const cap = g?.session_cap, live: J[] = (g?.sessions ?? []).filter((x: J) => LIVE_SESSION.includes(x.state) && !x.routine_run), gce = live.filter((x) => x.boot_backend === 'gce').length;
   if (!f.unknown && cap != null) {
     const sl = rows.filter((r) => r.src === 'slack'), boots = sl.map((r) => r.boot_s).filter((x) => x != null).sort((a, b) => a - b);
     // A UTC day bucket counts when it ends inside the window; no known peak gives '?', never 0.
@@ -139,7 +139,7 @@ export function slotGrid(s: Store): { pool: Tile[] | null; sess: Tile[] | null }
     const name = t.slot || t.key, word: Word = fix.has(t.slot) || t.fault ? 'fix' : t.kind === 'pipe' ? 'running' : unk.has(t.slot) ? 'unknown' : t.state;
     return { id: `pool:${name}`, name, word, title: `${name}: ${t.kind === 'pipe' ? `${word}, ${t.key}` : word}` };
   });
-  const cap = g?.session_cap, live: J[] = (g?.sessions ?? []).filter((x: J) => LIVE_SESSION.includes(x.state));
+  const cap = g?.session_cap, live: J[] = (g?.sessions ?? []).filter((x: J) => LIVE_SESSION.includes(x.state) && !x.routine_run);
   const sess: Tile[] | null = cap == null ? null : Array.from({ length: Math.max(cap, live.length) }, (_, i) => {
     const x = live[i], gce = x?.boot_backend === 'gce';
     return x ? { id: `sess:${i}`, name: `Slot ${i + 1}`, word: 'running', gce, title: `Session slot ${i + 1}: running${gce ? ' on GCE' : ''}` }

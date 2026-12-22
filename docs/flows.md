@@ -58,7 +58,8 @@ sequenceDiagram
    here: how the bot decides that a request is a question (`src/answer.js` in the bot repo).
 3. **Start.** The bot runs `task --source slack --id agent-<hex> --owner <user> --prompt-file <f>`.
    `cmd_task` refuses a start when sessions are paused (`sessions_paused`), when the backend is not
-   `gce`, or when the count of live sessions is at the cap (`_session_cap`, `FXA_SESSION_MAX`). It
+   `gce`, or when the count of live sessions is at the cap (`_session_cap`, `FXA_SESSION_MAX`).
+   Routine runs do not count there: they have their own limit (`_routine_cap`, `FXA_ROUTINE_MAX`, 2). It
    writes the session record with state `starting`, carries over the thread's open PR when there
    is one, and starts `session-boot` as a detached process.
 4. **Boot.** `_cmd_session_boot` fetches the base branch, writes the request into

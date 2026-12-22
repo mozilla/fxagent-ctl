@@ -145,7 +145,7 @@ export const sbRows = memo((s) => [floorRows(s), STATE(s), AGENTS(s), pipe(s), s
       { kind: 'slot', target: null, steps: `Run fxa-sandbox-ctl slots on the manager to find the ${t.slot} worktree, and look at git status there. Save or drop the changes, and the slot is free on the next poll.`,
         why: `${t.slot} is not free for a launch. Its last ticket ${k} is not in flight.` }));
   });
-  const nSess = out.live.filter((x: J) => x.src !== 'pipeline' && x.state !== 'stopping').length;
+  const nSess = out.live.filter((x: J) => x.src !== 'pipeline' && !x.routine_run && x.state !== 'stopping').length;
   out.sessionFree = g.session_cap != null ? Math.max(0, g.session_cap - nSess) : null;
   return out;
 });

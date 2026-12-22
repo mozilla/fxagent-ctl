@@ -252,7 +252,7 @@ _prfix_gate() {
     || { echo "the team budget is used"; return 0; }
   [ "$2" = 0 ] || [ "$3" = manual ] || { echo "the routine is paused"; return 0; }
   [ -z "$(_routine_recheck "$1" "$4")" ] || { echo "the routine no longer passes its checks"; return 0; }
-  [ "$5" -ge 2 ] || { echo "no runner is free"; return 0; }
+  [ "$5" -ge 1 ] || { echo "no runner is free"; return 0; }
   [ "$(db_value "SELECT count(*) FROM routine_runs WHERE routine_id = $6 AND id != $7 AND state IN ('claimed','started');")" = 0 ] \
     || echo "another run of this routine is in progress"
 }
@@ -1023,10 +1023,7 @@ _routine_team_paused() {
 }
 # _routine_sessions_paused   The operator's sessions pause reason, or nothing.
 _routine_sessions_paused() { local w=""; w="$(sessions_paused 2>/dev/null)" || w=""; printf '%s' "$w"; }
-_routine_free_slots() {
-  local f live=0; for f in "$SESSION_DIR"/agent-*.json; do [ -f "$f" ] && session_live "$(basename "$f" .json)" && live=$((live + 1)); done
-  echo $(( $(_session_cap) - live ))
-}
+_routine_free_slots() { echo $(( $(_routine_cap) - $(_session_live_count routine) )); }
 # _routine_team_state <team>   active, or why not; "" when no such team (no record and no folder).
 _routine_team_state() {
   if [ -f "${FXA_TEAMS_DIR}/$1.json" ]; then
@@ -1179,7 +1176,7 @@ routine_tick() {
       continue
     fi
     # The slot gate as for a scheduled run: it waits queued.
-    [ "$free" -ge 2 ] || continue
+    [ "$free" -ge 1 ] || continue
     printf '%s' "$qd" > "$f"; qwhy="$(_routine_recheck "$qt" "$f")"
     if [ -n "$qwhy" ]; then
       [ "$(db_value "UPDATE routine_runs SET state = 'skipped', reason = $(db_q "$qwhy"), ended_at = $now WHERE id = $qid AND state = 'queued'; SELECT changes();")" = 1 ] || continue
@@ -1250,7 +1247,7 @@ routine_tick() {
     fi
     if [ -z "$why" ] && [ "$(jq -r '.skip_no_commits != false' <<< "$cfg")" = true ] \
         && [ "$(jq -r --argjson c "$cfg" 'if $c.watch then [.[$c.watch]] else [.[]] end | map(.start == .head) | all' <<< "$heads")" = true ]; then why="no new commits since the last run"; fi
-    if [ -z "$why" ] && [ "$free" -lt 2 ]; then
+    if [ -z "$why" ] && [ "$free" -lt 1 ]; then
       # Waiting for a slot stays unclaimed; past the limit it fails.
       [ "$age" -ge 1800 ] || continue
       why="no runner free"; st=failed
@@ -1336,7 +1333,7 @@ routine_reconcile() {
     case "$st" in
       queued) if [ "$since" -gt 0 ] && [ $((now - since)) -gt 3600 ]; then
           [ -n "$free" ] || free="$(_routine_free_slots)"
-          if [ "$free" -ge 2 ]; then why="no tick started it within 60 min"; else why="no runner free within 60 min"; fi
+          if [ "$free" -ge 1 ]; then why="no tick started it within 60 min"; else why="no runner free within 60 min"; fi
         fi ;;
       claimed) [ -z "$sess" ] && [ "$since" -gt 0 ] && [ $((now - since)) -gt 600 ] && why="no session started within 10 min" ;;
       started)

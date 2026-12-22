@@ -444,7 +444,7 @@ def _session_rows(recs, llm, f):
                     "kind": "session", "usd": alt(alt(g(llm, "runs", key), g(s, "cost")), 0), "min": alt(g(s, "minutes"), None),
                     "model": f["codex_model"] if r.get("runtime") == "codex" else f["agent_model"], "models": alt(rm, None),
                     "main_only": rm is None, "pr": (not fx) and pu != "", "who": None if fx else alt(r.get("owner_name"), None),
-                    "prn": int(m["n"]) if m else None, "prr": rr["r"] if rr else None, "profile": alt(r.get("profile"), "fxa"),
+                    "prn": int(m["n"]) if m else None, "prr": rr["r"] if rr else None, "profile": alt(r.get("profile"), "fxa"), "routine": str(alt(r.get("routine_run"), "")) != "",
                     "runner_s": n["runner_s"], "busy_s": n["busy_s"], "idle_s": n["idle_s"], "boot_s": n["boot_s"],
                     "backend": alt(r.get("boot_backend"), None), "stop": alt(r.get("stop_reason"), None),
                     "peak": fromjson_or(alt(r.get("res_peak"), ""), None), "compute_usd": n["compute_usd"],
@@ -649,7 +649,8 @@ def _load(s, con, f):
     except Exception:  # noqa: BLE001
         drops = []
     now = int(time.time())
-    sl_rows = [r for r in s["rows"] if r.get("src") in ("slack", "depfix")]
+    # No routine runs, fixes too: they have their own limit, and this card is the session cap's.
+    sl_rows = [r for r in s["rows"] if r.get("src") == "slack" and not r.get("routine")]
     live = [r for r in sl_rows if r.get("t0") is not None and (r.get("end") is not None or true(r.get("live")))]
     ev = sort_by([e for r in live for e in ({"t": r["t0"], "d": 1}, {"t": alt(r.get("end"), now), "d": -1})], lambda e: [e["t"], e["d"]])
     cur, peak = 0, {}

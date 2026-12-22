@@ -6,7 +6,7 @@ export FXA_DB="$tmp/fxa.db" FXA_DB_BACKUP_URI=""
 source "$(dirname "$0")/db.sh"; source "$(dirname "$0")/routines.sh"
 db_init >/dev/null
 nohup() { :; }
-export FXA_VM_BACKEND=gce FXA_SESSION_MAX=20
+export FXA_VM_BACKEND=gce FXA_SESSION_MAX=20 FXA_ROUTINE_MAX=20
 A="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" B="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 cfg() { jq -cn --arg t "${1:-code-review}" '{name: "Code review", template: $t, prompt: "ADMIN-TEXT: review the commits.", schedule: "weekdays 09:00",
   zone: "America/New_York", repos: ["mozilla/PyFxA"], branch: "release-1", channel: "C0OWN00", mode: "report", max_usd: 7, skip_no_commits: true, env: "live"}'; }
@@ -126,12 +126,37 @@ check "a row with a branch and two repos is refused" "ERROR: the run's branch is
 # --resume-from a session that does not exist: a fresh start, not the routine refusal.
 got="$(FXA_VM_BACKEND=gce cmd_task --source slack --id agent-rs09 --owner U1 --prompt-file "$tmp/go.md" --resume-from agent-nope99 2>&1)"
 check "--resume-from a missing session is not reported as a routine run, and starts fresh" "no|session agent-rs09" "$(grep -c 'routine run cannot be continued' <<< "$got" | sed 's/^0$/no/')|$(none agent-rs09)"
-# No return path leaves a prompt temp file: a bad row, and a full session cap.
+# No return path leaves a prompt temp file: a bad row, and a full routine limit.
 mkdir -p "$tmp/t"; r9="$(run pyfxa claimed code-review '{"mozilla/PyFxA": {"start": null, "head": "zz"}}')"; r10="$(run pyfxa claimed)"
 TMPDIR="$tmp/t" task pyfxa agent-rt22 --routine-run "$r9" >/dev/null 2>&1
-TMPDIR="$tmp/t" FXA_SESSION_MAX=0 task pyfxa agent-rt23 --routine-run "$r10" >/dev/null 2>&1
+TMPDIR="$tmp/t" FXA_ROUTINE_MAX=0 task pyfxa agent-rt23 --routine-run "$r10" >/dev/null 2>&1
 TMPDIR="$tmp/t" task pyfxa agent-rt10 --routine-run "$r10" >/dev/null 2>&1   # a key that exists: an early return
 check "a refused routine run leaves no temp file, and the capped one stays claimed" "0|claimed" "$(ls -A "$tmp/t" | wc -l | tr -d ' ')|$(db_value "SELECT state FROM routine_runs WHERE id = $r10;")"
+
+# Two pools: people's sessions count against FXA_SESSION_MAX, routine runs against FXA_ROUTINE_MAX.
+pool="$tmp/pool"; mkdir -p "$pool"
+rec() { printf '{"key":"%s","state":"active"%s}\n' "$1" "${2:+,\"source\":\"$2\"}" > "$pool/$1.json"; }
+( SESSION_DIR="$pool"; export FXA_FC_HOST="" FXA_SESSION_MAX=4 FXA_ROUTINE_MAX=4
+  for n in 1 2 3; do rec "agent-pp0$n" slack; done; rec agent-pp04   # an old record has no source: a person's
+  q1="$(run pyfxa claimed)"; task pyfxa agent-pr01 --routine-run "$q1" >/dev/null 2>&1
+  check "4 live people's sessions do not block a routine run" "started|routine" "$(db_value "SELECT state FROM routine_runs WHERE id = $q1;")|$(jq -r .source "$pool/agent-pr01.json")"
+  check "and a fifth person's session still waits, with the text that the bot reads" "ERROR: 4 sessions running, cap 4 (FXA_SESSION_MAX)" \
+    "$(cmd_task --source slack --id agent-pp05 --owner U1 --prompt-file "$tmp/go.md" --queued-s 1 2>&1 | tail -1)"
+  check "the tick's free places are the routine limit's, and the two counts are apart" "3|4|1" "$(_routine_free_slots)|$(_session_live_count)|$(_session_live_count routine)"
+  rm -f "$pool"/agent-*; for n in 1 2 3 4; do rec "agent-pr0$n" routine; done
+  cmd_task --source slack --id agent-pp06 --owner U1 --prompt-file "$tmp/go.md" >/dev/null 2>&1
+  check "4 live routine runs do not block a person's session" "slack" "$(jq -r .source "$pool/agent-pp06.json" 2>/dev/null)"
+  q2="$(run pyfxa claimed)"
+  check "a fifth routine run is refused, with no session, and stays claimed" "ERROR: no runner free: 4 routine runs are live, cap 4 (FXA_ROUTINE_MAX)|no|claimed" \
+    "$(task pyfxa agent-pr05 --routine-run "$q2" 2>&1 | tail -1)|$([ -f "$pool/agent-pr05.json" ] && echo yes || echo no)|$(db_value "SELECT state FROM routine_runs WHERE id = $q2;")"
+  # A slow limit read holds both starts between the count and the record.
+  rm -f "$pool/agent-pr04.json"; q3="$(run pyfxa claimed)"
+  ( _routine_cap() { sleep 1; echo 4; }
+    task pyfxa agent-pr06 --routine-run "$q2" > "$tmp/pr06.out" 2>&1 & task pyfxa agent-pr07 --routine-run "$q3" > "$tmp/pr07.out" 2>&1 & wait )
+  check "two routine starts for the last place: one starts, one is refused" "1|1" \
+    "$(ls "$pool"/agent-pr0[67].json 2>/dev/null | wc -l | tr -d ' ')|$(cat "$tmp"/pr0[67].out | grep -c 'FXA_ROUTINE_MAX')"
+  check "the limit is a whole number, else 2" "2|2|2|2|7" "$(unset FXA_ROUTINE_MAX; _routine_cap)|$(FXA_ROUTINE_MAX=x _routine_cap)|$(FXA_ROUTINE_MAX=-1 _routine_cap)|$(FXA_ROUTINE_MAX=08 _routine_cap)|$(FXA_ROUTINE_MAX=7 _routine_cap)"
+  exit "$fail" ) || fail=1
 
 # A dependency fix run (heads.fix of a pr-label routine): the PR from the row, Claude, no connectors, narrowed, and the
 # host frame alone in prompt.md. gh is the shared fake of lib/testdata/prfix.
