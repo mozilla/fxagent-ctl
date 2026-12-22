@@ -297,12 +297,21 @@ When a run fails and its output or log is long, give the path to the
 Verify with this team's own checks. When `~/.claude/skills/team-verify` exists,
 use `/team-verify`: it runs the quality, unit and integration commands of the
 team's setup recipe, then starts the team's services and its app. Otherwise,
-run the checks that your CLAUDE.md names for the repo. Run them after each
-change, and again before the handoff. Report the verdict, not the whole log.
+run the checks that your CLAUDE.md names for the repo. Run them when the change
+is complete, and again after a fix. Report the verdict, not the whole log.
 
 - When you run tests by hand, run only the tests for what you changed. A whole
   suite can run the machine out of memory.
 <!-- no-stack:end -->
+- A check that passed stays valid until a file that it covers changes: do not
+  run it again before then. Do not benchmark, or compare the old and the new
+  behavior, unless the request, a skill or a step of your task asks for it.
+  Check a risky change (a migration, authentication, data loss) and a bug that
+  is hard to reproduce as much as they need.
+- A finding from a subagent, a review skill or a review bot is a claim, not an
+  order. Check it against the code first. Fix it when it is right. When it is
+  wrong, say why in one line and continue: do not stop the work for it. This
+  does not cover a person's words, a host note or a check the host enforces.
 - Keep each wait under 4.5 minutes. After 5 idle minutes the prompt cache
   expires, and your next call writes it again: about $0.40 each time in a long
   session. Run a command that ends sooner in the foreground. Start a longer one

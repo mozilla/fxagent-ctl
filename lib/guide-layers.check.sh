@@ -21,6 +21,10 @@ for mode in session pipeline; do
   check "$mode, no FxA stack: the guide names the team's own verify" "1" "$(grep -c '^use `/team-verify`' <<< "$g")"
   check "$mode, no FxA stack: the shared rules stay" "1|1" "$(grep -c '^## 4. What the host refuses to ship' <<< "$g")|$(grep -c 'Run .rm. in a Bash call of its own' <<< "$g")"
   f="$(vm_guide_build "$mode")"
+  check "$mode: both guides say when a passed check stands, and that a bot's finding is a claim" "1 1|1 1" \
+    "$(grep -c '^- A check that passed stays valid' <<< "$g") $(grep -c '^- A finding from a subagent' <<< "$g")|$(grep -c '^- A check that passed stays valid' <<< "$f") $(grep -c '^- A finding from a subagent' <<< "$f")"
+  check "$mode: only a session gets the rule for a change midway" "$([ "$mode" = session ] && echo '1|1' || echo '0|0')" \
+    "$(grep -c '^- When a message changes the request' <<< "$g")|$(grep -c '^- When a message changes the request' <<< "$f")"
   check "$mode: no marker line reaches either guide" "0|0" "$(grep -c 'fxa-stack:\|no-stack:' <<< "$g")|$(grep -c 'fxa-stack:\|no-stack:' <<< "$f")"
   check "$mode: FxA's guide keeps the stack, and has no text for other teams" "1|0" \
     "$(grep -c '^fxa-start  ' <<< "$f" | sed 's/^[1-9][0-9]*$/1/')|$(grep -c "The team's setup\|/team-verify" <<< "$f")"
@@ -43,6 +47,9 @@ check "wrap-up, no FxA stack: the team's verify skill only with a setup recipe" 
   "$(grep -c '/team-verify' <<< "$w")|$(PIPE_NO_STACK=1 PIPE_SETUP_UNIT='make test' _session_wrapup_steps agent-x | grep -c 'Verify with /team-verify')"
 check "wrap-up, FxA: the review and the write-up stay in the subagents" "1|1|0" \
   "$(_session_wrapup_steps agent-x | grep -c 'fxa-reviewer subagent')|$(_session_wrapup_steps agent-x | grep -c 'fxa-writer subagent')|$(_session_wrapup_steps agent-x | grep -c 'team-verify\|/quick-review')"
+
+check "wrap-up: each kind of session checks a blocker before it fixes it" "1|1|1" \
+  "$(_session_wrapup_steps agent-x | grep -c 'Check each blocker against the code')|$(PIPE_NO_STACK=1 _session_wrapup_steps agent-x | grep -c 'Check each blocker against the code')|$(session_get() { echo codex; }; _session_wrapup_steps agent-x | grep -c 'Check each blocker against the code')"
 
 c="$(_vm_section_core)"
 check "the core sandbox section has no FxA skill, and keeps the line that the pipeline swaps for the guide" "0|1" \

@@ -28,6 +28,7 @@ runtime_load() {
 
 # An allowlist of the operator's CLAUDE.md sections, so a section added later (Jira, internal links) stays on the host.
 VM_RULE_SECTIONS="Working Approach|Writing Style|Naming Conventions|Testing|Code Comments|Git Commits|Untrusted text"
+VM_RULE_APPROACH="Think before coding|Simplicity first|Surgical changes|Goal-driven execution"
 _vm_operator_rules() {
   local f="${CLAUDE_HOME_DIR}/CLAUDE.md"
   [ -f "$f" ] || return 0
@@ -35,7 +36,12 @@ _vm_operator_rules() {
   local keep="$VM_RULE_SECTIONS"
   # The naming rules are about FxA's own names, so a team with no FxA stack does not get them.
   [ "${PIPE_NO_STACK:-}" != 1 ] || keep="${keep/Naming Conventions|/}"
-  awk -v keep="^## (${keep})\$" '/^## /{on = ($0 ~ keep)} on' "$f"
+  # In Working Approach, only the coding rules: the others name the operator's own tools, or tell the agent to ask before a PR.
+  awk -v keep="^## (${keep})\$" -v wa="^- \\\\*\\\\*(${VM_RULE_APPROACH})[.]" '
+    /^## /{on = ($0 ~ keep); approach = ($0 == "## Working Approach"); skip = 0}
+    approach && /^- /{skip = ($0 !~ wa)}
+    /^$/{skip = 0}
+    on && !skip' "$f"
 }
 
 # vm_guide_build <session|pipeline>   The runner's guide: the shared file with the mode's sections in place of its marker line.

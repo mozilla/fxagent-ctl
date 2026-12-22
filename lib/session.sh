@@ -146,7 +146,7 @@ short summary: the cause, the files you will change, and how you will verify."
 the files you will change, and how you will verify with this team's own checks
 (your CLAUDE.md names them)."
     vline="- Verify with the checks that your CLAUDE.md names for this team's repo. After a
-  fix, and before you end the turn, run them again. Use /team-verify when you have
+  fix, run them again before you end the turn. Use /team-verify when you have
   that skill."
   fi
   cat <<EOF
@@ -564,14 +564,14 @@ EOF
   fi
   # Claude: the review and the write-up run in subagents (agents/), on a smaller model and a small context;
   # in the main context each costs far more tokens.
-  local review write
+  local review write blockers="Check each blocker against the code: fix the valid ones, and decline a wrong one in one line with the reason."
   if [ "$(session_get "$1" runtime 2>/dev/null || true)" = codex ]; then
     review="Run $(runtime_skill_ref fxa-review-quick) on 'git diff \$(git merge-base HEAD origin/main)' plus
-   untracked files, then $(runtime_skill_ref fxa-vm-selfcheck) and $(runtime_skill_ref fxa-unslop) Part 1. Fix every blocker."
+   untracked files, then $(runtime_skill_ref fxa-vm-selfcheck) and $(runtime_skill_ref fxa-unslop) Part 1. ${blockers}"
     write="Use $(runtime_skill_ref create-pr-description) on the whole diff, then $(runtime_skill_ref humanizer) and $(runtime_skill_ref fxa-unslop) Part 2 on its output."
   else
     review="Use the fxa-reviewer subagent (Agent tool) to review the diff: it runs /fxa-review-quick, /fxa-vm-selfcheck
-   and /fxa-unslop Part 1 and returns only the findings. Fix every blocker it reports."
+   and /fxa-unslop Part 1 and returns only the findings. ${blockers}"
     write="Use the fxa-writer subagent to write the PR title and body: it runs /create-pr-description, /humanizer
    and /fxa-unslop Part 2 and writes /workspace/.fxa-pr-body.md and .fxa-pr-title.txt. Tell it there is no Jira ticket,
    and give it each test result you ran outside /fxa-verify (coverage, repeat runs), so the body keeps them.
@@ -583,7 +583,7 @@ EOF
     local checks="the checks that your CLAUDE.md names for this team's repo"
     ! _setup_has || checks="$(runtime_skill_ref team-verify)"
     review="Verify with ${checks}, and fix what fails. Then run $(runtime_skill_ref quick-review) on
-   'git diff \$(git merge-base HEAD origin/main)' plus untracked files, and fix every blocker. Then run
+   'git diff \$(git merge-base HEAD origin/main)' plus untracked files. ${blockers} Then run
    $(runtime_skill_ref ponytail-review) and $(runtime_skill_ref code-simplifier): apply each cut, or decline it in one line."
     write="Use $(runtime_skill_ref create-pr-description) on the whole diff, then $(runtime_skill_ref humanizer) on its output."
   fi

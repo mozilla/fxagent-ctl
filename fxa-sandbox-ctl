@@ -835,9 +835,9 @@ ${step4}
 5. $(runtime_skill_ref code-simplifier), $(runtime_skill_ref ponytail-review), then $(runtime_skill_ref fxa-unslop) Part 1 have been invoked on
    the latest changes and every simplification or cut they suggest has been
    applied (or explicitly declined with a one-line reason in the transcript).
-6. $(runtime_skill_ref fxa-review-quick), then $(runtime_skill_ref fxa-vm-selfcheck), found no blockers in
+6. $(runtime_skill_ref fxa-review-quick), then $(runtime_skill_ref fxa-vm-selfcheck), found no valid blocker in
    your changes: 'git diff \$(git merge-base HEAD origin/main)' plus untracked
-   files. Name that as the review target; HEAD lacks your work. Fix, re-run.
+   files. Name that as the target; HEAD lacks your work. Fix, re-run.
 7. **DO NOT COMMIT.** The parent .git is mounted read-only, so 'git commit'
    fails; the host stages, commits, signs and pushes; that failure is not a
    blocker. Review scope: print 'git status --short'

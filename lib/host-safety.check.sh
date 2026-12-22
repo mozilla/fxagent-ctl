@@ -70,7 +70,7 @@ g -C "$tmp/slot" reset -q; g -C "$tmp/slot" checkout -q -- .
 # The sandbox gets only the allowlisted sections of the operator's CLAUDE.md.
 mkdir -p "$tmp/home"
 printf '# Global\nintro line\n## Writing Style\nshort sentences\n### ASD-STE100 in practice\nuse, not utilize\n## FxA Triage\nhttps://internal.example.com/secret-page\n## Git Commits\nscoped commits\n' > "$tmp/home/CLAUDE.md"
-eval "$(sed -n '/^VM_RULE_SECTIONS=/p;/^_vm_operator_rules() {/,/^}/p' "$here/agent.sh")"
+eval "$(sed -n '/^VM_RULE_[A-Z]*=/p;/^_vm_operator_rules() {/,/^}/p' "$here/agent.sh")"
 out="$(CLAUDE_HOME_DIR="$tmp/home" _vm_operator_rules)"
 check "rules keep allowlisted sections" "3" "$(grep -cE '^(short sentences|use, not utilize|scoped commits)$' <<< "$out")"
 check "rules drop other sections and the preamble" "0" "$(grep -cE 'internal.example.com|intro line|FxA Triage' <<< "$out")"
@@ -78,6 +78,9 @@ printf '## Naming Conventions\nalways write FxA\n## Testing\nfake emails\n' >> "
 rules() { CLAUDE_HOME_DIR="$tmp/home" _vm_operator_rules | grep -c "$1"; }
 check "FxA's naming rules go only to a team with the FxA stack, the other rules to every team" "1|1|0|1" \
   "$(rules 'always write FxA')|$(rules 'fake emails')|$(PIPE_NO_STACK=1 rules 'always write FxA')|$(PIPE_NO_STACK=1 rules 'fake emails')"
+printf '## Working Approach\nintro kept\n\n- **Simplicity first.** Minimum code.\n  its second line\n- **Ask for the result type.** Ask before a PR.\n  ask more\n\n## Testing\nfake emails\n' > "$tmp/home/CLAUDE.md"
+check "Working Approach: only the coding rules, and the next section stays" "1|1|1|0|0|1" \
+  "$(rules 'intro kept')|$(rules 'Simplicity first')|$(rules 'its second line')|$(rules 'result type')|$(rules 'ask more')|$(rules 'fake emails')"
 check "no CLAUDE.md, no rules" "" "$(CLAUDE_HOME_DIR="$tmp/none" _vm_operator_rules)"
 
 [ "$fail" = 0 ] && echo "all ok"

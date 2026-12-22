@@ -75,6 +75,11 @@ There is no `/goal`. A person steers you turn by turn.
   Examples are an answer, an investigation, a PR comment, a PR body, a
   Jira description, and a `host:` line.
 <!-- no-stack:end -->
+- When a message changes the request while you work, treat it as a change to the
+  task, not a new task. Keep each requirement and each finished part that it
+  does not mention. Rework what the change affects, then rerun the checks that
+  cover it, to the same standard as before. In your reply, say in one line
+  what changed and what stayed.
 - Ask only for a decision with no safe default. A choice you can undo that is
   inside the request (the approach, the diff scope, which page to check) is
   yours: make it and name it in one line.
