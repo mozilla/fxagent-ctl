@@ -45,6 +45,10 @@ check "the next draft lists it as a likely duplicate" "FXA-90001" \
   "$(printf '%s' '{"type":"Task","summary":"Slow networks break sign-in","description":"x"}' | session_jira_draft agent-a2 --stdin | jq -r '.dups[0].key')"
 check "undo closes it as Cancelled, a status FxA's Jira has, and the next search leaves it out" "0|Cancelled|0" \
   "$(session_jira_undo agent-a1 FXA-90001 Pat >/dev/null 2>&1; echo $?)|$(acli jira workitem view FXA-90001 --json | jq -r '.fields.status.name')|$(acli jira workitem search --jql 'project = FXA AND summary ~ "sign"' --json | jq length)"
+f="$(acli jira workitem create --project FXA --type Task --summary t --label agent-routine --json | jq -r .key)"
+acli jira workitem edit -k "$f" --assignee dev-a@example.com -y; acli jira workitem transition --key "$f" --status Done -y
+check "the store keeps an assignee, and Done is in the done category" "dev-a@example.com|done" \
+  "$(acli jira workitem view "$f" --json | jq -r '"\(.fields.assignee.displayName)|\(.fields.status.statusCategory.key)"')"
 check "the real acli never ran" "no" "$([ -s "$tmp/real.log" ] && echo yes || echo no)"
 # vm.sh dev turns the fake on unless FXA_DEV_REAL_JIRA=1: the dev bot shares live's Jira login.
 dev="$(grep -F 'FXA_DEV_REAL_JIRA:-' "$root/skills/fxa-manager/vm.sh")"

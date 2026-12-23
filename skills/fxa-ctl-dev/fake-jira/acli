@@ -12,10 +12,10 @@ if [ "${1:-}" = rest ]; then
   exit 0
 fi
 a="${1:-} ${2:-} ${3:-}"; shift 2 || true; [[ "$a" == "jira workitem comment" ]] && shift; shift || true
-key="" jql="" json=0 body="" status="" project="" type="" summary="" desc="" desc_set=0 label="" add="" rm=""
+key="" jql="" json=0 body="" status="" project="" type="" summary="" desc="" desc_set=0 label="" add="" rm="" assignee=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --key|-k) key="$2"; shift ;; --fields|--limit|--assignee|--id|--state|--site|--email) shift ;; --jql) jql="$2"; shift ;;
+    --key|-k) key="$2"; shift ;; --assignee) assignee="$2"; shift ;; --fields|--limit|--id|--state|--site|--email) shift ;; --jql) jql="$2"; shift ;;
     --json) json=1 ;; -y|--yes|--paginate|--token) ;; --body) body="$2"; shift ;; --status) status="$2"; shift ;;
     --project) project="$2"; shift ;; --type) type="$2"; shift ;; --summary) summary="$2"; shift ;;
     --description-file) desc="$(cat "$2")"; desc_set=1; shift ;; --label) label="$2"; shift ;;
@@ -28,7 +28,7 @@ f="$dir/$key.json"
 need() { [ -f "$f" ] || { echo "fake acli: no work item $key" >&2; exit 1; }; }
 put() { jq "$@" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
 # A ticket as Jira's REST API gives it, with a plain-text description (acli's view --json).
-view='{key, fields: {summary, description, status: {name: .status}, issuetype: {name: .type}, labels, project: {key: .project}}}'
+view='{key, fields: {summary, description, assignee: (if .assignee then {accountId: .assignee, displayName: .assignee} else null end), status: {name: .status, statusCategory: {key: (if (.status | IN("Done", "Cancelled")) then "done" elif (.status | IN("To Do", "New")) then "new" else "indeterminate" end)}}, issuetype: {name: .type}, labels, project: {key: .project}}}'
 case "$a" in
   "jira auth status") echo "✓ Authenticated"; echo "  Account: fake Jira ($dir)" ;;
   "jira auth login") cat > /dev/null; echo "✓ Authenticated" ;;
@@ -51,6 +51,7 @@ case "$a" in
     need
     [ -n "$summary" ] && put --arg v "$summary" '.summary = $v'
     [ -n "$type" ] && put --arg v "$type" '.type = $v'
+    [ -n "$assignee" ] && put --arg v "$assignee" '.assignee = $v'
     [ "$desc_set" = 1 ] && put --arg v "$desc" '.description = $v'
     [ -n "$add$rm" ] && put --arg a "$add" --arg r "$rm" '.labels = ((.labels + ($a | split(","))) - ($r | split(",")) | map(select(. != "")) | unique)'
     true ;;
