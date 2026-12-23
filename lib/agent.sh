@@ -606,6 +606,21 @@ sudo -u agent git -C ${at} rev-parse HEAD" 2> >(grep -v 'unable to resolve' >&2)
   printf 'BASE=%s\n' "$sha" >> "${LOG_DIR}/${name}.meta"
 }
 
+# _gce_pin_browsers <name> <path>   Before the egress firewall: when the pin's Playwright is not the image's, install its browsers.
+# Chromium downloads from storage.googleapis.com, which holds anyone's bucket, so the agent's allowlist cannot open it.
+# This runs the published playwright-core, never the tree's code: a PR head chooses only the version.
+_gce_pin_browsers() {
+  local name="$1" at="$2"
+  [[ "$at" =~ ^/[a-z0-9/-]+$ ]] || { echo "ERROR: refusing to install browsers: the tree path is not plain." >&2; return 1; }
+  vm_exec "$name" sudo -u agent -H bash -c "
+    v=\"\$(sed -n '/^\"playwright-core@npm:/,/^\$/s/^  version: //p' ${at}/yarn.lock 2>/dev/null | head -1)\"
+    [[ \"\$v\" =~ ^[0-9]+\.[0-9]+\.[0-9]+\$ ]] || exit 0
+    [ \"\$v\" != \"\$(jq -r .version ${at}/node_modules/playwright-core/package.json 2>/dev/null)\" ] || exit 0
+    echo \"Playwright \$v is not the image's; installing its browsers...\" >&2
+    cd /tmp && source /etc/agent-env.sh && timeout 240 npx -y --ignore-scripts playwright-core@\$v install chromium firefox > /tmp/fxa-pin-browsers.log 2>&1 \\
+      || { echo \"WARN: the Playwright browsers did not install: \$(grep -m1 '^Error' /tmp/fxa-pin-browsers.log)\" >&2; exit 1; }"
+}
+
 # _gce_pin_build <name> <path>   After the egress firewall: install when the pin's yarn.lock differs from the image's, and
 # build the libs that content imports. This runs the tree's own code, which can be a PR head. A fix run
 # (FXA_PIN_UNTRUSTED) builds nothing: its agent installs and builds.
@@ -616,7 +631,6 @@ _gce_pin_build() {
     if [ -f yarn.lock ] && [ \"\$(sha256sum yarn.lock | cut -d' ' -f1)\" != \"\$(cat /home/agent/.image-lock-hash 2>/dev/null)\" ]; then
       echo 'yarn.lock differs from the image; installing dependencies...' >&2
       source /etc/agent-env.sh && yarn install --immutable > /tmp/fxa-pin-yarn.log 2>&1 || echo 'WARN: yarn install failed; see /tmp/fxa-pin-yarn.log' >&2
-      (cd packages/functional-tests && npx playwright install chromium firefox > /tmp/fxa-pin-playwright.log 2>&1) || true
     fi
     # The pin moves the code past the snapshot's lib dist: build the libs/ content imports, or its next start crash-loops.
     # Only libs/: the graph also links content to fxa-settings, a 2-minute build it does not need.
@@ -1347,11 +1361,14 @@ agent_run() {
     [ "$pin_rc" -eq 0 ] || { _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
   fi
   _runner_git_tokens_drop "$name" || { echo "ERROR: could not remove the read tokens from the runner; refusing to start the agent." >&2; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
+  local at; [ -z "$pin_pid" ] || for at in $(if [ -n "$trees" ]; then cut -f3 "$trees"; else echo /workspace; fi); do
+    _gce_pin_browsers "$name" "$at" || echo "WARN: ${at} has no browsers for its Playwright; browser tests cannot run" >&2
+  done
   echo "Applying security hardening..."
   _setup_egress_firewall "$name" || { echo "ERROR: egress firewall did not apply; refusing to start the agent." >&2; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
   ios_firewall_done "$name"
   # The first step that runs the tree's code: behind the firewall, with the read tokens gone, before any team secret.
-  local at; [ -z "$pin_pid" ] || for at in $(if [ -n "$trees" ]; then cut -f3 "$trees"; else echo /workspace; fi); do
+  [ -z "$pin_pid" ] || for at in $(if [ -n "$trees" ]; then cut -f3 "$trees"; else echo /workspace; fi); do
     _gce_pin_build "$name" "$at" || echo "WARN: the install or build in ${at} did not finish; the agent can run yarn install" >&2
   done
   # A team's runtime secrets first: its boot script may read them.

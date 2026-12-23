@@ -34,4 +34,19 @@ vm_exec() { shift; [ "$1" = test ] && return 0; printf '%s\n' "$3" > "$tmp/pin.c
 rm -f "$r/.nvmrc" "$tmp/node.log"; g -C "$r" rm -q --cached .nvmrc; g -C "$r" commit -qm three; S="$(git -C "$r" rev-parse HEAD)"
 FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH=agent-y FXA_PIN_UNTRUSTED=1 _gce_pin_runner_tree r1 "$tmp" > /dev/null 2>&1; rc=$?
 check "a tree with no .nvmrc pins and installs no Node" "0|none" "$rc|$(cat "$tmp/node.log" 2>/dev/null || echo none)"
+# The browsers: installed by the published package when the pin's Playwright is not the image's, before the firewall.
+eval "$(sed -n '/^_gce_pin_browsers() {/,/^}/p' "$here/agent.sh")"
+mkdir -p "$tmp/bin" "$r/node_modules/playwright-core"
+printf '#!/bin/sh\necho "$PWD $*" >> %s/npx.log\n[ -z "${NPX_FAIL:-}" ] || { echo "Error: no route"; exit 1; }\n' "$tmp" > "$tmp/bin/npx"
+printf '#!/bin/sh\nshift; exec "$@"\n' > "$tmp/bin/timeout"; chmod +x "$tmp"/bin/*; : > "$tmp/env.sh"
+sudo() { shift 3; "$@"; }
+vm_exec() { shift; local c="${!#}"; c="${c//\/workspace/$r}"; c="${c//\/etc\/agent-env.sh/$tmp/env.sh}"; PATH="$tmp/bin:$PATH" bash -c "${c//\/tmp\/fxa-pin/$tmp/fxa-pin}"; }
+browsers() { rm -f "$tmp/npx.log"; printf '"playwright-core@npm:%s":\n  version: %s\n  resolution: x\n\n"zod@npm:1":\n  version: 9.9.9\n' "$1" "$1" > "$r/yarn.lock"
+  printf '{"version":"%s"}' "$2" > "$r/node_modules/playwright-core/package.json"; _gce_pin_browsers r1 /workspace > "$tmp/b.out" 2>&1; echo "$?|$(cat "$tmp/npx.log" 2>/dev/null | sed 's#^/private##')"; }
+check "a newer Playwright in the pin installs its browsers, outside the tree" "0|/tmp -y --ignore-scripts playwright-core@1.66.1 install chromium firefox" "$(browsers 1.66.1 1.61.1)"
+check "the image's own Playwright installs nothing" "0|" "$(browsers 1.66.1 1.66.1)"
+check "a version that is not plain numbers never reaches npx" "0|" "$(browsers '1.2.3;id' 1.61.1)"
+check "a failed install returns 1 and says why" "1|WARN: the Playwright browsers did not install: Error: no route" "$(export NPX_FAIL=1; browsers 1.66.1 1.61.1 | cut -d'|' -f1)|$(tail -1 "$tmp/b.out")"
+check "the browsers install after the read tokens go and before the firewall" "tokens browsers firewall build" \
+  "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | sed -nE 's/^ *_runner_git_tokens_drop "\$name".*/tokens/p;s/^ *_gce_pin_browsers "\$name".*/browsers/p;s/^ *_setup_egress_firewall "\$name".*/firewall/p;s/^ *_gce_pin_build "\$name".*/build/p' | paste -sd' ' -)"
 exit "$fail"

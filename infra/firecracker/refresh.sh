@@ -50,7 +50,8 @@ if [ "$(sha256sum yarn.lock | cut -d' ' -f1)" != "$(cat /home/agent/.image-lock-
   # A rebuild over the old tree runs esbuild's install.js on its already-swapped native bin/esbuild, which fails: relink from the cache.
   rm -f node_modules/.yarn-state.yml
   yarn install --immutable > /tmp/refresh-yarn.log 2>&1 || { tail -30 /tmp/refresh-yarn.log; tail -n 15 /tmp/xfs-*/build.log 2>/dev/null; exit 1; }
-  (cd packages/functional-tests && npx playwright install chromium firefox > /dev/null 2>&1) || true
+  # A snapshot with the new Playwright and no browsers would stay broken: fail, and keep the old one.
+  (cd packages/functional-tests && npx playwright install chromium firefox > /tmp/refresh-playwright.log 2>&1) || { echo "ERROR: the Playwright browsers did not install"; tail -15 /tmp/refresh-playwright.log; exit 1; }
   sha256sum yarn.lock | cut -d' ' -f1 > /home/agent/.image-lock-hash
 fi
 # As the image build does: a new lib on main has no dist otherwise, and the Nx cache makes a runner's pin build a hit.
