@@ -71,6 +71,7 @@ o4="$( eval "$(sed -n '/^runtime_load() {/,/^}/p' "$(dirname "$0")/agent.sh")"; 
 check "_session_open loads nothing for a session that is not open" "no|0" "$o4"
 check "the boot clears proc when the flag is off or the runtime is codex" "1" "$(grep -c 'else export FXA_SESSION_OPEN="" FXA_SESSION_BOOT_UUID=""; session_set "$key" proc ""; fi' "$(dirname "$0")/../fxa-sandbox-ctl")"
 check "the launch keeps the partial-message flag" "1" "$(grep -c -- '--include-partial-messages' "$L")"
+check "the launch asks for thinking summaries" "1" "$(grep -c -- '--thinking-display summarized' "$L")"
 check "without the flag, the launch is today's" "1|0" \
   "$(FXA_SESSION_MODE=1 runtime_write_prompt x "$tmp/slot"; grep -c 'cat /workspace/.fxa-auto-prompt.txt' "$L")|$(grep -c 'input-format' "$L")"
 

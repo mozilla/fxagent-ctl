@@ -1365,7 +1365,7 @@ _SESSION_LIVE_JQ='(.parent_tool_use_id // null) as $p
 
 # The watch: one runner line in, its events out. {type: "result"} at the turn's
 # end; {type: "text_start"} and {type: "text", text} as the main agent writes;
-# {type: "thinking"} when the main agent starts a thinking block;
+# {type: "thinking"} when the main agent starts a thinking block, then {type: "think", text} per piece of its summary;
 # {type: "step", text} per tool call or message; then the live-status events.
 _SESSION_WATCH_JQ="fromjson? | if .type == \"result\" or .type == \"turn.completed\" then {type: \"result\"}
   elif .type == \"fxa_diffstat\" then {type: \"diffstat\", files: .files}
@@ -1374,6 +1374,7 @@ _SESSION_WATCH_JQ="fromjson? | if .type == \"result\" or .type == \"turn.complet
     | if .type == \"content_block_start\" and .content_block.type == \"text\" then {type: \"text_start\"}
       elif .type == \"content_block_start\" and .content_block.type == \"thinking\" then {type: \"thinking\"}
       elif .type == \"content_block_delta\" and .delta.type == \"text_delta\" then {type: \"text\", text: .delta.text}
+      elif .type == \"content_block_delta\" and .delta.type == \"thinking_delta\" then {type: \"think\", text: .delta.thinking}
       else empty end)
   else ((${_SESSION_STEPS_JQ} | {type: \"step\", text: .}), (${_SESSION_LIVE_JQ})) end"
 
@@ -1497,8 +1498,9 @@ _session_live_count() {
 
 # A Slack session's claude also streams its text as it writes (partial messages). Those lines go to
 # .fxa-auto-stream.jsonl, which the watch reads for the bot; the transcript holds no partial line.
+# Its thinking comes as a readable summary, which the live panel shows; the default sends empty blocks.
 # No single quotes: the steer script runs inside a bash -c '...'.
-_SESSION_CLAUDE_PARTIAL=' --include-partial-messages'
+_SESSION_CLAUDE_PARTIAL=' --include-partial-messages --thinking-display summarized'
 _SESSION_CLAUDE_SPLIT='awk -v s=/workspace/.fxa-auto-stream.jsonl -v t=/workspace/.fxa-auto-claude.jsonl "/^[{]\"type\":\"stream_event\"/ { print >> s; fflush(s); next } { print >> t; fflush(t); print; fflush() }"'
 # The open split is perl and empties the stream file at each result. Bash runs this text: each perl $ is \$.
 _SESSION_OPEN_SPLIT='perl -e "open(S, q(>>), \$ARGV[0]) or die; open(T, q(>>), \$ARGV[1]) or die; select(S); \$| = 1; select(T); \$| = 1; select(STDOUT); \$| = 1; while (<STDIN>) { if (/^[{]\"type\":\"stream_event\"/) { print S; next } print T; print; truncate(S, 0) if /\"type\":\"result\"/ }" /workspace/.fxa-auto-stream.jsonl /workspace/.fxa-auto-claude.jsonl'

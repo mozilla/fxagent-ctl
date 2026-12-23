@@ -103,7 +103,7 @@ script() {
     | ($fins | split("\n") | map(select(. != "") | split(" ") | {at: (.[0] | tonumber), mode: .[1], slug: (if .[2] == "-" then "" else .[2] end)})) as $fs
     | ($repos | split(",") | map(select(. != ""))) as $rs
     | [ $ts | to_entries[] | .value as $T | .key as $n | ($tape.turns[$n] // null) as $tt
-        | (if $tt then (($tt.steps // []) as $st | $st | to_entries[] | {at: ($T + 1 + (.key * 7 / ([$st | length, 1] | max) | floor)), ev: {type: "step", text: .value}})
+        | (if $tt then (($tt.steps // []) as $st | $st | to_entries[] | {at: ($T + 1 + (.key * 7 / ([$st | length, 1] | max) | floor)), ev: (if (.value | type) == "object" then .value else {type: "step", text: .value} end)})
            else {at: ($T + 1), ev: {type: "step", text: "Reading packages/fxa-settings/src/index.tsx"}},
                 {at: ($T + 3), ev: {type: "step", text: "Running grep -rn useAccount packages/fxa-settings/src"}},
                 {at: ($T + 5), ev: {type: "step", text: "Editing packages/fxa-settings/src/index.tsx"}},
@@ -142,7 +142,7 @@ events() {
     touch "$DIR/$k/exhausted"; jq -nc --arg k "$k" --argjson n "$(jq .exhausted <<< "$sc")" '{replay_exhausted: $n, session: $k}' >> "$FAKE_CTL_LOG"
   fi
   jq --argjson since "$since" '
-    (.evs | map(select(.ev.type != "step" and .ev.type != "diffstat") | .ev)) as $e
+    (.evs | map(select(.ev.type | IN("step", "diffstat", "text_start", "text", "thinking", "think") | not) | .ev)) as $e
     | (.evs | map(select(.ev.type == "step")) | last | .ev.text) as $last
     | {cursor: ($e | length), state, events: $e[$since:],
        activity: {busy: (.state == "starting" or .state == "wrapping" or (.state == "active" and .inturn)),
@@ -206,7 +206,7 @@ case "$cmd" in
   watch) k="$1"; n=0
     # Like the real watch: it stays open between turns, and each step prints once.
     for _ in $(seq 1 1800); do
-      out="$(script "$k" | jq -c '[.evs[] | select(.ev.type == "step" or .ev.type == "diffstat" or .ev.type == "turn_end") | if .ev.type == "turn_end" then {type: "result"} else .ev end]')"
+      out="$(script "$k" | jq -c '[.evs[] | select(.ev.type | IN("step", "diffstat", "text_start", "text", "thinking", "think", "turn_end")) | if .ev.type == "turn_end" then {type: "result"} else .ev end]')"
       jq -c --argjson n "$n" '.[$n:][]' <<< "$out"; n="$(jq length <<< "$out")"
       sleep "${FAKE_TICK:-1}"
     done ;;

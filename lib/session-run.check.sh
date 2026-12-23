@@ -75,6 +75,9 @@ w="$(printf '%s\n' \
   '{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"a/b.ts"}]}}' \
   '{"type":"result","result":"ok"}' | jq -R -c "$_SESSION_WATCH_JQ" | jq -s -c '.')"
 check "watch: text events unchanged" 'text_start|hi' "$(jq -r '[.[] | select(.type == "text_start" or .type == "text") | .text // .type] | join("|")' <<< "$w")"
+think() { printf '{"type":"stream_event","parent_tool_use_id":%s,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"I compare both."}}}\n' "$1" | jq -R -c "$_SESSION_WATCH_JQ"; }
+check "watch: the main agent's thinking summary" '{"type":"think","text":"I compare both."}' "$(think null)"
+check "watch: a subagent's thinking is not streamed" "" "$(think '"s1"')"
 check "watch: a subagent's text is not streamed" "0" "$(jq '[.[] | select(.text == "sub")] | length' <<< "$w")"
 check "watch: steps, a subagent's marked" 'Updating the plan|Delegating to fxa-explore: find the limiter|↳ Updating the plan|Editing a.ts|Editing b.ts|Editing b.ts' "$(jq -r '[.[] | select(.type == "step") | .text] | join("|")' <<< "$w")"
 check "watch: the main agent's todos" 'Find it:completed:Finding it|Fix it:in_progress:Fixing it' "$(jq -r '[.[] | select(.type == "todos") | .items[] | "\(.content):\(.status):\(.active)"] | join("|")' <<< "$w")"
