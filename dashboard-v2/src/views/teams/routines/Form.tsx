@@ -96,7 +96,7 @@ export function Form({ c }: { c: Ctl }) {
                   <p className="m-0 whitespace-pre-wrap rounded-md bg-sunk p-s2 text-sub">{String(d.prompt).slice(0, 260)}{String(d.prompt).length > 260 ? '…' : ''}</p>
                   <div className="flex flex-wrap items-center gap-s2">
                     <button type="button" data-rt-prompt onClick={() => { setF({ promptOpen: true }); setTimeout(() => document.getElementById('rt-prompt')?.focus()); }}>Edit the prompt</button>
-                    <span className="hint">The start's prompt is tested. Change it only when you need to.</span>
+                    <span className="hint">{d.template === 'qa-explore' ? 'Fill in the TEAM PART lines for your app. Leave the rest as it is.' : "The start's prompt is tested. Change it only when you need to."}</span>
                   </div>
                 </div>
               )}
@@ -223,6 +223,9 @@ export function Form({ c }: { c: Ctl }) {
                 <Field id="rt-tickets_most" label="Most new tickets per run" err={e.tickets_most} hint="From 1 to 10, worst first. A later run files the rest, if they are still there.">
                   <input {...inp('tickets_most')} value={d.tickets_most ?? RT_TICKETS_MOST} className={INPUT} type="number" min={1} max={10} step={1} />
                 </Field>
+              )}
+              {d.mode === 'tickets' && Array.isArray(t.mcp) && !t.mcp.includes('jira') && (
+                <p className="hint m-0" id="rt-no-jira">This team's tools do not include Jira, so a run cannot find a duplicate of a ticket that a person filed.</p>
               )}
               {(d.mode === 'pr' || d.mode === 'pr+notes') && (
                 <div className="flex flex-col gap-s1">
