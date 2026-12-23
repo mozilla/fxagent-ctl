@@ -49,7 +49,21 @@ f="$(acli jira workitem create --project FXA --type Task --summary t --label age
 acli jira workitem edit -k "$f" --assignee dev-a@example.com -y; acli jira workitem transition --key "$f" --status Done -y
 check "the store keeps an assignee, and Done is in the done category" "dev-a@example.com|done" \
   "$(acli jira workitem view "$f" --json | jq -r '"\(.fields.assignee.displayName)|\(.fields.status.statusCategory.key)"')"
-check "the real acli never ran" "no" "$([ -s "$tmp/real.log" ] && echo yes || echo no)"
+# Routine filing: the second run finds the first run's ticket in the store. curl is a stub that logs.
+curl() { echo "curl $*" >> "$tmp/real.log"; return 7; }
+source "$root/lib/routines.sh"
+errors_record() { :; }; PIPE_JIRA_PROJECT=FXA PIPE_JIRA_SITE=https://jira.example.com
+printf '```fxa-findings\n[{"severity": "HIGH", "title": "Back is blank", "file": "a/b.ts:3", "symbol": "s"}]\n```\n' > "$tmp/r.md"
+qa='{"name": "QA", "template": "qa-explore", "repos": ["a/b"]}'
+one="$(_routine_file_findings 1 "$tmp/r.md" "$qa" | sed -n 2p)"; k="$(sed -n 's/^Filed \(FXA-[0-9]*\) .*/\1/p' <<< "$one")"
+code() { _jira_rest GET "/rest/api/3/issue/$1?fields=summary" -o /dev/null -w '%{http_code}'; }
+check "a routine files a ticket, its next run finds it and comments, and a lookup tells a ticket from none" \
+  "Filed $k (HIGH): https://jira.example.com/browse/$k|Found again: $k (HIGH), still open: https://jira.example.com/browse/$k|1|200|404" \
+  "$one|$(_routine_file_findings 2 "$tmp/r.md" "$qa" | sed -n 2p)|$(_jira_rest GET "/rest/api/3/issue/$k" | jq '.fields.comment.comments | length')|$(code "$k")|$(code FXA-1)"
+acli jira workitem transition --key "$k" --status Done -y
+check "a closed ticket is not filed again" "Already filed: $k (HIGH), closed: https://jira.example.com/browse/$k" "$(_routine_file_findings 3 "$tmp/r.md" "$qa" | sed -n 2p)"
+unset -f curl
+check "neither the real acli nor curl ever ran" "no" "$([ -s "$tmp/real.log" ] && echo yes || echo no)"
 # vm.sh dev turns the fake on unless FXA_DEV_REAL_JIRA=1: the dev bot shares live's Jira login.
 dev="$(grep -F 'FXA_DEV_REAL_JIRA:-' "$root/skills/fxa-manager/vm.sh")"
 check "vm.sh dev gives the dev controller the fake by default, and the real Jira only on request" "1|0" \

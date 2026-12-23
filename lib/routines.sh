@@ -1602,7 +1602,7 @@ _routine_file_findings() {
   # Each key line ends in its link: no finding text is shown elsewhere, so the ticket is the way in.
   local browse="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse"
   [ -n "$p" ] || { echo "ERROR: the team has no Jira project" >&2; return 1; }
-  _jira_sa || { echo "ERROR: tickets need the team's Jira service account" >&2; return 1; }
+  _jira_sa || [ "${FXA_FAKE_JIRA:-}" = 1 ] || { echo "ERROR: tickets need the team's Jira service account" >&2; return 1; }
   name="$(jq -r .name <<< "$cfg")"
   t="$(_ROUTINE_PY findings "$rf" "$run" "$name" "$(jq -r '.repos | join(", ")' <<< "$cfg")" "$(jq -r '.template // "blank"' <<< "$cfg")")" || return 1
   listed="$(jq -r .listed <<< "$t")"

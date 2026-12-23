@@ -197,7 +197,8 @@ no push and no real PR (a draft PR event, then CI running, then passed after 60 
 
 The dev bot shares live's `.env` and Jira login, so `$H dev` gives the dev controller a fake Jira: its `acli`
 is `fake-jira/acli`, which keeps tickets (keys from 90001) in `~fxa/dev/fake-jira` and logs each call to its
-`calls.log`, and every Jira REST call fails. `FXA_DEV_REAL_JIRA=1 $H dev` writes to the real Jira; the next
+`calls.log`. A routine's tickets go there too, and any other Jira REST call fails. A runner's own Jira search still
+reads the real Jira, through the MCP gateway. `FXA_DEV_REAL_JIRA=1 $H dev` writes to the real Jira; the next
 plain `$H dev` turns it off.
 
 Buttons cannot be pressed through the API: answer with a reply. The tokens are in

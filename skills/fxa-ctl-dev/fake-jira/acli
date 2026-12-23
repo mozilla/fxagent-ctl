@@ -4,12 +4,32 @@
 set -euo pipefail
 dir="${FAKE_JIRA_DIR:-$HOME/.fxa-fake-jira}"; mkdir -p "$dir"
 printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$*" >> "$dir/calls.log"
-# rest <path>: the controller's REST read of one ticket (_jira_rest), as Jira gives it. No other REST path.
+# A ticket as Jira's REST API gives it, with a plain-text description (acli's view --json).
+view='{key, fields: {summary, description, assignee: (if .assignee then {accountId: .assignee, displayName: .assignee} else null end), status: {name: .status, statusCategory: {key: (if (.status | IN("Done", "Cancelled")) then "done" elif (.status | IN("To Do", "New")) then "new" else "indeterminate" end)}}, issuetype: {name: .type}, labels, project: {key: .project}}}'
+# rest <method> <path> [curl args]: _jira_rest's read of one ticket, and the search, create and comment of routine
+# filing, as Jira gives them. Any other call, or a missing ticket, is a 404: curl's exit 22.
 if [ "${1:-}" = rest ]; then
-  [[ "${2:-}" =~ ^/rest/api/3/issue/([A-Z][A-Z0-9]*-[0-9]+)(\?.*)?$ ]] && [ -f "$dir/${BASH_REMATCH[1]}.json" ] || exit 22
-  jq '{key, fields: {summary, description, labels, status: {name: .status}, issuetype: {name: .type}, project: {key: .project},
-    comment: {comments: [.comments[] | {body: ., author: {displayName: "fake"}}]}}, changelog: {histories: []}}' "$dir/${BASH_REMATCH[1]}.json"
-  exit 0
+  m="${2:-}" p="${3:-}" data="" w="" out="" code=404; shift 3
+  while [ $# -gt 0 ]; do case "$1" in --data) data="$2"; shift ;; -w) w="$2"; shift ;; -H|-o) shift ;; esac; shift; done
+  [[ "$p" =~ ^/rest/api/3/issue/([A-Z][A-Z0-9]*-[0-9]+)(/comment|\?.*)?$ ]] && k="${BASH_REMATCH[1]}" || k=""
+  case "$m $p" in
+    "POST /rest/api/3/search/jql")
+      q="$(jq -r .jql <<< "$data")"; [[ "$q" =~ ^project\ =\ ([A-Z][A-Z0-9]*)\ AND\ text\ ~\ \"([A-Za-z0-9]+)\"$ ]] || exit 22
+      out="$({ cat "$dir"/*-*.json 2>/dev/null || true; } | jq -s --arg p "${BASH_REMATCH[1]}" --arg t "${BASH_REMATCH[2]}" \
+        '{issues: [.[] | select(.project == $p and ([.summary, .description] + .comments | join("\n") | contains($t))) | '"$view"' | .fields.statusCategory = .fields.status.statusCategory]}')"; code=200 ;;
+    "POST /rest/api/3/issue")
+      out="$("$0" jira workitem create --project "$(jq -r .fields.project.key <<< "$data")" --type "$(jq -r .fields.issuetype.name <<< "$data")" \
+        --summary "$(jq -r .fields.summary <<< "$data")" --label "$(jq -r '.fields.labels // [] | join(",")' <<< "$data")" \
+        --description-file <(jq -r '[.fields.description.content[]? | [.content[]?.text] | join("")] | join("\n")' <<< "$data"))"; code=201 ;;
+    "POST "*/comment)
+      [ -n "$k" ] && [ -f "$dir/$k.json" ] || exit 22
+      "$0" jira workitem comment create --key "$k" --body "$(jq -r '[.body.content[]? | [.content[]?.text] | join("")] | join("\n")' <<< "$data")"; out='{"id": "1"}' code=201 ;;
+    "GET "*)
+      if [ -n "$k" ] && [ -f "$dir/$k.json" ]; then code=200
+        out="$(jq "$view"' + {changelog: {histories: []}} | .fields.comment = {comments: [$c[] | {body: ., author: {displayName: "fake"}}]}' --argjson c "$(jq -c .comments "$dir/$k.json")" "$dir/$k.json")"; fi ;;
+  esac
+  if [ -n "$w" ]; then printf '%s' "$code"; else printf '%s\n' "$out"; fi
+  [ "$code" != 404 ] || exit 22; exit 0
 fi
 a="${1:-} ${2:-} ${3:-}"; shift 2 || true; [[ "$a" == "jira workitem comment" ]] && shift; shift || true
 key="" jql="" json=0 body="" status="" project="" type="" summary="" desc="" desc_set=0 label="" add="" rm="" assignee=""
@@ -27,8 +47,6 @@ done
 f="$dir/$key.json"
 need() { [ -f "$f" ] || { echo "fake acli: no work item $key" >&2; exit 1; }; }
 put() { jq "$@" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
-# A ticket as Jira's REST API gives it, with a plain-text description (acli's view --json).
-view='{key, fields: {summary, description, assignee: (if .assignee then {accountId: .assignee, displayName: .assignee} else null end), status: {name: .status, statusCategory: {key: (if (.status | IN("Done", "Cancelled")) then "done" elif (.status | IN("To Do", "New")) then "new" else "indeterminate" end)}}, issuetype: {name: .type}, labels, project: {key: .project}}}'
 case "$a" in
   "jira auth status") echo "✓ Authenticated"; echo "  Account: fake Jira ($dir)" ;;
   "jira auth login") cat > /dev/null; echo "✓ Authenticated" ;;
