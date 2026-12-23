@@ -27,7 +27,7 @@ skills_revert merino team-check "$v1" >/dev/null
 check "revert makes the old version live" "$v1|one" "$(skills_list merino | cut -f3)|$(sed -n 5p "$FXA_SKILLS_DIR/merino/skills/team-check/SKILL.md")"
 check "revert refuses a version that was never stored" "1" "$(skills_revert merino team-check 000000000000 2>/dev/null; echo $?)"
 skills_get merino team-check "$tmp/got"
-check "get copies the live files, without the version mark" "SKILL.md run.sh" "$(ls -A "$tmp/got" | tr '\n' ' ' | sed 's/ $//')"
+check "get copies the live files, without the version mark" "SKILL.md run.sh" "$(LC_ALL=C ls -A "$tmp/got" | tr '\n' ' ' | sed 's/ $//')"
 check "each change wrote an audit row" "4" "$(grep -c '^skill|merino|team-check@' "$tmp/audit")"
 
 # What a runner takes: the team's version, else the platform's, else nothing.
