@@ -614,6 +614,7 @@ _gce_pin_browsers() {
   [[ "$at" =~ ^/[a-z0-9/-]+$ ]] || { echo "ERROR: refusing to install browsers: the tree path is not plain." >&2; return 1; }
   vm_exec "$name" sudo -u agent -H bash -c "
     v=\"\$(sed -n '/^\"playwright-core@npm:/,/^\$/s/^  version: //p' ${at}/yarn.lock 2>/dev/null | head -1)\"
+    [ -n \"\$v\" ] || v=\"\$(jq -r '.packages[\"node_modules/playwright-core\"].version // empty' ${at}/package-lock.json 2>/dev/null)\"
     [[ \"\$v\" =~ ^[0-9]+\.[0-9]+\.[0-9]+\$ ]] || exit 0
     [ \"\$v\" != \"\$(jq -r .version ${at}/node_modules/playwright-core/package.json 2>/dev/null)\" ] || exit 0
     echo \"Playwright \$v is not the image's; installing its browsers...\" >&2

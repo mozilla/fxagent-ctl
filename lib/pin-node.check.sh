@@ -46,6 +46,10 @@ browsers() { rm -f "$tmp/npx.log"; printf '"playwright-core@npm:%s":\n  version:
 check "a newer Playwright in the pin installs its browsers, outside the tree" "0|/tmp -y --ignore-scripts playwright-core@1.66.1 install chromium firefox" "$(browsers 1.66.1 1.61.1)"
 check "the image's own Playwright installs nothing" "0|" "$(browsers 1.66.1 1.66.1)"
 check "a version that is not plain numbers never reaches npx" "0|" "$(browsers '1.2.3;id' 1.61.1)"
+npm_lock() { rm -f "$tmp/npx.log" "$r/yarn.lock"; rm -rf "$r/node_modules"; printf '{"packages":{"node_modules/playwright-core":{"version":"%s"}}}' "$1" > "$r/package-lock.json"
+  _gce_pin_browsers r1 /workspace > /dev/null 2>&1; echo "$?|$(cat "$tmp/npx.log" 2>/dev/null)"; rm -f "$r/package-lock.json"; mkdir -p "$r/node_modules/playwright-core"; }
+check "an npm repo with no install yet gets its browsers too" "0|/tmp -y --ignore-scripts playwright-core@1.61.1 install chromium firefox" "$(npm_lock 1.61.1 | sed 's#|/private#|#')"
+check "an npm version that is not plain numbers never reaches npx" "0|" "$(npm_lock '1.2.3;id')"
 check "a failed install returns 1 and says why" "1|WARN: the Playwright browsers did not install: Error: no route" "$(export NPX_FAIL=1; browsers 1.66.1 1.61.1 | cut -d'|' -f1)|$(tail -1 "$tmp/b.out")"
 check "the browsers install after the read tokens go and before the firewall" "tokens browsers firewall build" \
   "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | sed -nE 's/^ *_runner_git_tokens_drop "\$name".*/tokens/p;s/^ *_gce_pin_browsers "\$name".*/browsers/p;s/^ *_setup_egress_firewall "\$name".*/firewall/p;s/^ *_gce_pin_build "\$name".*/build/p' | paste -sd' ' -)"
