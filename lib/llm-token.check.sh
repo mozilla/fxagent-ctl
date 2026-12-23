@@ -23,6 +23,14 @@ check "FXA_THREAD goes in the token" "C0AB12CD3:1791135361.015169" "$(jq -r .thr
 session_get() { [ "$1:$2" = "agent-ab12:thread" ] && echo C0AB12CD3:1791135361.015169; }
 check "a session's thread comes from its record" "C0AB12CD3:1791135361.015169" "$(jq -r .thread "$tmp/tokens/$(llm_token_for agent-ab12).json")"
 unset -f session_get
+# The team's usd_per_run is the cap, but a session with its own limit (a routine) gets the lower of the two.
+session_get() { [ "$1:$2" = "agent-rt01:cap_usd" ] && echo 10; }
+cap() { llm_token_revoke "$1"; jq .cap_usd "$tmp/tokens/$(PIPE_TEAM_USD_RUN="$2" FXA_LLM_RUN_CAP_USD="$3" llm_token_for "$1").json"; }
+check "a routine's limit of 10 holds under a team's 30, a team's 5 holds under it, and with no team cap it is 10" "10|5|10" \
+  "$(cap agent-rt01 30 10)|$(cap agent-rt01 5 10)|$(cap agent-rt01 "" 10)"
+check "a session with no limit of its own, and a quick answer, keep the team's cap" "30|60|30" \
+  "$(cap agent-ab12 30 50)|$(cap agent-ab12 60 50)|$(cap ask-ab12 30 3)"
+unset -f session_get
 
 ANTHROPIC_API_KEY=sk-real FXA_LLM_PROXY_URL=http://10.0.0.1:8788
 line="$(_claude_auth_line fxa-1)"

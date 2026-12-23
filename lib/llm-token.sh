@@ -29,9 +29,13 @@ llm_token_for() {
       '{} + (if $d != "" then {day_usd: ($d | tonumber)} else {} end) + (if $m != "" then {month_usd: ($m | tonumber)} else {} end)' \
       > "${FXA_LLM_PROXY_DIR}/teams/${team}.json.$$" && mv -f "${FXA_LLM_PROXY_DIR}/teams/${team}.json.$$" "${FXA_LLM_PROXY_DIR}/teams/${team}.json"
   fi
+  # A session with its own limit (a routine) comes with it in FXA_LLM_RUN_CAP_USD: the lower of it and the team's applies.
+  local cap="${PIPE_TEAM_USD_RUN:-${FXA_LLM_RUN_CAP_USD:-50}}" own=""
+  ! declare -F session_get >/dev/null || own="$(session_get "$run" cap_usd 2>/dev/null || true)"
+  [ -z "$own" ] || cap="$(awk -v a="$cap" -v b="${FXA_LLM_RUN_CAP_USD:-$cap}" 'BEGIN { print (b + 0 < a + 0 ? b : a) }')"
   ( umask 077
     jq -n --arg r "$run" --arg th "$thread" --arg tm "$team" --argjson now "$(date +%s)" --argjson ttl "${FXA_LLM_TOKEN_TTL:-86400}" \
-      --argjson cap "${PIPE_TEAM_USD_RUN:-${FXA_LLM_RUN_CAP_USD:-50}}" \
+      --argjson cap "$cap" \
       --argjson dl "${dl:-0}" \
       '{run: $r, team: $tm, created: $now, expires: (if $dl > 0 then $dl else $now + $ttl end), cap_usd: $cap, spent_usd: 0} + (if $th != "" then {thread: $th} else {} end)' \
       > "${FXA_LLM_PROXY_DIR}/tokens/${tok}.json" ) || return 1
