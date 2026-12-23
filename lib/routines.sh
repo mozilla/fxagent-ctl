@@ -1514,7 +1514,7 @@ routine_done() {
   local filed=""
   if [ -n "$rf" ] && [ "$state" = report ] && [ "$(jq -r '(.cfg // "{}") | fromjson | .mode // ""' <<< "$r")" = tickets ] \
       && [[ "$(jq -r .state <<< "$r")" =~ ^(queued|claimed|started)$ ]]; then
-    if filed="$(_routine_file_findings "$run" "$rf" "$(jq -r .cfg <<< "$r")" 2> "$f.err")" && [ -n "$filed" ]; then
+    if filed="$(_routine_file_findings "$run" "$rf" "$(jq -r .cfg <<< "$r")" "$sess" 2> "$f.err")" && [ -n "$filed" ]; then
       report="$filed"; post=true; reason=""
       # A QA run's own report stays in History under the keys: a held, LOW or over-the-cap bug is written nowhere else.
       if [ "$(jq -r '.cfg | fromjson | .template // ""' <<< "$r")" = qa-explore ]; then
@@ -1585,19 +1585,74 @@ routine_done() {
   esac
 }
 
-# _routine_file_findings <run> <report file> <routine config>   A tickets-mode routine's findings as tickets in the team's
+# A QA ticket's media: the most bytes of an image and of a video, and the seconds after which no upload starts. The bot
+# gives `routine done` 120 s.
+ROUTINE_MEDIA_IMAGE_B=$((10 * 1024 * 1024)) ROUTINE_MEDIA_VIDEO_B=$((50 * 1024 * 1024))
+ROUTINE_MEDIA_BUDGET_S="${ROUTINE_MEDIA_BUDGET_S:-85}"
+
+# _routine_media_get <session> <name> <file> <seconds>   One plain file of the runner's media folder. The bytes come on
+# stdout, with no archive, so the runner cannot choose a path or a link on the host. Exit 3: no such plain file.
+_routine_media_get() {
+  _session_sh "$(worktree_branch_for "$1")" "d=/workspace/.fxa-auto-media; [ ! -L \$d ] && [ -f \$d/$2 ] && [ ! -L \$d/$2 ] || exit 3
+    timeout $4 head -c $((ROUTINE_MEDIA_VIDEO_B + 1)) \$d/$2" < /dev/null > "$3" 2>/dev/null
+}
+
+# _routine_media_put <KEY> <file> <seconds>   Attach the file once. After a failed upload the ticket's own list decides:
+# there already is a success, not there gets one more try, and a list that does not load gets none. Prints why it failed.
+_routine_media_put() {
+  local try have
+  for try in 1 2; do
+    jira_attach "$1" "$2" "$3" 2>/dev/null && return 0
+    have="$(_jira_rest GET "/rest/api/3/issue/$1?fields=attachment" --max-time 10)" && have="$(jq -ce '[.fields.attachment[].filename]' <<< "$have" 2>/dev/null)" \
+      || { echo "Jira did not confirm the upload"; return 1; }
+    jq -e --arg n "${2##*/}" 'index($n) != null' <<< "$have" >/dev/null && return 0
+  done
+  echo "Jira did not take it"; return 1
+}
+
+# _routine_attach <run> <session> <KEY> <{files, missing}> <t0>   Attach a new QA ticket's media. A comment on the ticket
+# names what is missing and why; the printed report line has only counts and reasons, because a file name can tell the bug.
+_routine_attach() {
+  local run="$1" sess="$2" k="$3" m="$4" t0="$5" d f why kind left rc n=0 note="" body miss
+  miss="$(jq -c .missing <<< "$m")"; d="$(mktemp -d "${TMPDIR:-/tmp}/fxa-media.XXXXXX")" || return 1
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    why=""; left=$((ROUTINE_MEDIA_BUDGET_S - (SECONDS - t0)))
+    if [ "$left" -lt 5 ]; then why="no time was left to attach it"
+    elif rc=0; _routine_media_get "$sess" "$f" "$d/$f" "$((left < 20 ? left : 20))" || rc=$?; [ "$rc" = 3 ]; then why="not a plain file in the run's media folder"
+    elif [ "$rc" != 0 ] || [ ! -s "$d/$f" ]; then why="the runner did not give it"
+    elif ! kind="$(_ROUTINE_PY media-kind "$d/$f" 2>/dev/null)"; then why="its content is not the type that its name says"
+    elif [ "$kind" = image ] && [ "$(_fsize "$d/$f")" -gt "$ROUTINE_MEDIA_IMAGE_B" ]; then why="over 10 MB"
+    elif [ "$(_fsize "$d/$f")" -gt "$ROUTINE_MEDIA_VIDEO_B" ]; then why="over 50 MB"
+    else
+      left=$((ROUTINE_MEDIA_BUDGET_S - (SECONDS - t0))); [ "$left" -ge 5 ] || left=5
+      why="$(_routine_media_put "$k" "$d/$f" "$((left < 30 ? left : 30))")" && n=$((n + 1))
+    fi
+    [ -z "$why" ] || miss="$(jq -c --arg f "$f" --arg w "$why" '. + [[$f, $w]]' <<< "$miss")"
+  done < <(jq -r '.files[]' <<< "$m")
+  rm -rf "${d:?}"
+  [ "$miss" != "[]" ] || { echo "Media on ${k}: ${n} attached."; return 0; }
+  body="$(jq -c --arg r "$run" '{body: {type: "doc", version: 1, content: [{type: "paragraph", content: [{type: "text",
+    text: "Media missing from this ticket (routine run \($r)): \(map("\(.[0]) (\(.[1]))") | join(", "))."}]}]}}' <<< "$miss")"
+  _jira_rest_json POST "/rest/api/3/issue/${k}/comment" "$body" --max-time 10 >/dev/null || note=" The note about it on the ticket failed."
+  errors_record routine media_missing "$sess" "routine ${run} findings" "${k}: $(jq -r '[.[][1]] | unique | join(", ")' <<< "$miss")" "" 2>/dev/null || true
+  echo "Media on ${k}: ${n} attached, $(jq -r '"\(length) missing (\([.[][1]] | unique | join(", ")))"' <<< "$miss").${note}"
+}
+
+# _routine_file_findings <run> <report file> <routine config> [session]   A tickets-mode routine's findings as tickets in the team's
 # Jira project, with no labels, at most the config's tickets_most new ones a run. A finding whose id is already in a
 # ticket is not filed again: an open ticket gets a comment. Nor is one whose duplicate_of names a ticket of the project,
 # which can be a person's, so it gets no comment.
 # Prints the report to keep and post: the ticket keys and severities, no finding details. Fails when the report has no
 # findings block, or there is no Jira login. ponytail: a create is not retried (it must not repeat), so a
 # failed one is only named in the report; the next run that finds it again files it.
+# A QA run's new tickets get their media after all the tickets are filed, so a slow upload costs no ticket.
 ROUTINE_TICKETS_MOST=5
 # A budget: the caller waits a limited time for `routine done`. No new finding starts after this many seconds,
 # so the run row is still written in time.
 ROUTINE_FILE_BUDGET_S="${ROUTINE_FILE_BUDGET_S:-45}"
 _routine_file_findings() {
-  local run="$1" rf="$2" cfg="$3" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS most x
+  local run="$1" rf="$2" cfg="$3" sess="${4:-}" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS most x media=""
   most="$(jq -r '.tickets_most // empty' <<< "$cfg")"; [[ "$most" =~ ^([1-9]|10)$ ]] || most="$ROUTINE_TICKETS_MOST"
   # Each key line ends in its link: no finding text is shown elsewhere, so the ticket is the way in.
   local browse="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse"
@@ -1643,11 +1698,18 @@ _routine_file_findings() {
       description: {type: "doc", version: 1, content: [.description | split("\n")[] | select(length > 0) | {type: "paragraph", content: [{type: "text", text: .}]}]}}}' <<< "$tk")"
     k="$(_jira_rest_json POST /rest/api/3/issue "$body" | jq -r '.key // empty')" || k=""
     if [[ "$k" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then out+=$'\n'"Filed ${k} (${sev}): ${browse}/${k}"; made=$((made + 1))
+      media+="$(jq -c --arg k "$k" '.media // empty | . + {key: $k}' <<< "$tk")"$'\n'
     else
       out+=$'\n'"Not filed: a ${sev} finding (Jira refused the ticket)"
       errors_record routine jira_create_failed "" "routine ${run} findings" "Jira refused a ticket in ${p}" "" 2>/dev/null || true
     fi
   done < <(jq -c '.tickets[]' <<< "$t")
+  while IFS= read -r tk; do
+    [ -n "$tk" ] || continue
+    k="$(jq -r .key <<< "$tk")"
+    x="$(_routine_attach "$run" "$sess" "$k" "$tk" "$t0")" || x="Media on ${k}: none attached, the host failed."
+    out+=$'\n'"$x"
+  done <<< "$media"
   [ "$late" = 0 ] || out+=$'\n'"Not filed: ${late} more finding(s), Jira was too slow to file them all in time. A later run files them if they are still there."
   # The findings come worst first, so the counts keep that order.
   [ -z "$over" ] || out+=$'\n'"Not filed: $(grep -c . <<< "$over") more finding(s) over the cap of ${most} new tickets a run ($(uniq -c <<< "${over%$'\n'}" | awk '{printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2}')). A later run files them if they are still there."

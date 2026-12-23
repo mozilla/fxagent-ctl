@@ -10,8 +10,9 @@ view='{key, fields: {summary, description, assignee: (if .assignee then {account
 # filing, as Jira gives them. Any other call, or a missing ticket, is a 404: curl's exit 22.
 if [ "${1:-}" = rest ]; then
   m="${2:-}" p="${3:-}" data="" w="" out="" code=404; shift 3
-  while [ $# -gt 0 ]; do case "$1" in --data) data="$2"; shift ;; -w) w="$2"; shift ;; -H|-o) shift ;; esac; shift; done
-  [[ "$p" =~ ^/rest/api/3/issue/([A-Z][A-Z0-9]*-[0-9]+)(/comment|\?.*)?$ ]] && k="${BASH_REMATCH[1]}" || k=""
+  file=""
+  while [ $# -gt 0 ]; do case "$1" in --data) data="$2"; shift ;; -w) w="$2"; shift ;; -F) file="${2#file=@}"; shift ;; -H|-o|--max-time) shift ;; esac; shift; done
+  [[ "$p" =~ ^/rest/api/3/issue/([A-Z][A-Z0-9]*-[0-9]+)(/comment|/attachments|\?.*)?$ ]] && k="${BASH_REMATCH[1]}" || k=""
   case "$m $p" in
     "POST /rest/api/3/search/jql")
       q="$(jq -r .jql <<< "$data")"; [[ "$q" =~ ^project\ =\ ([A-Z][A-Z0-9]*)\ AND\ text\ ~\ \"([A-Za-z0-9]+)\"$ ]] || exit 22
@@ -24,9 +25,15 @@ if [ "${1:-}" = rest ]; then
     "POST "*/comment)
       [ -n "$k" ] && [ -f "$dir/$k.json" ] || exit 22
       "$0" jira workitem comment create --key "$k" --body "$(jq -r '[.body.content[]? | [.content[]?.text] | join("")] | join("\n")' <<< "$data")"; out='{"id": "1"}' code=201 ;;
+    # The file goes to files/<KEY>/<n>-<name>: as in Jira, the same name twice is two attachments.
+    "POST "*/attachments)
+      [ -n "$k" ] && [ -f "$dir/$k.json" ] && [ -f "$file" ] || exit 22
+      n=$(( $(jq '.attachments // [] | length' "$dir/$k.json") + 1 )); mkdir -p "$dir/files/$k"; cp "$file" "$dir/files/$k/$n-${file##*/}"
+      jq --arg n "${file##*/}" --argjson s "$(wc -c < "$file")" '.attachments = (.attachments // []) + [{filename: $n, size: $s}]' "$dir/$k.json" > "$dir/$k.json.tmp" && mv "$dir/$k.json.tmp" "$dir/$k.json"
+      out='[]' code=200 ;;
     "GET "*)
       if [ -n "$k" ] && [ -f "$dir/$k.json" ]; then code=200
-        out="$(jq "$view"' + {changelog: {histories: []}} | .fields.comment = {comments: [$c[] | {body: ., author: {displayName: "fake"}}]}' --argjson c "$(jq -c .comments "$dir/$k.json")" "$dir/$k.json")"; fi ;;
+        out="$(jq "$view"' + {changelog: {histories: []}} | .fields.comment = {comments: [$c[] | {body: ., author: {displayName: "fake"}}]} | .fields.attachment = $a' --argjson c "$(jq -c .comments "$dir/$k.json")" --argjson a "$(jq -c '.attachments // []' "$dir/$k.json")" "$dir/$k.json")"; fi ;;
   esac
   if [ -n "$w" ]; then printf '%s' "$code"; else printf '%s\n' "$out"; fi
   [ "$code" != 404 ] || exit 22; exit 0

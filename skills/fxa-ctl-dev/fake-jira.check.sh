@@ -57,8 +57,9 @@ printf '```fxa-findings\n[{"severity": "HIGH", "title": "Back is blank", "file":
 qa='{"name": "QA", "template": "qa-explore", "repos": ["a/b"]}'
 one="$(_routine_file_findings 1 "$tmp/r.md" "$qa" | sed -n 2p)"; k="$(sed -n 's/^Filed \(FXA-[0-9]*\) .*/\1/p' <<< "$one")"
 code() { _jira_rest GET "/rest/api/3/issue/$1?fields=summary" -o /dev/null -w '%{http_code}'; }
+# Two comments: the first run gave no screenshot, and the second run found the bug again.
 check "a routine files a ticket, its next run finds it and comments, and a lookup tells a ticket from none" \
-  "Filed $k (HIGH): https://jira.example.com/browse/$k|Found again: $k (HIGH), still open: https://jira.example.com/browse/$k|1|200|404" \
+  "Filed $k (HIGH): https://jira.example.com/browse/$k|Found again: $k (HIGH), still open: https://jira.example.com/browse/$k|2|200|404" \
   "$one|$(_routine_file_findings 2 "$tmp/r.md" "$qa" | sed -n 2p)|$(_jira_rest GET "/rest/api/3/issue/$k" | jq '.fields.comment.comments | length')|$(code "$k")|$(code FXA-1)"
 acli jira workitem transition --key "$k" --status Done -y
 check "a closed ticket is not filed again" "Already filed: $k (HIGH), closed: https://jira.example.com/browse/$k" "$(_routine_file_findings 3 "$tmp/r.md" "$qa" | sed -n 2p)"

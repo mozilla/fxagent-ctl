@@ -553,6 +553,14 @@ QA_FINDINGS_RULE = (
     "do not know the cause, file is the code of the screen or route where the bug shows. The host files each finding as a Jira "
     "ticket, but not a security finding. Outside the block, write the rest of the report that the instructions ask for, and do not "
     "repeat the details of a finding in the block. Only the dashboard's History shows the full report.")
+# The limits are MEDIA_MOST and ROUTINE_MEDIA_* (lib/routines.sh).
+QA_MEDIA_RULE = (
+    "Each finding also has media: a list of the names of files that you saved in /workspace/.fxa-auto-media/. Give at least one "
+    "screenshot that shows the bug, and also a short video (under one minute) when the bug is a sequence of steps. Give at most "
+    "4 files for each finding: png, jpg or webp up to 10 MB, mp4 or webm up to 50 MB. The host attaches them to the ticket of that "
+    "finding. Name each file for what it shows, and look at it before you list it. For a web app, record with Playwright. On a "
+    "phone, use the recorder of the emulator or simulator. Show only test accounts, and no password, code, token, secret, pairing "
+    "link or QR code: crop or cover them. For a security finding, list no media and save none in that folder.")
 # routine_done (lib/routines.sh) keeps a report with this word off Slack, so the word is the host's rule, not the admin's.
 SECURITY_RULE = (
     "When a finding is a security issue, put it first and start its title with the word SECURITY in capitals. Use that word in "
@@ -564,6 +572,45 @@ QA_MEMORY_RULE = (
 SEVERITY = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 FINDINGS_MOST = 12
 FINDING_FILE = re.compile(r"[A-Za-z0-9_./@-]{1,200}:[0-9]{1,6}(-[0-9]{1,6})?")
+MEDIA_MOST = 4
+MEDIA_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|jpe?g|webp|mp4|webm)")
+
+
+def media_names(v):
+    """A finding's media as file names in the run's media folder, each once. The folder's own path in front is dropped."""
+    v = [v] if isinstance(v, str) else v if isinstance(v, list) else []
+    return list(dict.fromkeys(re.sub(r"^(\./|(/workspace/)?\.fxa-auto-media/)", "", str(n).strip()) for n in v[:20]))
+
+
+def media_plan(names, secret):
+    """{files: the names to attach, missing: [[name, why]]}. secret: the names that a security finding lists. A ticket is
+    told neither such a name nor the reason."""
+    files, missing = [], []
+    for n in names:
+        if n in secret:
+            missing.append(["one file", "kept back by the host"])
+            continue
+        why = ("not a png, jpg, webp, mp4 or webm file name in the media folder" if not MEDIA_NAME.fullmatch(n)
+               else f"over the limit of {MEDIA_MOST} files" if len(files) == MEDIA_MOST else "")
+        if why:
+            missing.append([re.sub(r"[^A-Za-z0-9._/-]", "?", n)[:80], why])
+        else:
+            files.append(n)
+    if not any(re.search(r"\.(png|jpe?g|webp)$", n) for n in names):
+        missing.append(["a screenshot", "the run gave none"])
+    return {"files": files, "missing": missing}
+
+
+def media_kind(path):
+    """image or video, when the first bytes are the type that the name says; else None."""
+    with open(path, "rb") as fh:
+        b = fh.read(64)
+    kind = ("png" if b.startswith(b"\x89PNG\r\n\x1a\n") else "jpg" if b.startswith(b"\xff\xd8\xff")
+            else "webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else "mp4" if b[4:8] == b"ftyp"
+            else "webm" if b.startswith(b"\x1a\x45\xdf\xa3") and b"webm" in b else None)
+    if kind is None or kind != path.rsplit(".", 1)[-1].replace("jpeg", "jpg"):
+        return None
+    return "video" if kind in ("mp4", "webm") else "image"
 
 
 def findings(text, security=True, no_file=None):
@@ -580,7 +627,7 @@ def findings(text, security=True, no_file=None):
         raise ValueError("the fxa-findings block is not JSON") from None
     if not isinstance(items, list):
         raise ValueError("the fxa-findings block is not a list")
-    kept, seen = [], {}
+    kept, seen, secret = [], {}, set()
     for i in items:
         if not isinstance(i, dict):
             continue
@@ -591,6 +638,9 @@ def findings(text, security=True, no_file=None):
         f["steps"] = "\n".join(s.rstrip() for s in str(i.get("steps") or "").splitlines() if s.strip())[:4000]
         f["security"] = str(i.get("security")).lower() == "true" or bool(f["cwe"] or f["attack"] or re.search(r"\bSECURITY\b", f["title"]))
         f["severity"] = str(i.get("severity") or "").upper()
+        f["media"] = media_names(i.get("media"))
+        # Before each finding that is dropped below: its media must reach no other ticket.
+        secret.update(f["media"] if f["security"] else [])
         if f["severity"] not in SEVERITY or not f["title"]:
             continue
         if not FINDING_FILE.fullmatch(f["file"]):
@@ -606,6 +656,9 @@ def findings(text, security=True, no_file=None):
             kept.append(f)
         elif f["security"]:
             seen[f["id"]]["security"] = True
+            secret.update(seen[f["id"]]["media"])
+    for f in kept:
+        f["media"] = media_plan(f["media"], secret)
     kept.sort(key=lambda f: SEVERITY.index(f["severity"]))
     return kept[:FINDINGS_MOST], len(items)
 
@@ -955,7 +1008,7 @@ def prompt(cfg, heads, team, nonce):
     return (f"This run was started on a schedule by the routine \"{cfg['name']}\" of team {team}. Nobody reads this conversation "
             "while it runs, and nobody answers a question: do not ask one. Decide, and say what you decided.\n\n"
             f"{RULES[cfg['mode']]}\n\n"
-            + (f"{FINDINGS_RULE}{QA_FINDINGS_RULE if cfg.get('template') == 'qa-explore' else FINDINGS_OUTSIDE}\n\n{FINDINGS_ONCE}\n\n"
+            + (f"{FINDINGS_RULE}{QA_FINDINGS_RULE + ' ' + QA_MEDIA_RULE if cfg.get('template') == 'qa-explore' else FINDINGS_OUTSIDE}\n\n{FINDINGS_ONCE}\n\n"
                if cfg["mode"] == "tickets" else "")
             + (f"{SECURITY_RULE}\n\n" if cfg["mode"] == "report" and cfg.get("template") == "qa-explore" else "")
             + (f"{QA_MEMORY_RULE}\n\n" if cfg.get("template") == "qa-explore" else "") +
@@ -1119,9 +1172,14 @@ def main(argv):
             return 1
         # held: a QA run's security findings, which get no ticket. Only a QA run names what it did not file.
         print(json.dumps({"listed": listed, "held": [f["severity"] for f in kept if qa and f["security"]], "no_file": no_file if qa else [],
-                          "tickets": [{"id": f["id"], "severity": f["severity"], "duplicate_of": f["duplicate_of"],
+                          "tickets": [{"id": f["id"], "severity": f["severity"], "duplicate_of": f["duplicate_of"], **({"media": f["media"]} if qa else {}),
                                        **finding_ticket(f, argv[3], argv[4], argv[5], qa)} for f in kept if not (qa and f["security"])]}))
         return 0
+    # media-kind <file>: image or video; exit 1 when the bytes are not the type that the name says.
+    if len(argv) == 3 and argv[1] == "media-kind":
+        kind = media_kind(argv[2])
+        print(kind or "")
+        return 0 if kind else 1
     # investigation <report file>: the cleaned block as JSON (the bash side checks its paths); exit 1 when it is not there.
     # investigate-render <report file> <key> <run> <repo> <Jira site> <paths file>: {comment, result}, paths one a line.
     if (len(argv) >= 3 and argv[1] == "investigation") or (len(argv) >= 8 and argv[1] == "investigate-render"):
