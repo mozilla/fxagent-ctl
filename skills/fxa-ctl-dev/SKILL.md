@@ -15,7 +15,7 @@ shared parts, and the checks that verify a dashboard change.
 
 | | Path |
 |---|---|
-| Controller | `~/Desktop/working2/fxa-sandbox-ctl` (`github.com/vbudhram/fxa-sandbox-ctl`, public) |
+| Controller | `~/Desktop/working2/fxa-sandbox-ctl` (`github.com/mozilla/fxagent-ctl`, public) |
 | Slack bot | `~/Desktop/working2/fxa-agent-bot` (`github.com/vbudhram/fxa-agent-bot`, public) |
 | Entry point, subcommands | `fxa-sandbox-ctl` (bash, `set -euo pipefail`, an ERR trap records crashes) |
 | Libraries and their checks | `lib/*.sh`, `lib/*.check.sh` |
@@ -23,6 +23,9 @@ shared parts, and the checks that verify a dashboard change.
 | Manager VM setup | `infra/gce/manager.sh`, `infra/gce/manager-setup.sh` |
 | Design and plans (local only, not committed) | `ai/docs/` |
 | Host state | `~/.claude/state/fxa-ai-fixme` (pipeline, `errors.jsonl`, each run's transcript for 30 days in `transcripts/`), `~/.claude/state/agent-sessions` |
+
+The controller's GitHub repo was `vbudhram/fxa-sandbox-ctl` until 2026-12-23. The local folder and the command keep
+the name `fxa-sandbox-ctl`. Never create a repo with the old GitHub name: that breaks the redirect for old clones and links.
 
 Both repos are public. Never commit a secret, an internal URL, or a person's
 email; `.env` files stay untracked.
@@ -81,7 +84,7 @@ whichever tree you run them in.
 bash skills/fxa-ctl-dev/test.sh changed   # the default before a push: the checks for the changed files and functions
 bash skills/fxa-ctl-dev/test.sh        # macOS, then Ubuntu 24.04 in docker (a few minutes each; CI runs the same, sharded)
 bash skills/fxa-ctl-dev/test.sh mac    # this host only
-gh run list -R vbudhram/fxa-sandbox-ctl -L 3   # CI: the Ubuntu half on each push of main and improve/**; the bot's CI runs npm test and the e2e
+gh run list -R mozilla/fxagent-ctl -L 3   # CI: the Ubuntu half on each push of main and improve/**; the bot's CI runs npm test and the e2e
 cd ~/Desktop/working2/fxa-agent-bot && npm test
 bash skills/fxa-ctl-dev/prove.sh lib/x.check.sh lib/x.sh   # the check fails without your change (PROVE_BASE=<rev> once committed)
 ```

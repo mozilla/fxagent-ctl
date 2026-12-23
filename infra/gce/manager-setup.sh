@@ -380,7 +380,7 @@ fput "$C/provision-repos.sh" 700 <<'REPOS'
 set -euo pipefail
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0  # no one is there to answer it
 cd ~/Desktop/working2
-[ -d fxa-sandbox-ctl ] || git clone -q https://github.com/vbudhram/fxa-sandbox-ctl.git
+[ -d fxa-sandbox-ctl ] || git clone -q https://github.com/mozilla/fxagent-ctl.git fxa-sandbox-ctl
 git -C fxa-sandbox-ctl pull -q --ff-only || true
 [ -d fxa-agent-bot ] || git clone -q https://github.com/vbudhram/fxa-agent-bot.git
 git -C fxa-agent-bot pull -q --ff-only || true

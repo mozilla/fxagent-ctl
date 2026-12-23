@@ -9,7 +9,8 @@ FxAgent is an AI engineer teammate. A person asks for work in Slack, or labels a
 does the work in a sandbox VM (a runner): it reads the code, changes it, and runs the team's stack and
 tests. The result is a draft pull request, a diff or an answer. A person reviews and merges it.
 
-This repo, `fxa-sandbox-ctl`, is the controller. It boots runners, loads teams, runs the Jira pipeline,
+This repo, [mozilla/fxagent-ctl](https://github.com/mozilla/fxagent-ctl), is the controller. Clone it into a folder named
+`fxa-sandbox-ctl`, the name of its command: the scripts and the bot expect that name. It boots runners, loads teams, runs the Jira pipeline,
 and pushes branches and opens PRs. It also holds the dashboard, the LLM proxy, the MCP gateway and the
 infrastructure scripts. The Slack bot is in [fxa-agent-bot](https://github.com/vbudhram/fxa-agent-bot),
 which calls this CLI.
