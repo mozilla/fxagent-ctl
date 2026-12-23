@@ -29,13 +29,14 @@ gh_pr_state() {
     | \"\(\$k) \(\$p.number) \(\$p.state) ok=\(\$r.ok) fail=\(\$r.fail) running=\(\$r.run)\""
 }
 
-# gh_pr_approver <KEY>   The login of the last human who approved the PR, or nothing. Bots do not count.
+# gh_pr_approver <KEY> [<PR url>]   The login of the last human who approved the PR, or nothing. Bots do not count.
 #   The last approval wins: an l10n reviewer often approves first, and the code owner's later approval unblocks the merge.
 gh_pr_approver() {
   pipeline_require || return 1
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: approver needs <KEY>" >&2; return 1; }
   local br; br="$(worktree_branch_for "$key")" || return 1
-  gh pr list --repo "$PIPE_REPO_SLUG" --state all --head "$br" --json reviews,isCrossRepository 2>/dev/null \
+  if [ -n "${2:-}" ]; then gh pr view "$2" --json reviews,isCrossRepository 2>/dev/null | jq -c '[.]'
+  else gh pr list --repo "$PIPE_REPO_SLUG" --state all --head "$br" --json reviews,isCrossRepository 2>/dev/null; fi \
     | jq -r '[ (map(select(.isCrossRepository | not))[0].reviews // [])[]
                | select(.state == "APPROVED")
                | select(.author.login | test("\\[bot\\]$|copilot"; "i") | not)

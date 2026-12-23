@@ -23,6 +23,7 @@ calls() { grep -c . "$tmp/sj" 2>/dev/null || true; }
 r1="$(run agent-prt001)"
 check "an ok run with a PR files one ticket for the session, with the routine's name" "ok|fxa-private|agent-prt001 --routine Nightly" \
   "$(routine_done "$r1" --state ok --session agent-prt001 --pr "$PR" | jq -r .state)|$(cat "$tmp/sj")"
+check "the run keeps the ticket's key, for the sweep that ends it" "FXA-77" "$(db_value "SELECT json_extract(heads, '$.ticket.key') FROM routine_runs WHERE id = $r1;")"
 check "a second done files nothing" "1" "$(routine_done "$r1" --state ok --session agent-prt001 --pr "$PR" >/dev/null; calls)"
 r2="$(run agent-prt002 '{pr_ticket: false}')"
 check "a routine without pr_ticket files nothing" "1" "$(routine_done "$r2" --state ok --session agent-prt002 --pr "$PR" >/dev/null; calls)"

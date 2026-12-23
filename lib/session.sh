@@ -1914,7 +1914,7 @@ session_pr_ready() {
 # with the PR's title and first paragraph, the PR and Slack thread links, and the
 # agent-session label. The PR body then names it, so the PR status finds it. Prints the
 # key; a PR that names a ticket already prints that one and creates nothing.
-# --routine: a routine run's PR, for tracking: the agent-routine label, and a Closes line, so the merge closes it.
+# --routine: a routine run's PR, for tracking: the agent-routine label, and a Closes line. Jira ignores that line: routine_ticket_sweep ends the ticket.
 session_create_jira() {
   local url pr title body key desc site="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}" project
   local rname="" label=agent-session from="an agent session" link

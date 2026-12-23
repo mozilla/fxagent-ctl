@@ -1042,7 +1042,7 @@ _routine_post() {
 _routine_heads() {
   local slug br head start out="{}" prev
   # Only a run that reached a result: a stopped or failed one reviewed nothing, so it moves no start.
-  prev="$(db_value "SELECT heads FROM routine_runs WHERE routine_id = $2 AND heads IS NOT NULL AND state IN ('ok','report','nochange') ORDER BY id DESC LIMIT 1;")" || return 1
+  prev="$(db_value "SELECT heads FROM routine_runs WHERE routine_id = $2 AND json_remove(heads, '$.ticket') != '{}' AND state IN ('ok','report','nochange') ORDER BY id DESC LIMIT 1;")" || return 1
   [ -n "$prev" ] || prev='{}'
   br="$(jq -r '.branch // ""' <<< "$1")"
   for slug in $(jq -r '.repos[], (.watch // empty)' <<< "$1"); do
@@ -1284,6 +1284,7 @@ routine_tick() {
   prc_sweep "$env" "$now" >&2 || true
   prfix_sweep "$env" "$now" >&2 || true
   inv_sweep "$env" "$now" >&2 || true
+  routine_ticket_sweep "$env" "$now" >&2 || true
   _prfix_repair "$env" "$now"
   jq -nc --argjson runs "$runs" --argjson skips "$skips" '{runs: $runs, skips: $skips}'
 }
@@ -1413,7 +1414,34 @@ _routine_pr_ticket() {
           session_create_jira "$2" --routine "$(jq -r '.name // ""' <<< "$4")" ) </dev/null 2> "$err" | tail -1)" || k=""
   [[ "$k" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { k=""; errors_record routine jira_create_failed "$2" "routine ${1} PR ticket" \
     "no ticket for the PR: $(grep . "$err" | tail -1 | cut -c1-200)" "" 2>/dev/null || true; }
+  [ -z "$k" ] || db_exec "UPDATE routine_runs SET heads = json_set(coalesce(heads, '{}'), '$.ticket.key', '$k') WHERE id = $1;" >/dev/null || true
   rm -f "$err"; printf '%s' "$k"
+}
+
+# routine_ticket_sweep <env> <now>   End the ticket of each pr_ticket run once its PR merged (heads.ticket: key,
+# at the last look, tries, end). One look per PR in 10 min. A PR closed with no merge leaves its ticket as it is.
+routine_ticket_sweep() {
+  local env="$1" now="$2" rows r id key url st n end
+  rows="$(db_json "SELECT r.id, coalesce(r.session, '') AS session, r.pr_url, t.team, coalesce(json_extract(r.heads, '$.ticket.key'), '') AS key,
+      coalesce(json_extract(r.heads, '$.ticket.tries'), 0) AS tries FROM routine_runs r JOIN routines t ON t.id = r.routine_id
+    WHERE r.state = 'ok' AND r.pr_url IS NOT NULL AND r.ended_at > $((now - 90 * 86400)) AND json_extract(coalesce(r.config, t.data), '$.pr_ticket') = 1
+      AND coalesce(json_extract(r.config, '$.env'), t.env) = $(db_q "$env") AND json_extract(r.heads, '$.ticket.end') IS NULL
+      AND coalesce(json_extract(r.heads, '$.ticket.at'), 0) <= $((now - 600))
+    ORDER BY coalesce(json_extract(r.heads, '$.ticket.at'), 0), r.id LIMIT 5;")" || return 1
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    id="$(jq -r .id <<< "$r")"; url="$(jq -r .pr_url <<< "$r")"; key="$(jq -r .key <<< "$r")"; n="$(jq -r .tries <<< "$r")"; end=""
+    # A run from before heads.ticket: its session record has the key.
+    [ -n "$key" ] || key="$(session_get "$(jq -r .session <<< "$r")" jira || true)"
+    if ! [[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then end=none
+    elif st="$(_prfix_gh pr view "$url" --json state --jq .state)" && [ "$st" = MERGED ]; then
+      if ( pipeline_load "$(jq -r .team <<< "$r")" >/dev/null 2>&1 && jira_finish_routine "$key" "$url" ) </dev/null; then end=done
+      else n=$((n + 1)); fi
+      [ "$n" -lt 5 ] || [ -n "$end" ] || { end=failed
+        errors_record routine ticket_not_finished "$(jq -r .session <<< "$r")" "routine ${id} PR ticket" "${key} did not close after ${url} merged" "" 2>/dev/null || true; }
+    fi
+    db_exec "UPDATE routine_runs SET heads = json_set(coalesce(heads, '{}'), '$.ticket.at', $now, '$.ticket.tries', $n$([ -z "$end" ] || echo ", '\$.ticket.end', '$end'")) WHERE id = $id;" >/dev/null || true
+  done < <(jq -c '.[]' <<< "$rows")
 }
 
 # _routine_session_cost <key>   What the session's run token spent (the LLM proxy's count), or nothing.

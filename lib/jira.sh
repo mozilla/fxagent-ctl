@@ -538,7 +538,7 @@ jira_write() {
   echo "${key}: ${op} ${3} ${4:-}" | sed 's/ $//'
 }
 
-# jira_close_merged <KEY>
+# jira_close_merged <KEY> [<PR url>]
 #   WRITE: finish a merged ticket the way a person would. Assign the reviewer who
 #   approved, add it to the active sprint, transition it to Done.
 #   Assignee and sprint are set ONLY when empty, because a human's choice wins.
@@ -551,7 +551,7 @@ jira_close_merged() {
 
   if [ -z "$(printf '%s' "$cur" | jq -r '.fields.assignee.accountId // empty' 2>/dev/null)" ]; then
     local login email
-    login="$(gh_pr_approver "$key" 2>/dev/null)"
+    login="$(gh_pr_approver "$key" "${2:-}" 2>/dev/null)"
     email="$(jira_login_email "$login" 2>/dev/null)"
     if [ -n "$email" ]; then
       acli jira workitem edit -k "$key" --assignee "$email" -y >/dev/null 2>&1 \
@@ -570,6 +570,17 @@ jira_close_merged() {
   acli jira workitem transition --key "$key" --status "${PIPE_JIRA_DONE_STATUS:-Done}" -y >/dev/null 2>&1 \
     || echo "WARN: transition of $key to ${PIPE_JIRA_DONE_STATUS:-Done} failed" >&2
   jira_record_state "$key" || true
+}
+
+# jira_finish_routine <KEY> <PR url>
+#   WRITE: end the ticket that tracks a routine's merged PR. A ticket the routine did not file (no agent-routine label), or
+#   one a person already closed, does not change. Returns 1 while the ticket is still open.
+jira_finish_routine() {
+  local q='.fields.status.statusCategory.key == "done"' cur
+  cur="$(acli jira workitem view "$1" --fields status,labels --json 2>/dev/null)" && [ -n "$cur" ] || return 1
+  jq -e "((.fields.labels // []) | index(\"agent-routine\") | not) or ${q}" <<< "$cur" >/dev/null && return 0
+  jira_close_merged "$1" "$2" || return 1
+  acli jira workitem view "$1" --fields status --json 2>/dev/null | jq -e "$q" >/dev/null
 }
 
 # jira_start_work <KEY>
