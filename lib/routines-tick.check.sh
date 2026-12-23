@@ -456,6 +456,17 @@ gc1="$(db_value "INSERT INTO routine_runs (routine_id, period, state, session, s
 gc2="$(db_value "INSERT INTO routine_runs (routine_id, period, state, session, started_at, config) VALUES ($rnc, 'manual-16', 'started', 'agent-noch04', $((T - 60)), json('{\"channel\": \"C0OWN00\"}')); SELECT last_insert_rowid();")"
 check "done follows the channel the run started with" "false|true" \
   "$(FXA_ROUTINE_NOW=$T routine_done "$gc1" --state report --session agent-noch03 --report-file "$tmp/quiet.md" | jq -r .post)|$(FXA_ROUTINE_NOW=$T routine_done "$gc2" --state report --session agent-noch04 --report-file "$tmp/quiet.md" | jq -r .post)"
+# A QA run's report with a security finding stays in History, by the run's own config.
+printf '1 bug.\n**SECURITY: codes go to the wrong account**\n' > "$tmp/sec.md"; printf 'No security issue found.\n' > "$tmp/lower.md"
+qad() { # qad <n> <config json> <report file>   post|reason|the row has the report
+  local id; id="$(db_value "INSERT INTO routine_runs (routine_id, period, state, session, started_at, config) VALUES ($rpub, 'manual-qa$1', 'started', 'agent-qa0$1', $((T - 60)), json('$2')); SELECT last_insert_rowid();")"
+  printf '%s|' "$(FXA_ROUTINE_NOW=$T routine_done "$id" --state report --session "agent-qa0$1" --report-file "$3" | jq -r .post)"
+  db_value "SELECT coalesce(reason, '') || '|' || (length(report) > 10) FROM routine_runs WHERE id = $id;"; }
+qac='{"template": "qa-explore", "mode": "report"}' qach='{"channel": "C0OWN00", "template": "qa-explore", "mode": "report"}'
+check "a QA report with SECURITY is not posted, and History keeps it with the reason" "false|kept off Slack: it holds a security finding|1" "$(qad 1 "$qach" "$tmp/sec.md")"
+check "a QA report with only a lower-case security posts" "true||1" "$(qad 2 "$qach" "$tmp/lower.md")"
+check "another template's report with SECURITY posts" "true||1" "$(qad 3 '{"channel": "C0OWN00", "template": "code-review", "mode": "report"}' "$tmp/sec.md")"
+check "a QA run with no channel gets no held reason" "false||1" "$(qad 4 "$qac" "$tmp/sec.md")"
 # A queued Run now of a routine with no channel that the recheck refuses: recorded, never posted.
 rqn="$(mk fxa "weekly sun 01:00" '{"name": "Quiet queue"}')"; db_exec "UPDATE routines SET data = json_remove(data, '$.channel') WHERE id = $rqn;"
 FXA_ROUTINE_NOW=$((T + 21 * 3600)) routine_runnow fxa "$rqn" >/dev/null

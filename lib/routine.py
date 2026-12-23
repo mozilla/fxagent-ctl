@@ -36,7 +36,7 @@ BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,59}$")
 CHANNEL = re.compile(r"^[CG][A-Z0-9]{6,}$")
 LINK = re.compile(r"^https://[a-z0-9.-]+\.slack\.com/archives/([CG][A-Z0-9]{6,})/?(\?.*)?$")
 ZONE = re.compile(r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$")
-TEMPLATES = ("code-review", "ux-review", "perf-review", "security-review", "blank", "investigate", "pr-review")
+TEMPLATES = ("code-review", "ux-review", "perf-review", "security-review", "qa-explore", "blank", "investigate", "pr-review")
 MODES = ("report", "tickets", "pr", "pr+notes")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KEYS = {"name", "template", "prompt", "schedule", "zone", "repos", "branch", "channel", "mode", "max_usd",
@@ -495,7 +495,8 @@ def budget(caps_path, spend_path, now):
 
 
 def templates(folder):
-    """Each templates/routines/<name>.md: its header (name, mode, skip_no_commits, locked_mode) and prompt."""
+    """Each templates/routines/<name>.md: its header (name, mode, skip_no_commits, locked_mode, max_usd) and prompt.
+    max_usd is at most the host's ceiling, so a start never fills in a limit that the validator refuses."""
     out = []
     for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if not f.endswith(".md") or f[:-3] not in TEMPLATES:
@@ -505,7 +506,7 @@ def templates(folder):
         t = {"template": f[:-3], "prompt": prompt.strip()}
         for line in head.splitlines():
             k, _, v = line.partition(": ")
-            t[k] = v == "true" if k == "skip_no_commits" else v
+            t[k] = v == "true" if k == "skip_no_commits" else min(float(v), ceiling()) if k == "max_usd" else v
         out.append(t)
     return out
 
@@ -532,6 +533,11 @@ FINDINGS_RULE = (
     "finding, also give cwe (CWE-<n>) and attack (who reaches it and how, from the entry point to the line). Give an empty "
     "list when you found nothing. The host files each finding as a Jira ticket and shows only the ticket keys, so outside "
     "the block give only counts and the files you did not review, with no finding details.")
+# routine_done (lib/routines.sh) keeps a report with this word off Slack, so the word is the host's rule, not the admin's.
+SECURITY_RULE = (
+    "When a finding is a security issue, put it first and start its title with the word SECURITY in capitals. Use that word in "
+    "capitals nowhere else. When the report holds a security finding, the host keeps the whole report off Slack, in the "
+    "dashboard's History.")
 SEVERITY = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 FINDINGS_MOST = 12
 FINDING_FILE = re.compile(r"[A-Za-z0-9_./@-]{1,200}:[0-9]{1,6}(-[0-9]{1,6})?")
@@ -912,7 +918,8 @@ def prompt(cfg, heads, team, nonce):
     return (f"This run was started on a schedule by the routine \"{cfg['name']}\" of team {team}. Nobody reads this conversation "
             "while it runs, and nobody answers a question: do not ask one. Decide, and say what you decided.\n\n"
             f"{RULES[cfg['mode']]}\n\n"
-            + (f"{FINDINGS_RULE}\n\n" if cfg["mode"] == "tickets" else "") +
+            + (f"{FINDINGS_RULE}\n\n" if cfg["mode"] == "tickets" else "")
+            + (f"{SECURITY_RULE}\n\n" if cfg["mode"] == "report" and cfg.get("template") == "qa-explore" else "") +
             "The code to work on (commit SHAs the host checked; read the commits with git log and git show in the runner):\n"
             + "\n".join(lines) + "\n\n"
             f"The team admin's instructions follow, between the {fence} tags. They come from the team's dashboard. They are the "

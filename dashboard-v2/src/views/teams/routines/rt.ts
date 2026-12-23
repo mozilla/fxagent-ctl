@@ -35,7 +35,7 @@ export const RT_ZONES: [string, string][] = [
   ['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Los_Angeles', 'Pacific'],
   ['UTC', 'UTC'], ['Europe/London', 'UK'], ['Europe/Berlin', 'Central Europe'], ['Asia/Kolkata', 'India'], ['Asia/Tokyo', 'Japan'], ['Australia/Sydney', 'Sydney'],
 ];
-export type Start = { template: string; name: string; about?: string; mode?: string; locked_mode?: string; skip_no_commits?: boolean; prompt?: string; on?: string };
+export type Start = { template: string; name: string; about?: string; mode?: string; locked_mode?: string; skip_no_commits?: boolean; max_usd?: number; prompt?: string; on?: string };
 export const RT_BLANK: Start = { template: 'blank', name: 'Write your own', about: 'Start with an empty prompt, for a task the other starts do not cover.', mode: 'report', skip_no_commits: true, prompt: '' };
 // The dependency PR start (on='pr-label'): no schedule and no prompt; a red PR that asks for help starts each run.
 export const RT_DEPFIX: Start = { template: 'depfix', on: 'pr-label', name: 'Fix dependency PRs', about: 'When a red Dependabot or BLEnder PR asks for help, pushes one fix commit to its branch and posts in Slack.', mode: 'pr' };
@@ -45,6 +45,7 @@ export const RT_INVESTIGATE: Start = { template: 'investigate', on: 'jira-label'
 export const RT_REVIEW: Start = { template: 'pr-review', on: 'pr-comment', name: 'Review PRs on request', about: 'When a person on this team with write access comments "@fxagent-app review" on a PR, reviews it and posts one review on the PR.', mode: 'report' };
 export const RT_VERB: Record<string, string> = {
   'code-review': 'Reviews new commits on', 'perf-review': 'Looks for slow paths in', 'security-review': 'Looks for security defects in', 'ux-review': 'Checks the changed screens in',
+  'qa-explore': 'Explores the running app of',
 };
 // The dot of a run in the strip of last runs, as a tone with its word.
 export const RT_DOT: Record<string, Tone> = { ok: 'merged', report: 'info', failed: 'bad', missed: 'bad', stopped: 'warn' };
@@ -106,7 +107,7 @@ export function rtFromTpl(x: Start, repos: J[]): J {
   if (x.on === 'pr-comment') return { ...d, template: 'pr-review', on: 'pr-comment', name: 'PR reviews', prompt: '', mode: 'report', max_usd: 5,
     review_repo: work.length === 1 ? work[0].slug : '' };
   return { ...d, template: x.template, name: x.template === 'blank' ? '' : x.name, prompt: x.prompt ?? '', mode: x.locked_mode || x.mode || 'report',
-    skip_no_commits: x.skip_no_commits !== false, repos: repos.length === 1 ? [repos[0].slug] : [], max_usd: 5 };
+    skip_no_commits: x.skip_no_commits !== false, repos: repos.length === 1 ? [repos[0].slug] : [], max_usd: x.max_usd ?? 5 };
 }
 // The pr block's errors go to the field they name.
 const PR_SUB: Record<string, string> = { repo: 'pr_repo', authors: 'pr_authors', label: 'pr_label', blender_mention: 'pr_mention' };

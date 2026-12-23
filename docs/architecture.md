@@ -332,7 +332,7 @@ migrations (`_finish_check_migrations`).
 | Handoff, commit, push, PR, ship guards | `lib/finish.sh`, `templates/handoff.schema.json` |
 | Pool slots (worktrees) | `lib/worktree.sh` |
 | Teams | `lib/teams.sh`, `lib/team_record.py`, `profiles/`, `skills/team-catalog.txt` |
-| Routines | `lib/routines.sh`, `lib/routine.py`, `templates/routines/` |
+| Routines | `lib/routines.sh`, `lib/routine.py`, `templates/routines/` (the starts of the New routine form: code, performance, security and UX review, and QA exploration) |
 | Run tokens | `lib/llm-token.sh`, `lib/mcp-token.sh` |
 | LLM proxy | `infra/llm-proxy/proxy.py` |
 | MCP gateway | `infra/mcp-gateway/gateway.py` |

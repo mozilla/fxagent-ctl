@@ -137,6 +137,10 @@ describe('the draft and the routine', () => {
   it.each(starts.flatMap((x) => repos.map((rs, i) => [`${x.template} with repo set ${i}`, x, rs])))('rtFromTpl equals v1: %s', (_, x, rs) => {
     expect(rt.rtFromTpl(x as rt.Start, rs as never[])).toEqual(v1.rtFromTpl(x, rs));
   });
+  it('a start with its own cost limit fills it in; another start gets 5', () => {
+    expect(rt.rtFromTpl({ template: 'qa-explore', name: 'QA exploration', max_usd: 10 }, []).max_usd).toBe(10);
+    expect(rt.rtFromTpl({ template: 'code-review', name: 'Code review' }, []).max_usd).toBe(5);
+  });
 });
 
 describe('rtErrs', () => {

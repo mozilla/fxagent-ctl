@@ -79,7 +79,7 @@ jq -cn --argjson b "$base" --argjson x "$prl" '$b + $x | del(.repos)' > "$tmp/r.
 check "a pr-label routine is saved with the pr defaults, its repo, and no schedule" '{"authors":["dependabot[bot]"],"blender_login":"mozilla-blender[bot]","label":"agent-help","repo":"mozilla/two","sweep_min":5}|["mozilla/two"]|null|[]|null' \
   "$(python3 -I "$here/routine.py" validate "$tmp/r.json" second --profile "$tmp/open.json" --index "$tmp/index.json" --bot-env "$tmp/bot.env" | jq -c '"\(.pr | tojson)|\(.repos | tojson)|\(.schedule)"' -r)|$(python3 -I "$here/routine.py" next "$tmp/r.json" | jq -Rsc 'split("\n") | map(select(. != ""))')|$(python3 -I "$here/routine.py" due "$tmp/r.json" 1792414800)"
 check "an unknown field" "colour: is not a routine field" "$(v secret priv.json '{"colour":"red"}')"
-check "a bad template" "template: must be one of code-review, ux-review, perf-review, security-review, blank, investigate, pr-review" "$(v secret priv.json '{"template":"x"}')"
+check "a bad template" "template: must be one of code-review, ux-review, perf-review, security-review, qa-explore, blank, investigate, pr-review" "$(v secret priv.json '{"template":"x"}')"
 check "an empty prompt" "prompt: The prompt is empty" "$(v secret priv.json '{"prompt":"  "}')"
 check "no repos" "repos: Pick at least one of this team's repos" "$(v secret priv.json '{"repos":[]}')"
 for b in '-x' 'a..b' 'a b'; do
@@ -141,11 +141,22 @@ jq -c '.schedule = "daily 02:30"' "$tmp/r.json" > "$tmp/gap.json"
 check "a time in the DST gap runs once that day, at the first valid minute after the gap (D15)" "2027-03-13T02:30:00-05:00 2027-03-14T03:00:00-04:00 2027-03-15T02:30:00-04:00" \
   "$(python3 -I "$here/routine.py" next "$tmp/gap.json" --from 1804914000 | tr '\n' ' ' | sed 's/ $//')"
 
-# The built-in templates: four, and the security review is locked to report.
-check "routine templates lists four templates, and security-review is locked to report" "code-review perf-review security-review ux-review|report|report" \
+# The built-in templates: five, and the security review is locked to report.
+check "routine templates lists five templates, and security-review is locked to report" "code-review perf-review qa-explore security-review ux-review|report|report" \
   "$(python3 -I "$here/routine.py" templates | jq -r '[.[].template] | join(" ")')|$(python3 -I "$here/routine.py" templates | jq -r '.[] | select(.template == "security-review") | "\(.mode)|\(.locked_mode)"')"
-check "each template has a prompt and a skip flag" "4" "$(python3 -I "$here/routine.py" templates | jq '[.[] | select((.prompt | length) > 100 and (.skip_no_commits | type) == "boolean")] | length')"
-check "each template has a one-sentence about for the form's start cards" "4" "$(python3 -I "$here/routine.py" templates | jq '[.[] | select((.about // "") | length > 40 and length < 240 and endswith("."))] | length')"
+check "each template has a prompt and a skip flag" "5" "$(python3 -I "$here/routine.py" templates | jq '[.[] | select((.prompt | length) > 100 and (.skip_no_commits | type) == "boolean")] | length')"
+check "each template has a one-sentence about for the form's start cards" "5" "$(python3 -I "$here/routine.py" templates | jq '[.[] | select((.about // "") | length > 40 and length < 240 and endswith("."))] | length')"
+
+qa() { python3 -I "$here/routine.py" templates | jq -r '.[] | select(.template == "qa-explore") | '"$1"; }
+check "qa-explore: report mode, runs with no new commits, and its cost limit is a number, at most the host's ceiling" "report|false|number|true|true" \
+  "$(qa '"\(.mode)|\(.skip_no_commits)|\(.max_usd | type)|\(.max_usd == 10)"')|$(FXA_LLM_RUN_CAP_USD=4 qa '.max_usd == 4')"
+check "the qa-explore prompt leaves a team about 800 of the 4096 bytes for its own part" "yes" \
+  "$([ "$(qa .prompt | LC_ALL=C wc -c)" -lt 3300 ] && echo yes || echo no)"
+echo '{"mozilla/secret":{"start":null,"head":"1111111111111111111111111111111111111111"}}' > "$tmp/heads.json"
+rule() { jq -cn --argjson b "$base" --argjson x "$1" '$b + $x' > "$tmp/r.json"
+  python3 -I "$here/routine.py" prompt "$tmp/r.json" "$tmp/heads.json" secret abcdef012345 | sed '/^<routine-/,$d' | grep -c 'the word SECURITY in capitals'; }
+check "the host's SECURITY rule is above the team's text for qa-explore in report mode, and nowhere else" "1|0|0" \
+  "$(rule '{"template":"qa-explore"}')|$(rule '{"template":"qa-explore","mode":"tickets"}')|$(rule '{}')"
 
 # The CRUD commands, with the real store and the team profile stubbed.
 SANDBOX_ROOT="$(cd "$here/.." && pwd)" FXA_GCE_PROJECT="" FXA_TEAMS_URI="" SESSION_DIR="$tmp/sessions" FXA_TEAMS_DIR="$tmp/teams"

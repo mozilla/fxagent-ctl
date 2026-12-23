@@ -1502,6 +1502,11 @@ routine_done() {
     rm -f "$f.diff"
     # The reason marks a held report, so History and the last result say where to read it.
     [ "$post" = true ] || [ -n "$reason" ] || [ -n "$nochan" ] || reason="kept off Slack: it may hold personal data or a secret"
+    # A QA run's security finding is not public before its fix. The host's rule in the prompt (SECURITY_RULE) asks for the word.
+    if [ "$post" = true ] && jq -e '(.cfg // "{}") | fromjson | .template == "qa-explore" and .mode == "report"' <<< "$r" >/dev/null 2>&1 \
+        && LC_ALL=C grep -aqE '(^|[^A-Za-z0-9])SECURITY([^A-Za-z0-9]|$)' "$rf"; then
+      post=false; [ -n "$nochan" ] || reason="kept off Slack: it holds a security finding"
+    fi
   fi
   # A routine in tickets mode: its findings become tickets in the team's Jira project for a person to triage, and the
   # report that is kept and posted holds only their keys. A failed filing keeps the agent's report in History, off
