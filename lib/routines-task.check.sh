@@ -60,6 +60,9 @@ check "two callers at once: the second, whose read saw the run claimed, is refus
 r4="$(run pyfxa claimed security-review)"
 task pyfxa agent-rt12 --routine-run "$r4" >/dev/null 2>&1
 check "a security review is narrowed: watch_narrow 1 and memory off" "1|off" "$(jq -r '"\(.watch_narrow)|\(.memory)"' "$tmp/agent-rt12.json")"
+rq="$(run pyfxa claimed qa-explore)"
+task pyfxa agent-rt16 --routine-run "$rq" >/dev/null 2>&1
+check "a QA run is narrowed: watch_narrow 1, and it keeps the team memory" "1|" "$(jq -r '"\(.watch_narrow)|\(.memory // "")"' "$tmp/agent-rt16.json")"
 r5="$(run pyfxa claimed)"
 check "a session that cannot start ends its run failed" "failed|the session could not start|none" \
   "$(task pyfxa agent-rt13 --routine-run "$r5" --runtime nope >/dev/null 2>&1; db_value "SELECT state || '|' || reason FROM routine_runs WHERE id = $r5;")|$(none agent-rt13)"

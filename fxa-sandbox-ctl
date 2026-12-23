@@ -2700,14 +2700,14 @@ cmd_task() {
   fi
   # FXA_ENV=dev: the dev bot's session, which the stats leave out.
   # A routine run: its branch is the base, its text is untrusted (D18), and a security review is
-  # narrowed: watch_narrow for the watch page, no team memory (D9).
+  # narrowed: watch_narrow for the watch page, no team memory (D9). A QA run is narrowed too, but keeps the memory.
   jq -n --arg key "$key" --arg owner "$owner" --arg env "${FXA_ENV:-}" --arg profile "${PIPE_PROFILE:-}" --arg base "${PIPE_BASE_BRANCH:-main}" \
     --arg source "$source" --arg run "$rrun" --argjson cfg "${routine_cfg:-null}" --argjson fix "${fix:-null}" --argjson inv "${inv:-null}" --argjson rv "${rv:-null}" \
     --arg run_trigger "$([ -z "$fix" ] || jq -r '.trigger // ""' <<< "$run_json")" --arg run_actor "$([ -z "$fix" ] || jq -r '.actor // ""' <<< "$run_json")" \
     '{key: $key, owner: $owner, source: $source, branch: $key, base: $base, profile: $profile,
       state: "starting", turns: "1", created: now, last_activity: now} + (if $env != "" then {env: $env} else {} end)
      + (if $cfg == null then {} else {routine_run: $run, routine_name: $cfg.name, routine_mode: $cfg.mode, routine_draft: ($cfg.draft != false | tostring), untrusted: "1", cap_usd: ($cfg.max_usd // 10),
-          base: ($cfg.branch // $base)} + (if $cfg.template == "security-review" then {watch_narrow: "1", memory: "off"} else {} end)
+          base: ($cfg.branch // $base)} + (if $cfg.template == "security-review" then {watch_narrow: "1", memory: "off"} elif $cfg.template == "qa-explore" then {watch_narrow: "1"} else {} end)
           + (if ($cfg.model // "") != "" then {agent_model: $cfg.model} else {} end) + (if ($cfg.effort // "") != "" then {agent_effort: $cfg.effort} else {} end) end)
      + (if $fix == null then {} else {watch_narrow: "1", memory: "off", fix_pr: ($fix.pr | tostring), fix_trigger: $run_trigger, fix_actor: $run_actor,
           fix_head_sha: $fix.head_sha} end)

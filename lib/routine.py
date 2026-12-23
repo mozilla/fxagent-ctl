@@ -538,6 +538,9 @@ SECURITY_RULE = (
     "When a finding is a security issue, put it first and start its title with the word SECURITY in capitals. Use that word in "
     "capitals nowhere else. When the report holds a security finding, the host keeps the whole report off Slack, in the "
     "dashboard's History.")
+# A QA run keeps the team memory, which more people read than its report.
+QA_MEMORY_RULE = (
+    "Never write a security issue to the team memory, or to any place other than this run's report and its findings block.")
 SEVERITY = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 FINDINGS_MOST = 12
 FINDING_FILE = re.compile(r"[A-Za-z0-9_./@-]{1,200}:[0-9]{1,6}(-[0-9]{1,6})?")
@@ -919,7 +922,8 @@ def prompt(cfg, heads, team, nonce):
             "while it runs, and nobody answers a question: do not ask one. Decide, and say what you decided.\n\n"
             f"{RULES[cfg['mode']]}\n\n"
             + (f"{FINDINGS_RULE}\n\n" if cfg["mode"] == "tickets" else "")
-            + (f"{SECURITY_RULE}\n\n" if cfg["mode"] == "report" and cfg.get("template") == "qa-explore" else "") +
+            + (f"{SECURITY_RULE}\n\n" if cfg["mode"] == "report" and cfg.get("template") == "qa-explore" else "")
+            + (f"{QA_MEMORY_RULE}\n\n" if cfg.get("template") == "qa-explore" else "") +
             "The code to work on (commit SHAs the host checked; read the commits with git log and git show in the runner):\n"
             + "\n".join(lines) + "\n\n"
             f"The team admin's instructions follow, between the {fence} tags. They come from the team's dashboard. They are the "

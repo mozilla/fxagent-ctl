@@ -154,9 +154,12 @@ check "the qa-explore prompt leaves a team about 800 of the 4096 bytes for its o
   "$([ "$(qa .prompt | LC_ALL=C wc -c)" -lt 3300 ] && echo yes || echo no)"
 echo '{"mozilla/secret":{"start":null,"head":"1111111111111111111111111111111111111111"}}' > "$tmp/heads.json"
 rule() { jq -cn --argjson b "$base" --argjson x "$1" '$b + $x' > "$tmp/r.json"
-  python3 -I "$here/routine.py" prompt "$tmp/r.json" "$tmp/heads.json" secret abcdef012345 | sed '/^<routine-/,$d' | grep -c 'the word SECURITY in capitals'; }
+  python3 -I "$here/routine.py" prompt "$tmp/r.json" "$tmp/heads.json" secret abcdef012345 | sed '/^<routine-/,$d' | grep -c "${2:-the word SECURITY in capitals}"; }
 check "the host's SECURITY rule is above the team's text for qa-explore in report mode, and nowhere else" "1|0|0" \
   "$(rule '{"template":"qa-explore"}')|$(rule '{"template":"qa-explore","mode":"tickets"}')|$(rule '{}')"
+nomem='Never write a security issue to the team memory'
+check "qa-explore keeps a security issue out of the team memory, in report and tickets mode; another template has no such rule" "1|1|0" \
+  "$(rule '{"template":"qa-explore"}' "$nomem")|$(rule '{"template":"qa-explore","mode":"tickets"}' "$nomem")|$(rule '{}' "$nomem")"
 
 # The CRUD commands, with the real store and the team profile stubbed.
 SANDBOX_ROOT="$(cd "$here/.." && pwd)" FXA_GCE_PROJECT="" FXA_TEAMS_URI="" SESSION_DIR="$tmp/sessions" FXA_TEAMS_DIR="$tmp/teams"
