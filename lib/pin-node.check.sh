@@ -35,7 +35,7 @@ rm -f "$r/.nvmrc" "$tmp/node.log"; g -C "$r" rm -q --cached .nvmrc; g -C "$r" co
 FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH=agent-y FXA_PIN_UNTRUSTED=1 _gce_pin_runner_tree r1 "$tmp" > /dev/null 2>&1; rc=$?
 check "a tree with no .nvmrc pins and installs no Node" "0|none" "$rc|$(cat "$tmp/node.log" 2>/dev/null || echo none)"
 # The browsers: installed by the published package when the pin's Playwright is not the image's, before the firewall.
-eval "$(sed -n '/^_gce_pin_browsers() {/,/^}/p' "$here/agent.sh")"
+eval "$(sed -n '/^_playwright_v_sh() {/,/^}/p;/^_gce_pin_browsers() {/,/^}/p' "$here/agent.sh")"
 mkdir -p "$tmp/bin" "$r/node_modules/playwright-core"
 printf '#!/bin/sh\necho "$PWD $*" >> %s/npx.log\n[ -z "${NPX_FAIL:-}" ] || { echo "Error: no route"; exit 1; }\n' "$tmp" > "$tmp/bin/npx"
 printf '#!/bin/sh\nshift; exec "$@"\n' > "$tmp/bin/timeout"; chmod +x "$tmp"/bin/*; : > "$tmp/env.sh"

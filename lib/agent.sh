@@ -606,6 +606,15 @@ sudo -u agent git -C ${at} rev-parse HEAD" 2> >(grep -v 'unable to resolve' >&2)
   printf 'BASE=%s\n' "$sha" >> "${LOG_DIR}/${name}.meta"
 }
 
+# _playwright_v_sh <tree>   Shell that sets v to the Playwright version in the tree's lockfile, or to nothing.
+_playwright_v_sh() {
+  cat <<SH
+v="\$(sed -n '/^"playwright-core@npm:/,/^\$/s/^  version: //p' $1/yarn.lock 2>/dev/null | head -1)"
+[ -n "\$v" ] || v="\$(jq -r '.packages["node_modules/playwright-core"].version // empty' $1/package-lock.json 2>/dev/null)"
+[[ "\$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+\$ ]] || v=""
+SH
+}
+
 # _gce_pin_browsers <name> <path>   Before the egress firewall: when the pin's Playwright is not the image's, install its browsers.
 # Chromium downloads from storage.googleapis.com, which holds anyone's bucket, so the agent's allowlist cannot open it.
 # This runs the published playwright-core, never the tree's code: a PR head chooses only the version.
@@ -613,9 +622,8 @@ _gce_pin_browsers() {
   local name="$1" at="$2"
   [[ "$at" =~ ^/[a-z0-9/-]+$ ]] || { echo "ERROR: refusing to install browsers: the tree path is not plain." >&2; return 1; }
   vm_exec "$name" sudo -u agent -H bash -c "
-    v=\"\$(sed -n '/^\"playwright-core@npm:/,/^\$/s/^  version: //p' ${at}/yarn.lock 2>/dev/null | head -1)\"
-    [ -n \"\$v\" ] || v=\"\$(jq -r '.packages[\"node_modules/playwright-core\"].version // empty' ${at}/package-lock.json 2>/dev/null)\"
-    [[ \"\$v\" =~ ^[0-9]+\.[0-9]+\.[0-9]+\$ ]] || exit 0
+    $(_playwright_v_sh "$at")
+    [ -n \"\$v\" ] || exit 0
     [ \"\$v\" != \"\$(jq -r .version ${at}/node_modules/playwright-core/package.json 2>/dev/null)\" ] || exit 0
     echo \"Playwright \$v is not the image's; installing its browsers...\" >&2
     cd /tmp && source /etc/agent-env.sh && timeout 240 npx -y --ignore-scripts playwright-core@\$v install chromium firefox > /tmp/fxa-pin-browsers.log 2>&1 \\

@@ -191,6 +191,7 @@ check "with the team credential stored, an active queue with full rights is vali
 unset -f curl github_app_jwt gcloud
 
 # The checks a test runs on the runner, from the loaded team.
+eval "$(sed -n '/^_playwright_v_sh() {/,/^}/p' "$root/lib/agent.sh")"
 probe() { ( PIPE_PROFILE=pt PIPE_REPOS=("example/w /home/agent/w work main" "mozilla/fxa /home/agent/fxa dep"); PIPE_STACK_DIR=/home/agent/fxa
   PIPE_EGRESS_EXTRA="static.crates.io"; PIPE_TEAM_SKILLS="fxa-stack"; PIPE_BOOT_SCRIPT=pt; _teams_probe_script ); }
 check "the test checks each repo, the boot, the stack, each approved host, a blocked host and each skill" "2|1|1|1|1|1" \
@@ -201,6 +202,9 @@ check "the probe script is valid shell, and a host it did not approve counts as 
   "$(probe | bash -n; echo $?)"
 check "a second work repo, which a session clones only when it picks it, is not probed at boot" "1|0|1" \
   "$( ( PIPE_REPOS=("mozilla/fxa /home/agent/fxa work" "mozilla/docs /home/agent/docs work master" "mozilla/ref /home/agent/ref ref"); _teams_probe_script ) | grep -c "repo mozilla/fxa ")|$( ( PIPE_REPOS=("mozilla/fxa /home/agent/fxa work" "mozilla/docs /home/agent/docs work master" "mozilla/ref /home/agent/ref ref"); _teams_probe_script ) | grep -c "repo mozilla/docs ")|$( ( PIPE_REPOS=("mozilla/fxa /home/agent/fxa work" "mozilla/docs /home/agent/docs work master" "mozilla/ref /home/agent/ref ref"); _teams_probe_script ) | grep -c "repo mozilla/ref ")"
+
+check "each tree gets a browser check, a team with no profile repos gets one for /workspace, and a team with no stack gets no stack check" "2|1|0" \
+  "$(probe | grep -c 'Firefox and Chromium start')|$( ( PIPE_REPOS=(); _teams_probe_script ) | grep -c 'Playwright of /workspace')|$( ( PIPE_NO_STACK=1; _teams_probe_script ) | grep -c ':9000')"
 
 # Secrets the dashboard sets: only names the record uses, written as the writer account, value on stdin.
 teams_create "$(rec sx Sx ', "secrets": { "jira": "fxa-team-sx--jira", "runtime": [ { "secret": "fxa-team-sx--db", "path": "/home/agent/sx/.env" } ] }')" >/dev/null 2>&1 \
@@ -239,6 +243,21 @@ printf '#!/bin/bash\n[ "$3" = stop ] && exit 1; exit 0\n' > "$tmp/sd2"; mkdir -p
 out="$( (set -euo pipefail; SCRIPT_DIR="$tmp/sd2d"; _session_try_wait() { _TRY_LAST=turn_end; return 0; }; _session_sh() { echo "ok   x"; }; worktree_branch_for() { echo "$1"; }; teams_test ts1) 2>&1)"
 check "a failed stop still prints the result, says so, and records the pass" "1|1|7" \
   "$(grep -c 'the stop of agent-tst.* failed' <<< "$out")|$(grep -c 'passed: team ts1' <<< "$out")|$(cat "$FXA_TEAMS_DIR/ts1.tested" 2>/dev/null)"
+# A launch step that only warned fails the test, though the agent answered and every probe passed.
+echo 7 > "$FXA_TEAMS_DIR/ts1.gen"; mkdir -p "$tmp/sl"
+out="$( (SCRIPT_DIR="$tmp/sd"; SESSION_DIR="$tmp/sl"; _session_try_wait() { echo '  WARN: /workspace has no browsers' > "$SESSION_DIR/$2.log"; _TRY_LAST=turn_end; return 0; }; _session_sh() { echo "ok   x"; }; worktree_branch_for() { echo "$1"; }; teams_test ts1; echo "rc=$?") 2>&1)"
+check "a warning in the launch log fails the test and names the step" "1|rc=1" "$(grep -c '^FAIL launch step: /workspace has no browsers' <<< "$out")|$(tail -1 <<< "$out")"
+# The nightly run: active teams only, no iOS Mac, on the GCE image, one alert call per team.
+nd="$tmp/nd"; mkdir -p "$nd"
+echo '{"status":"active"}' > "$nd/a1.json"; echo '{"status":"active"}' > "$nd/a2.json"; echo '{"status":"draft"}' > "$nd/d1.json"
+echo '{"status":"active","runner":{"ios":true}}' > "$nd/i1.json"; echo '{"teams":{}}' > "$nd/index.json"
+check "the nightly run tests each active team on the image, and alerts only for the failed one" "0 a1 none|1 a2 none: the runner; the stack" \
+  "$( (FXA_TEAMS_DIR="$nd"; teams_test() { echo "$FXA_FC_NAMES" > "$nd/fc"; [ "$1" = a1 ] || { printf 'FAIL the runner\nok   x\nFAIL the stack\n'; return 1; }; }
+      _alert() { local m="${3#*team }"; echo "$2 ${m%% *} $(cat "$nd/fc")$([ "$2" = 1 ] && echo ": ${3#*; }" | sed 's/;/; /g')"; }; teams_nightly) | paste -sd'|' -)"
+mkdir -p "$tmp/sn"; printf '#!/bin/bash\necho "$*" >> "%s/ncalls"\n' "$tmp" > "$tmp/sn/fxa-sandbox-ctl"; chmod +x "$tmp/sn/fxa-sandbox-ctl"
+nm() { ( SCRIPT_DIR="$tmp/sn" SESSION_DIR="$tmp/sn"; date() { case "$1" in (+%F) echo 2026-01-02 ;; (+%H) echo "$h" ;; esac; }; h="$1" FXA_ENV="${2:-}"; teams_nightly_maybe; wait ); }
+nm 13; nm 02 dev; nm 02; nm 02
+check "the nightly run starts once a day at 02:00, and never from the dev bot" "--backend gce profile nightly" "$(cat "$tmp/ncalls")"
 # A runner that does not start ends with the final line, so the dashboard shows failed, not never run.
 mkdir -p "$tmp/sdf"; printf '#!/bin/bash\nexit 1\n' > "$tmp/sdf/fxa-sandbox-ctl"; chmod +x "$tmp/sdf/fxa-sandbox-ctl"
 out="$( (SCRIPT_DIR="$tmp/sdf"; teams_test ts1; echo "rc=$?") 2>&1)"

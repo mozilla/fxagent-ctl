@@ -3685,7 +3685,7 @@ cmd_session() {
     desktop) _session_key "${2:-}" && session_desktop "$2" "${3:-}" ;;
     tunnel) _session_key "${2:-}" && session_tunnel "$2" "${3:-}" ;;
     # The alerts ride on the bot's sweep; their lines go to stderr, as the bot reads "paused" lines.
-    idle-sweep) session_idle_sweep; alerts_maybe >&2 || true; db_backup >&2 || true; session_backup >&2 || true; memory_pull_maybe >&2 || true; memory_digest_maybe >&2 || true ;;
+    idle-sweep) session_idle_sweep; alerts_maybe >&2 || true; teams_nightly_maybe >&2 || true; db_backup >&2 || true; session_backup >&2 || true; memory_pull_maybe >&2 || true; memory_digest_maybe >&2 || true ;;
     backup) session_backup --now && echo "backed up the session folder" ;;
     prune) session_prune ;;
     try) shift; session_try "$@" ;;
@@ -3839,6 +3839,7 @@ main() {
                   people-migrate) [ -n "${2:-}" ] || { echo "usage: profile people-migrate <name>" >&2; return 1; }; teams_people_migrate "$2" ;;
                   audit) [ -n "${2:-}" ] || { echo "usage: profile audit <name>" >&2; return 1; }; teams_audit "$2" ;;
                   test) [ -n "${2:-}" ] || { echo "usage: profile test <name>" >&2; return 1; }; teams_test "$2" ;;
+                  nightly) teams_nightly ;;
                   # The value on stdin, never in argv: printf '%s' "$value" | profile secret-set <name> <secret>
                   secret-set) [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: profile secret-set <name> <secret> < value" >&2; return 1; }; teams_secret_set "$2" "$3" ;;
                   secrets) [ -n "${2:-}" ] || { echo "usage: profile secrets <name>" >&2; return 1; }; teams_secret_status "$2" ;;

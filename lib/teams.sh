@@ -419,7 +419,7 @@ _teams_runner_keys() {
 # _teams_probe_script   The checks a test runs on the runner as agent, from the loaded team; one
 # "ok <what>" or "FAIL <what>" line each. Every value went through the loader's checks.
 _teams_probe_script() {
-  local row s p r b h k work=""
+  local row s p r b h k work="" trees=""
   echo 'r() { if eval "$2" >/dev/null 2>&1; then echo "ok   $1"; else echo "FAIL $1"; fi; }'
   echo 'wait_for() { local i; for i in $(seq "$1"); do eval "$2" >/dev/null 2>&1 && return 0; sleep 5; done; return 1; }'
   for row in ${PIPE_REPOS[@]+"${PIPE_REPOS[@]}"}; do
@@ -427,13 +427,21 @@ _teams_probe_script() {
     # Only the first work repo is there at boot; a session clones another work repo when it picks it.
     if [ "$r" = work ]; then [ -z "$work" ] || continue; work=1; fi
     echo "r 'repo ${s} is checked out at ${p}' 'git -C ${p} rev-parse --verify HEAD'"
+    trees="${trees} ${p}"
   done
   if [ -n "${PIPE_BOOT_SCRIPT:-}" ] || [ -n "${PIPE_SETUP_TOOLS:-}${PIPE_SETUP_INSTALL:-}${PIPE_SETUP_QUALITY:-}" ] || [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-}/boot.sh" ]; then
-    echo "wait_for 360 '[ -f /run/fxa-profile/ready ] || [ -f /run/fxa-profile/failed ]'; r 'the boot script finished ready' '[ -f /run/fxa-profile/ready ]'"
+    echo "wait_for 360 '[ -f /run/fxa-profile/ready ] || [ -f /run/fxa-profile/failed ]'; r \"the boot script finished ready\$(sed 's/^/: /;1q' /run/fxa-profile/failed 2>/dev/null | cut -c1-200)\" '[ -f /run/fxa-profile/ready ]'"
   fi
   # The recipe's quality command, as the team's own test: what the team's work needs, past the boot.
   [ -z "${PIPE_SETUP_QUALITY:-}" ] || echo "r 'the quality command of the setup passes' 'source /etc/agent-env.sh; cd /workspace && timeout 900 bash /etc/fxa-team-setup/quality'"
-  [ -n "${PIPE_STACK_DIR:-}" ] && echo "wait_for 84 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'; r 'the FxA stack answers on :9000' 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'"
+  [ "${PIPE_NO_STACK:-}" = 1 ] || echo "wait_for 84 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'; r 'the FxA stack answers on :9000' 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'"
+  # Each tree with Playwright: its own version starts both browsers, from a copy outside the tree.
+  for p in ${trees:-/workspace}; do
+    b="source /etc/agent-env.sh; $(_playwright_v_sh "$p")
+[ -n \"\$v\" ] || exit 0
+cd \"\$(mktemp -d)\" && npm i --silent --no-audit --no-fund --ignore-scripts playwright-core@\$v && timeout 120 node -e '(async () => { for (const n of [\"firefox\", \"chromium\"]) await (await require(\"playwright-core\")[n].launch()).close(); })().catch((e) => { console.error(e.message); process.exit(1); })'"
+    echo "r 'Firefox and Chromium start for the Playwright of ${p}, if it has one' 'echo $(printf '%s' "$b" | base64 | tr -d '\n') | base64 -d | bash'"
+  done
   # The team's own test (profiles/<team>/test.sh): what the team's work needs, past the boot.
   local t="${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-}/test.sh"
   [ -z "${PIPE_PROFILE:-}" ] || [ ! -f "$t" ] || echo "r 'the team test (profiles/${PIPE_PROFILE}/test.sh) passes' 'echo $(base64 < "$t" | tr -d '\n') | base64 -d | timeout 900 bash'"
@@ -455,15 +463,18 @@ teams_test() {
   echo 'This is a test boot of the team. Reply with the one word: ready. Change nothing and run nothing.' > "$f"
   echo "== ${name} at generation ${gen}: booting ${key} (a few minutes)"
   # A team with a stack gets it started, so the probe's stack check has something to find.
-  local stack=""; stack="$( (pipeline_load "$name" >/dev/null 2>&1 && [ -n "${PIPE_STACK_DIR:-}" ] && echo 1) || true)"
-  if ! FXA_SESSION_STACK="$stack" "$ctl" --backend gce --pipeline "$name" task --source slack --id "$key" --owner U-DRYRUN --prompt-file "$f" >/dev/null 2>&1; then
-    rm -f "$f"; echo "FAIL the runner did not start; see ${SESSION_DIR}/${key}.log"; echo "failed: team ${name} stays as it is"; return 1
+  local stack=""; stack="$( (pipeline_load "$name" >/dev/null 2>&1 && [ "${PIPE_NO_STACK:-}" != 1 ] && echo 1) || true)"
+  if ! FXA_SESSION_STACK="$stack" "$ctl" --backend gce --pipeline "$name" task --source slack --id "$key" --owner U-DRYRUN --prompt-file "$f" >/dev/null 2>"$f.err"; then
+    echo "FAIL the runner did not start: $(grep -m1 ERROR "$f.err" | cut -c1-200); see ${SESSION_DIR}/${key}.log"; rm -f "$f" "$f.err"; echo "failed: team ${name} stays as it is"; return 1
   fi
-  rm -f "$f"
+  rm -f "$f" "$f.err"
   # A Stop sends TERM: stop the runner too, so a stopped test leaves nothing up.
   trap '"$ctl" --backend gce stop "$key" >/dev/null 2>&1; echo "== stopped ${key}: the test was stopped"; echo "failed: team ${name} stays as it is (the test was stopped)"; exit 143' TERM
   if FXA_TRY_TURN_SECONDS="${FXA_TEAMS_TEST_SECONDS:-1200}" _session_try_wait "$ctl" "$key" && [ "${_TRY_LAST:-}" != error ]; then
     echo "ok   the runner booted and the agent answered"
+    # A launch step that failed only warns, so the boot goes on without what it installs.
+    out="$(sed -n 's/^ *WARN: /FAIL launch step: /p' "${SESSION_DIR}/${key}.log" 2>/dev/null | cut -c1-200)" || true
+    [ -z "$out" ] || { printf '%s\n' "$out"; rc=1; }
     # A failed probe ssh fails the test here; under set -e it would end the command and leave the runner up.
     out="$( ( pipeline_load "$name" >/dev/null 2>&1 && _session_sh "$(worktree_branch_for "$key")" "$(_teams_probe_script)" ) 2>&1)" || true
     printf '%s\n' "$out" | grep -E '^(ok|FAIL) ' || true
@@ -477,6 +488,28 @@ teams_test() {
   if [ "$rc" = 0 ]; then printf '%s\n' "$gen" > "${FXA_TEAMS_DIR}/${name}.tested"; echo "passed: team ${name} may be activated at generation ${gen}"
   else echo "failed: team ${name} stays as it is"; fi
   return $rc
+}
+
+# teams_nightly   Test-launch each active team on its GCE image, one at a time, and raise an alert for each that fails.
+# The Firecracker snapshot follows FxA main by itself; the image does not, so the pipeline's runners break first.
+teams_nightly() {
+  local f name log rc
+  export FXA_FC_NAMES=none
+  for f in "${FXA_TEAMS_DIR}"/*.json; do
+    name="$(basename "$f" .json)"; log="${FXA_TEAMS_DIR}/${name}.nightly.log"
+    # An iOS team's launch rents a Mac.
+    jq -e '.status == "active" and .runner.ios != true' "$f" >/dev/null 2>&1 || continue
+    rc=0; ( teams_test "$name" ) > "$log" 2>&1 || rc=1
+    _alert nightly_launch "$rc" "the nightly test launch of team ${name} failed; $(sed -n 's/^FAIL //p' "$log" | paste -sd';' - | cut -c1-400)"
+  done
+}
+
+# teams_nightly_maybe   Once a day from 02:00 New York, on live only, detached: the bot's sweep must not wait for it.
+teams_nightly_maybe() {
+  local stamp="${SESSION_DIR}/.nightly-at" day; day="$(TZ=America/New_York date +%F)"
+  [ "${FXA_ENV:-}" != dev ] && [ "$(TZ=America/New_York date +%H)" = 02 ] && [ "$(cat "$stamp" 2>/dev/null)" != "$day" ] || return 0
+  echo "$day" > "$stamp"
+  nohup "${SCRIPT_DIR}/fxa-sandbox-ctl" --backend gce profile nightly > /dev/null 2>&1 < /dev/null &
 }
 
 # teams_status <name> <draft|active|disabled>

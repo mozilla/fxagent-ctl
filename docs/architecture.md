@@ -338,6 +338,7 @@ migrations (`_finish_check_migrations`).
 | MCP gateway | `infra/mcp-gateway/gateway.py` |
 | Store | `lib/db.sh`, `lib/db/*.sql`, `lib/fxadb.py` |
 | Errors and alerts | `lib/errors.sh`, `lib/alerts.sh` |
+| Nightly test launch of each team, on the GCE image | `teams_nightly` in `lib/teams.sh` |
 | Cost and run telemetry, BigQuery export | `lib/telemetry.sh`, `lib/bq-export.sh` |
 | Team memory | `lib/memory.sh` |
 | Dashboard feeds | `lib/snapshot.sh`, `dashboard/` |
