@@ -14,11 +14,17 @@ export const RT_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 export const RT_DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const RT_MODES: [string, string, string][] = [
   ['report', 'Report', 'A summary in Slack and History. Changes no code.'],
-  ['tickets', 'Jira tickets', "Files each finding as a ticket in the team's Jira project, for a person to triage, at most 5 new tickets a run. A finding already in a ticket is not filed again. Changes no code."],
+  ['tickets', 'Jira tickets', "Files each finding as a ticket in the team's Jira project, for a person to triage, up to a limit that you set. A finding already in a ticket is not filed again. Changes no code."],
   ['pr', 'Draft PR', 'Opens a draft PR with the fixes. Nothing merges by itself.'],
   ['pr+notes', 'Draft PR with notes', 'The draft PR, plus every finding it did not fix, in the PR description.'],
 ];
-export const RT_FIELDS = ['template', 'name', 'prompt', 'schedule', 'zone', 'repos', 'branch', 'watch', 'channel', 'mode', 'draft', 'pr_ticket', 'max_usd', 'runtime', 'model', 'effort', 'skip_no_commits', 'pr_repo', 'pr_authors', 'pr_label', 'pr_mention', 'pr', 'jira_label', 'jira', 'review_repo', 'review', 'on'];
+// A copy of the server's default (ROUTINE_TICKETS_MOST), for a routine that sets no limit.
+export const RT_TICKETS_MOST = 5;
+export const rtFiles = (d: J) => {
+  const n = Number(d.tickets_most ?? RT_TICKETS_MOST);
+  return `files at most ${n} new Jira ticket${n === 1 ? '' : 's'}`;
+};
+export const RT_FIELDS = ['template', 'name', 'prompt', 'schedule', 'zone', 'repos', 'branch', 'watch', 'channel', 'mode', 'draft', 'pr_ticket', 'tickets_most', 'max_usd', 'runtime', 'model', 'effort', 'skip_no_commits', 'pr_repo', 'pr_authors', 'pr_label', 'pr_mention', 'pr', 'jira_label', 'jira', 'review_repo', 'review', 'on'];
 // A copy of the server's models and efforts; '' is the host's default.
 export const RT_MODELS: [string, string][] = [['', 'Default (Opus 5.6)'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']];
 export const RT_EFFORTS: [string, string][] = [['', 'Default (Medium)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
@@ -35,7 +41,7 @@ export const RT_ZONES: [string, string][] = [
   ['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Los_Angeles', 'Pacific'],
   ['UTC', 'UTC'], ['Europe/London', 'UK'], ['Europe/Berlin', 'Central Europe'], ['Asia/Kolkata', 'India'], ['Asia/Tokyo', 'Japan'], ['Australia/Sydney', 'Sydney'],
 ];
-export type Start = { template: string; name: string; about?: string; mode?: string; locked_mode?: string; skip_no_commits?: boolean; max_usd?: number; prompt?: string; on?: string };
+export type Start = { template: string; name: string; about?: string; mode?: string; locked_mode?: string; skip_no_commits?: boolean; max_usd?: number; tickets_most?: number; prompt?: string; on?: string };
 export const RT_BLANK: Start = { template: 'blank', name: 'Write your own', about: 'Start with an empty prompt, for a task the other starts do not cover.', mode: 'report', skip_no_commits: true, prompt: '' };
 // The dependency PR start (on='pr-label'): no schedule and no prompt; a red PR that asks for help starts each run.
 export const RT_DEPFIX: Start = { template: 'depfix', on: 'pr-label', name: 'Fix dependency PRs', about: 'When a red Dependabot or BLEnder PR asks for help, pushes one fix commit to its branch and posts in Slack.', mode: 'pr' };
@@ -93,12 +99,13 @@ export function rtRoutine(d: J): J {
   if (d.watch && !d.repos.includes(d.watch)) r.watch = d.watch;
   if (d.env) r.env = d.env;
   if (d.pr_ticket && (d.mode === 'pr' || d.mode === 'pr+notes')) r.pr_ticket = true;
+  if (d.mode === 'tickets' && d.tickets_most != null) r.tickets_most = Number(d.tickets_most);
   // The form does not show report_as yet: an edit keeps it.
   if (d.report_as) r.report_as = d.report_as;
   return r;
 }
-// A new draft from a start: its prompt and result, and the team's repo when it has only one.
-export function rtFromTpl(x: Start, repos: J[]): J {
+// A new draft from a start: its prompt and result, and the team's repo when it has only one. jira: the team has a Jira project.
+export function rtFromTpl(x: Start, repos: J[], jira = false): J {
   const d = rtDraft(), work = repos.filter((r) => r.role === 'work');
   if (x.on === 'pr-label') return { ...d, template: 'blank', on: 'pr-label', name: 'Dependency fixes', prompt: '', mode: 'pr', max_usd: 10,
     pr_repo: work.length === 1 ? work[0].slug : '', pr_authors: 'dependabot[bot]', pr_label: 'agent-help', pr_mention: '' };
@@ -106,7 +113,8 @@ export function rtFromTpl(x: Start, repos: J[]): J {
     repos: work.length === 1 ? [work[0].slug] : [], jira_label: 'ai-investigate' };
   if (x.on === 'pr-comment') return { ...d, template: 'pr-review', on: 'pr-comment', name: 'PR reviews', prompt: '', mode: 'report', max_usd: 5,
     review_repo: work.length === 1 ? work[0].slug : '' };
-  return { ...d, template: x.template, name: x.template === 'blank' ? '' : x.name, prompt: x.prompt ?? '', mode: x.locked_mode || x.mode || 'report',
+  return { ...d, template: x.template, name: x.template === 'blank' ? '' : x.name, prompt: x.prompt ?? '', mode: x.locked_mode || (x.mode === 'tickets' && !jira ? '' : x.mode) || 'report',
+    ...(x.tickets_most ? { tickets_most: x.tickets_most } : {}),
     skip_no_commits: x.skip_no_commits !== false, repos: repos.length === 1 ? [repos[0].slug] : [], max_usd: x.max_usd ?? 5 };
 }
 // The pr block's errors go to the field they name.

@@ -80,6 +80,15 @@ check "a pr-label routine is saved with the pr defaults, its repo, and no schedu
   "$(python3 -I "$here/routine.py" validate "$tmp/r.json" second --profile "$tmp/open.json" --index "$tmp/index.json" --bot-env "$tmp/bot.env" | jq -c '"\(.pr | tojson)|\(.repos | tojson)|\(.schedule)"' -r)|$(python3 -I "$here/routine.py" next "$tmp/r.json" | jq -Rsc 'split("\n") | map(select(. != ""))')|$(python3 -I "$here/routine.py" due "$tmp/r.json" 1792414800)"
 check "an unknown field" "colour: is not a routine field" "$(v secret priv.json '{"colour":"red"}')"
 check "a bad template" "template: must be one of code-review, ux-review, perf-review, security-review, qa-explore, blank, investigate, pr-review" "$(v secret priv.json '{"template":"x"}')"
+for n in 0 11 2.5 true '"3"' null; do
+  x='{"mode":"tickets","tickets_most":'"$n"'}'
+  check "tickets_most ${n} is refused" "tickets_most: Use a whole number from 1 to 10" "$(v secret priv.json "$x")"
+done
+saved() { jq -cn --argjson b "$base" --argjson x "$1" '$b + $x' > "$tmp/r.json"
+  python3 -I "$here/routine.py" validate "$tmp/r.json" secret --profile "$tmp/priv.json" --index "$tmp/index.json" --bot-env "$tmp/bot.env" | jq -c .tickets_most; }
+check "tickets_most 1 and 10 are saved, and an old routine gets no such field" "1|10|null" \
+  "$(saved '{"mode":"tickets","tickets_most":1}')|$(saved '{"mode":"tickets","tickets_most":10}')|$(saved '{"mode":"tickets"}')"
+check "tickets_most in report mode is refused" "tickets_most: Only a routine that files Jira tickets has a limit on them" "$(v secret priv.json '{"tickets_most":3}')"
 check "an empty prompt" "prompt: The prompt is empty" "$(v secret priv.json '{"prompt":"  "}')"
 check "no repos" "repos: Pick at least one of this team's repos" "$(v secret priv.json '{"repos":[]}')"
 for b in '-x' 'a..b' 'a b'; do
@@ -148,8 +157,8 @@ check "each template has a prompt and a skip flag" "5" "$(python3 -I "$here/rout
 check "each template has a one-sentence about for the form's start cards" "5" "$(python3 -I "$here/routine.py" templates | jq '[.[] | select((.about // "") | length > 40 and length < 240 and endswith("."))] | length')"
 
 qa() { python3 -I "$here/routine.py" templates | jq -r '.[] | select(.template == "qa-explore") | '"$1"; }
-check "qa-explore: report mode, runs with no new commits, and its cost limit is a number, at most the host's ceiling" "report|false|number|true|true" \
-  "$(qa '"\(.mode)|\(.skip_no_commits)|\(.max_usd | type)|\(.max_usd == 10)"')|$(FXA_LLM_RUN_CAP_USD=4 qa '.max_usd == 4')"
+check "qa-explore: at most 5 tickets, runs with no new commits, and its cost limit is a number, at most the host's ceiling" "tickets|false|number|true|5|true" \
+  "$(qa '"\(.mode)|\(.skip_no_commits)|\(.max_usd | type)|\(.max_usd == 10)|\(.tickets_most)"')|$(FXA_LLM_RUN_CAP_USD=4 qa '.max_usd == 4')"
 check "the qa-explore prompt leaves a team about 800 of the 4096 bytes for its own part" "yes" \
   "$([ "$(qa .prompt | LC_ALL=C wc -c)" -lt 3300 ] && echo yes || echo no)"
 echo '{"mozilla/secret":{"start":null,"head":"1111111111111111111111111111111111111111"}}' > "$tmp/heads.json"

@@ -1062,7 +1062,7 @@ def team_access(profile, access, records=None):
         return {"open": active and a.get("open") is True, "users": len(a.get("users") or []) if active else 0,
                 "listed": len(a.get("users") or []), "channels": len(a.get("channels") or []),
                 "jira": sorted(set(a.get("jira_prefixes") or []) | ({rec["jira"]} if rec.get("jira") else set())),
-                "record": True, "status": rec.get("status") or "draft"}
+                "jira_project": bool(rec.get("jira")), "record": True, "status": rec.get("status") or "draft"}
     if access is None:
         return None
     return {"open": "built-in" if profile == "fxa" else profile in access["open"],

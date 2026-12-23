@@ -40,7 +40,7 @@ TEMPLATES = ("code-review", "ux-review", "perf-review", "security-review", "qa-e
 MODES = ("report", "tickets", "pr", "pr+notes")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KEYS = {"name", "template", "prompt", "schedule", "zone", "repos", "branch", "channel", "mode", "max_usd",
-        "skip_no_commits", "env", "on", "pr", "draft", "watch", "model", "effort", "runtime", "jira", "report_as", "pr_ticket", "review"}
+        "skip_no_commits", "env", "on", "pr", "draft", "watch", "model", "effort", "runtime", "jira", "report_as", "pr_ticket", "review", "tickets_most"}
 # The routines that a request starts, not the clock: the host frame is their prompt.
 TRIGGERED = ("pr-label", "jira-label", "pr-comment")
 # Unset: the host's model and the CLI's default effort. Each model needs a price in the LLM proxy.
@@ -365,6 +365,13 @@ def check(r, team, profile, index, env, count):
         bad.append("pr_ticket: Only a routine that opens a PR can file a ticket for it")
     elif r.get("pr_ticket") and profile.get("secret"):
         bad.append("pr_ticket: This team's tickets are secret, so a routine does not file them")
+    # tickets_most: the new tickets of one run (lib/routines.sh ROUTINE_TICKETS_MOST when unset).
+    if "tickets_most" in r:
+        n = r["tickets_most"]
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 10:
+            bad.append("tickets_most: Use a whole number from 1 to 10")
+        elif mode != "tickets":
+            bad.append("tickets_most: Only a routine that files Jira tickets has a limit on them")
     if r.get("env", "live") not in ("live", "dev"):
         bad.append("env: must be live or dev")
     # message: the report itself is the channel post, as a person's daily report is; the run's details go in its thread.
@@ -495,7 +502,7 @@ def budget(caps_path, spend_path, now):
 
 
 def templates(folder):
-    """Each templates/routines/<name>.md: its header (name, mode, skip_no_commits, locked_mode, max_usd) and prompt.
+    """Each templates/routines/<name>.md: its header (name, mode, skip_no_commits, locked_mode, max_usd, tickets_most) and prompt.
     max_usd is at most the host's ceiling, so a start never fills in a limit that the validator refuses."""
     out = []
     for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
@@ -506,7 +513,7 @@ def templates(folder):
         t = {"template": f[:-3], "prompt": prompt.strip()}
         for line in head.splitlines():
             k, _, v = line.partition(": ")
-            t[k] = v == "true" if k == "skip_no_commits" else min(float(v), ceiling()) if k == "max_usd" else v
+            t[k] = v == "true" if k == "skip_no_commits" else min(float(v), ceiling()) if k == "max_usd" else int(v) if k == "tickets_most" else v
         out.append(t)
     return out
 
@@ -531,8 +538,21 @@ FINDINGS_RULE = (
     "a list of objects with severity (CRITICAL, HIGH, MEDIUM or LOW), title (at most 120 characters), file (path:line), "
     "symbol (the function or method that holds it), impact, fix and confidence (high, medium or low). For a security "
     "finding, also give cwe (CWE-<n>) and attack (who reaches it and how, from the entry point to the line). Give an empty "
-    "list when you found nothing. The host files each finding as a Jira ticket and shows only the ticket keys, so outside "
+    "list when you found nothing. ")
+FINDINGS_OUTSIDE = (
+    "The host files each finding as a Jira ticket and shows only the ticket keys, so outside "
     "the block give only counts and the files you did not review, with no finding details.")
+FINDINGS_ONCE = (
+    "Give one finding for each cause: when two problems have the same cause, put them in one finding. When you have a Jira tool, "
+    "search the team's Jira project before you list a finding, open and closed tickets, by screen, symptom and cause. When a "
+    "ticket covers the same cause, still list the finding and set duplicate_of to its key. Only read Jira.")
+# A QA run's ticket needs the steps, and its security findings get no ticket: the host cannot restrict one.
+QA_FINDINGS_RULE = (
+    "Each finding also has steps (the shortest steps or script that repeat it from a clean start, in full, one step a line), "
+    "expected, actual, who (who is affected) and security (true or false). Give cwe and attack only when security is true. When you "
+    "do not know the cause, file is the code of the screen or route where the bug shows. The host files each finding as a Jira "
+    "ticket, but not a security finding. Outside the block, write the rest of the report that the instructions ask for, and do not "
+    "repeat the details of a finding in the block. Only the dashboard's History shows the full report.")
 # routine_done (lib/routines.sh) keeps a report with this word off Slack, so the word is the host's rule, not the admin's.
 SECURITY_RULE = (
     "When a finding is a security issue, put it first and start its title with the word SECURITY in capitals. Use that word in "
@@ -546,10 +566,10 @@ FINDINGS_MOST = 12
 FINDING_FILE = re.compile(r"[A-Za-z0-9_./@-]{1,200}:[0-9]{1,6}(-[0-9]{1,6})?")
 
 
-def findings(text, security=True):
+def findings(text, security=True, no_file=None):
     """The report's last fxa-findings block as the findings to file: MEDIUM and above (for a security review, a MEDIUM only
     when it names its attack path), at most FINDINGS_MOST, worst first. Each gets an id from its path, symbol and CWE (not
-    its line or wording, which change between runs). Returns (findings, how many the block listed). Raises ValueError when
+    its line or wording, which change between runs). no_file: a list that gets the severity of each one dropped for its file. Returns (findings, how many the block listed). Raises ValueError when
     there is no block or it is not a JSON list."""
     blocks = list(re.finditer(r"```fxa-findings[ \t]*\n(.*?)\n[ \t]*```", text or "", re.S))
     if not blocks:
@@ -560,33 +580,47 @@ def findings(text, security=True):
         raise ValueError("the fxa-findings block is not JSON") from None
     if not isinstance(items, list):
         raise ValueError("the fxa-findings block is not a list")
-    kept, seen = [], set()
+    kept, seen = [], {}
     for i in items:
         if not isinstance(i, dict):
             continue
         f = {k: " ".join(str(i.get(k) or "").split())[:n] for k, n in
              (("title", 120), ("file", 200), ("symbol", 120), ("cwe", 20), ("attack", 1500), ("impact", 1000), ("fix", 1000),
-              ("confidence", 10))}
+              ("confidence", 10), ("expected", 1000), ("actual", 1000), ("who", 300), ("duplicate_of", 30))}
+        # The steps keep their lines: a person follows them one by one.
+        f["steps"] = "\n".join(s.rstrip() for s in str(i.get("steps") or "").splitlines() if s.strip())[:4000]
+        f["security"] = str(i.get("security")).lower() == "true" or bool(f["cwe"] or f["attack"] or re.search(r"\bSECURITY\b", f["title"]))
         f["severity"] = str(i.get("severity") or "").upper()
-        if f["severity"] not in SEVERITY or not f["title"] or not FINDING_FILE.fullmatch(f["file"]):
+        if f["severity"] not in SEVERITY or not f["title"]:
+            continue
+        if not FINDING_FILE.fullmatch(f["file"]):
+            if no_file is not None and f["severity"] != "LOW":
+                no_file.append(f["severity"])
             continue
         if f["severity"] == "LOW" or (security and f["severity"] == "MEDIUM" and len(f["attack"]) < 20):
             continue
         what = f["symbol"].lower() or re.sub(r"[^a-z0-9]+", " ", f["title"].lower()).strip()
         f["id"] = "fxasr" + hashlib.sha256(f"{f['file'].rsplit(':', 1)[0]}|{what}|{f['cwe'].upper()}".encode()).hexdigest()[:10]
         if f["id"] not in seen:
-            seen.add(f["id"])
+            seen[f["id"]] = f
             kept.append(f)
+        elif f["security"]:
+            seen[f["id"]]["security"] = True
     kept.sort(key=lambda f: SEVERITY.index(f["severity"]))
     return kept[:FINDINGS_MOST], len(items)
 
 
-def finding_ticket(f, run, routine, span):
-    """A finding's ticket summary and description, one fact a line. The id line is what a later run searches for."""
+def finding_ticket(f, run, routine, span, qa=False):
+    """A finding's ticket summary and description, one fact a line. The id line is what a later run searches for.
+    qa: also the steps to repeat it, because the runner is deleted."""
     where = f"Where: {f['file']}" + (f" in {f['symbol']}" if f["symbol"] else "")
     lines = [f"Severity: {f['severity']} (confidence: {f['confidence'] or 'not given'})", where]
     lines += [f"Weakness: {f['cwe']}"] if f["cwe"] else []
     lines += ["", f"Attack: {f['attack']}"] if f["attack"] else []
+    if qa:
+        lines += [f"Who: {f['who']}"] if f["who"] else []
+        lines += ["", "Steps to repeat:", f["steps"] or "not given", "", f"Expected: {f['expected'] or 'not given'}",
+                  f"Actual: {f['actual'] or 'not given'}"]
     lines += ["", f"Impact: {f['impact'] or 'not given'}", "", f"Suggested fix: {f['fix'] or 'not given'}", "",
              f"Found by the routine \"{routine}\", run {run}, on {span}. An AI review wrote this: confirm it before you act.",
              f"Finding id: {f['id']}"]
@@ -921,7 +955,8 @@ def prompt(cfg, heads, team, nonce):
     return (f"This run was started on a schedule by the routine \"{cfg['name']}\" of team {team}. Nobody reads this conversation "
             "while it runs, and nobody answers a question: do not ask one. Decide, and say what you decided.\n\n"
             f"{RULES[cfg['mode']]}\n\n"
-            + (f"{FINDINGS_RULE}\n\n" if cfg["mode"] == "tickets" else "")
+            + (f"{FINDINGS_RULE}{QA_FINDINGS_RULE if cfg.get('template') == 'qa-explore' else FINDINGS_OUTSIDE}\n\n{FINDINGS_ONCE}\n\n"
+               if cfg["mode"] == "tickets" else "")
             + (f"{SECURITY_RULE}\n\n" if cfg["mode"] == "report" and cfg.get("template") == "qa-explore" else "")
             + (f"{QA_MEMORY_RULE}\n\n" if cfg.get("template") == "qa-explore" else "") +
             "The code to work on (commit SHAs the host checked; read the commits with git log and git show in the runner):\n"
@@ -1075,14 +1110,17 @@ def main(argv):
     # No block, or a block that is not a JSON list, fails: the report then stays as the
     # agent wrote it.
     if len(argv) >= 6 and argv[1] == "findings":
+        qa, no_file = argv[6:7] == ["qa-explore"], []
         try:
             with open(argv[2], encoding="utf-8", errors="replace") as fh:
-                kept, listed = findings(fh.read(), security=argv[6:7] in ([], ["security-review"]))
+                kept, listed = findings(fh.read(), security=argv[6:7] in ([], ["security-review"]), no_file=no_file)
         except (OSError, ValueError) as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
-        print(json.dumps({"listed": listed, "tickets": [{"id": f["id"], "severity": f["severity"], **finding_ticket(f, argv[3], argv[4], argv[5])}
-                                                         for f in kept]}))
+        # held: a QA run's security findings, which get no ticket. Only a QA run names what it did not file.
+        print(json.dumps({"listed": listed, "held": [f["severity"] for f in kept if qa and f["security"]], "no_file": no_file if qa else [],
+                          "tickets": [{"id": f["id"], "severity": f["severity"], "duplicate_of": f["duplicate_of"],
+                                       **finding_ticket(f, argv[3], argv[4], argv[5], qa)} for f in kept if not (qa and f["security"])]}))
         return 0
     # investigation <report file>: the cleaned block as JSON (the bash side checks its paths); exit 1 when it is not there.
     # investigate-render <report file> <key> <run> <repo> <Jira site> <paths file>: {comment, result}, paths one a line.

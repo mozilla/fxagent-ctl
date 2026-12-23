@@ -116,4 +116,64 @@ check "with no Jira project, a security review keeps its report in History, off 
 run3="$(db_value "INSERT INTO routine_runs (routine_id, period, state, session, started_at, config) VALUES ($rr, 'p3', 'started', 'agent-sec003', 1, json($(db_q "$(jq -c '. + {channel: "C0OWN00", mode: "report"}' <<< "$cfg")"))); SELECT last_insert_rowid();")"
 check "a security review in report mode keeps its report and files nothing" "1|1" \
   "$(routine_done "$run3" --state report --session agent-sec003 --report-file "$tmp/report.md" >/dev/null; db_value "SELECT count(*) FROM routine_runs WHERE id = $run3 AND report LIKE '%Refresh grant%';")|$(grep -c '^POST /rest/api/3/issue {' "$tmp/jira")"
+# tickets_most: the run's own config sets the limit.
+filed() { grep -c '^POST /rest/api/3/issue {' "$tmp/jira"; }
+created() { grep '^POST /rest/api/3/issue {' "$tmp/jira" | cut -d' ' -f3-; }
+python3 - "$tmp/four.md" <<'PY'
+import json, sys
+f = [{"severity": s, "title": f"Finding {s}", "file": f"a/f{i}.js:{i + 1}", "symbol": f"s{i}", "attack": "an attacker sends a crafted request"}
+     for i, s in enumerate(["MEDIUM", "HIGH", "MEDIUM", "CRITICAL"])]
+open(sys.argv[1], "w").write("```fxa-findings\n" + json.dumps(f) + "\n```\n")
+PY
+: > "$tmp/jira"
+out="$(_routine_file_findings 9 "$tmp/four.md" "$(jq -c '.tickets_most = 2' <<< "$cfg")")"
+check "a limit of 2 with 4 findings files the 2 worst and counts the rest" "2|[CRITICAL] Finding CRITICAL,[HIGH] Finding HIGH|1" \
+  "$(filed)|$(created | jq -r .fields.summary | paste -sd, -)|$(grep -c '^Not filed: 2 more finding(s) over the cap of 2 new tickets a run (2 MEDIUM)' <<< "$out")"
+
+# duplicate_of: a ticket that the run found for the same cause. _jira_rest prints the status code of the lookup.
+_jira_rest() { echo "LOOKUP $1 $2" >> "$tmp/jira"; case "$2" in (*/FXA-7\?*) printf 200 ;; (*/FXA-404\?*) printf 404; return 22 ;; (*) printf 000; return 28 ;; esac; }
+dup() { # dup <key>   filed|lookups|comments|the finding's line
+  python3 - "$tmp/d.md" "$1" <<'PY'
+import json, sys
+f = [{"severity": "HIGH", "title": "Dup", "file": "a/b.js:3", "symbol": "s", "attack": "an attacker sends a crafted request", "duplicate_of": sys.argv[2]}]
+open(sys.argv[1], "w").write("```fxa-findings\n" + json.dumps(f) + "\n```\n")
+PY
+  local o; : > "$tmp/jira"; o="$(_routine_file_findings 9 "$tmp/d.md" "$cfg")"
+  echo "$(filed)|$(grep -c '^LOOKUP' "$tmp/jira")|$(grep -c '/comment' "$tmp/jira")|$(sed -n 2p <<< "$o")"; }
+new="Filed FXA-51 (HIGH): https://jira.example.com/browse/FXA-51"
+check "a duplicate of a person's ticket is not filed, and that ticket gets no comment" "0|1|0|Already filed: FXA-7 (HIGH), found by the run: https://jira.example.com/browse/FXA-7" "$(dup FXA-7)"
+check "a duplicate_of in another project is ignored, with no lookup" "1|0|0|$new" "$(dup PAY-7)"
+check "a duplicate_of that is not a key is ignored, with no lookup" "1|0|0|$new" "$(dup 'FXA-7/../x')"
+check "a duplicate_of that names no ticket is ignored" "1|1|0|$new" "$(dup FXA-404)"
+check "a failed lookup files nothing for that finding and says so" "0|1|0|Not filed: a HIGH finding (the Jira lookup of FXA-8 failed)" "$(dup FXA-8)"
+
+# A QA run: the ticket has the steps; a security finding and one with no file get none; History has the whole report.
+cat > "$tmp/qa.md" <<EOF
+COVERAGE: sign in, 14 combinations.
+${fence}fxa-findings
+[{"severity": "HIGH", "title": "Back shows a blank page", "file": "a/page.tsx:9", "symbol": "Page", "steps": "1. Sign in\n2. Press Back", "expected": "the form", "actual": "a blank page", "who": "all new users", "security": false},
+ {"severity": "HIGH", "title": "LEAKY codes", "file": "a/codes.ts:4", "symbol": "codes", "security": true},
+ {"severity": "MEDIUM", "title": "SECURITY: WEAKY check", "file": "a/check.ts:4", "symbol": "check"},
+ {"severity": "MEDIUM", "title": "NOFILE bug", "file": "somewhere"},
+ {"severity": "LOW", "title": "LOWLY typo", "file": "a/b.ts:1"}]
+${fence}
+EOF
+qcfg="$(jq -c '.template = "qa-explore" | .channel = "C0OWN00"' <<< "$cfg")"
+qrun="$(db_value "INSERT INTO routine_runs (routine_id, period, state, session, started_at, config) VALUES ($rr, 'p4', 'started', 'agent-qa0001', 1, json($(db_q "$qcfg"))); SELECT last_insert_rowid();")"
+: > "$tmp/jira"; a="$(routine_done "$qrun" --state report --session agent-qa0001 --report-file "$tmp/qa.md")"
+said="$(jq -r .report <<< "$a")"; kept="$(db_value "SELECT report FROM routine_runs WHERE id = $qrun;")"
+check "a QA ticket has who, the steps in lines, expected and actual" "Who: all new users|Steps to repeat:|1. Sign in|2. Press Back|Expected: the form|Actual: a blank page" \
+  "$(created | jq -r '.fields.description.content[].content[0].text' | grep -E '^(Who|Steps|[12]\.|Expected|Actual)' | paste -sd'|' -)"
+check "a QA run files no ticket for a security finding, or one with no file, and counts both" "1|1|1" \
+  "$(filed)|$(grep -c '^2 security findings (HIGH, MEDIUM) were not filed: a team admin can read them in the dashboard History.$' <<< "$said")|$(grep -c '^Not filed: 1 finding(s) with no valid file and line (MEDIUM)' <<< "$said")"
+check "the posted text has no detail of the findings, and Jira gets none of a security finding" "true|0|0" \
+  "$(jq -r .post <<< "$a")|$(grep -cE 'LEAKY|WEAKY|NOFILE|LOWLY|COVERAGE|Back shows|codes.ts|fxa-findings' <<< "$said")|$(grep -cE 'LEAKY|WEAKY|codes.ts' "$tmp/jira")"
+check "History keeps the summary, then the full report" "1|1|1|1" \
+  "$(head -1 <<< "$kept" | grep -c '^Sec: 4 finding(s) for tickets (5 listed)')|$(grep -c 'COVERAGE: sign in' <<< "$kept")|$(grep -c 'LEAKY codes' <<< "$kept")|$(grep -c 'LOWLY typo' <<< "$kept")"
+asks() { # asks <template>   the prompt asks for steps|counts only|duplicates
+  jq -c --arg t "$1" '.template = $t' "$tmp/cfg.json" > "$tmp/qc.json"; python3 "$here/routine.py" prompt "$tmp/qc.json" "$tmp/heads.json" fxa-private abcdef012345 > "$tmp/p"
+  echo "$(grep -c 'Each finding also has steps' "$tmp/p")|$(grep -c 'give only counts' "$tmp/p")|$(grep -c 'set duplicate_of' "$tmp/p")"; }
+check "only qa-explore is asked for steps and a full report; every tickets run looks for duplicates" "1|0|1 0|1|1" "$(asks qa-explore) $(asks security-review)"
+check "another template's ticket has no steps, even when the block gives them" "0" \
+  "$(python3 "$here/routine.py" findings "$tmp/qa.md" 1 R x code-review | jq -r '.tickets[].description' | grep -cE '^(Who|Steps|Expected|Actual)')"
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

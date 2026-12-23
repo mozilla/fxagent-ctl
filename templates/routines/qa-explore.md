@@ -1,7 +1,8 @@
 ---
-about: Uses your running app as a tester would, looks for bugs that the scripted tests miss, and reports each one with steps to repeat it. Fill in the team part first.
+about: Uses your running app as a tester would, looks for bugs that the scripted tests miss, and files or reports each one with steps to repeat it. Fill in the team part first.
 name: QA exploration
-mode: report
+mode: tickets
+tickets_most: 5
 skip_no_commits: false
 max_usd: 10
 ---

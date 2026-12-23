@@ -75,7 +75,7 @@ check("an unreadable bot env: access null, the error set, no nobody rule, no orp
 # A team record's own rules (the teams index), as counts: active or not, never a Slack user ID.
 recs = {"rusty": {"status": "active", "jira": "RUST", "access": {"users": ["U0EEEE666", "U0FFFF777"], "channels": ["C0RUSTY1"], "jira_prefixes": ["RS"]}},
         "drafty": {"status": "draft", "access": {"open": True, "users": ["U0EEEE666"]}}}
-check("an active record: its users, channels and Jira keys", {"open": False, "users": 2, "listed": 2, "channels": 1, "jira": ["RS", "RUST"], "record": True, "status": "active"},
+check("an active record: its users, channels and Jira keys", {"open": False, "users": 2, "listed": 2, "channels": 1, "jira": ["RS", "RUST"], "jira_project": True, "record": True, "status": "active"},
       server.team_access("rusty", None, recs))
 check("a draft record is open to nobody, whatever it says", (False, 0, "draft"), tuple(server.team_access("drafty", None, recs)[k] for k in ("open", "users", "status")))
 check("a draft record still counts the people it lists, so its admin sees that they saved", 1, server.team_access("drafty", None, recs)["listed"])

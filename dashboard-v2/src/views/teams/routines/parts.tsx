@@ -3,7 +3,7 @@ import { sentence } from '../../../format';
 import type { J } from '../../../model/base';
 import type { Tone } from '../../../ui';
 import { cx, TONE } from '../../../ui/tone';
-import { type Chans, RT_VERB, rtChName, rtSched, rtZoneName } from './rt';
+import { type Chans, RT_VERB, rtChName, rtFiles, rtSched, rtZoneName } from './rt';
 
 // Each start's glyph: a tone and a stroke icon.
 const GLYPH: Record<string, [Tone | '', ReactNode]> = {
@@ -38,7 +38,7 @@ export function Says({ d, chName, chans }: { d: J; chName?: string; chans: Chans
     return <>When a person of this team with write access comments <Mono>@fxagent-app review</Mono> on a PR in <Mono>{d.review?.repo ?? 'its repo'}</Mono>, posts one review on the PR{d.channel ? <>, and posts in {rtChName(d.channel, chName, chans)}</> : ''}.</>;
   if (d.on === 'jira-label')
     return <>When a team admin adds <Mono>{d.jira?.label ?? 'ai-investigate'}</Mono> to a Jira ticket, investigates <Mono>{(d.repos ?? [])[0] ?? 'its repo'}</Mono>, comments on the ticket, and posts in {rtChName(d.channel, chName, chans)}.</>;
-  const mode = ({ report: 'reports', tickets: 'files Jira tickets', pr: 'opens a draft PR', 'pr+notes': 'opens a draft PR with notes' } as Record<string, string>)[d.mode] ?? d.mode;
+  const mode = ({ report: 'reports', tickets: rtFiles(d), pr: 'opens a draft PR', 'pr+notes': 'opens a draft PR with notes' } as Record<string, string>)[d.mode] ?? d.mode;
   const ch = d.channel ? rtChName(d.channel, chName, chans) : '';
   return (
     <>

@@ -143,6 +143,25 @@ describe('the draft and the routine', () => {
   });
 });
 
+describe('the most new tickets per run', () => {
+  const x = { template: 'qa-explore', name: 'QA exploration', prompt: 'p', mode: 'tickets', tickets_most: 5 }, repos = [{ slug: 'a/b', role: 'work' }] as never[];
+  it('a tickets start files tickets for a team with a Jira project, else it reports', () => {
+    expect(rt.rtRoutine(rt.rtFromTpl(x, repos, true))).toMatchObject({ mode: 'tickets', tickets_most: 5 });
+    const no = rt.rtRoutine(rt.rtFromTpl(x, repos));
+    expect(no.mode).toBe('report');
+    expect(no).not.toHaveProperty('tickets_most');
+  });
+  it('an edit of an old routine adds no limit, and another result drops it', () => {
+    const old = { ...sched, name: 'S', prompt: 'p', repos: ['a/b'], max_usd: 5, mode: 'tickets' };
+    expect(rt.rtRoutine(rt.rtDraft(old))).not.toHaveProperty('tickets_most');
+    expect(rt.rtRoutine(rt.rtDraft({ ...old, tickets_most: '3' })).tickets_most).toBe(3);
+    expect(rt.rtRoutine(rt.rtDraft({ ...old, tickets_most: 3, mode: 'pr' }))).not.toHaveProperty('tickets_most');
+  });
+  it('the sentence gives the number', () => {
+    expect([rt.rtFiles({}), rt.rtFiles({ tickets_most: 1 })]).toEqual(['files at most 5 new Jira tickets', 'files at most 1 new Jira ticket']);
+  });
+});
+
 describe('rtErrs', () => {
   it('equals v1 on the fields v1 knows', () => {
     const t = 'ERROR: name: Name is too long\nprompt: Prompt is empty\nname: second\nsomething else\nfoo: not a field';

@@ -7,7 +7,7 @@ import type { Ctl } from './index';
 import { Choices } from './List';
 import { Field, INPUT, Opt, bad } from './parts';
 import {
-  RT_DAY_NAMES, RT_DAYS, RT_LIMIT, RT_MODES, RT_PROMPT_MAX, RT_RUNTIMES, RT_ZONES, rtChName, rtCostHint, rtNextText, rtPicks, rtRoutine, rtSched, rtZoneName, textSize,
+  RT_DAY_NAMES, RT_DAYS, RT_LIMIT, RT_MODES, RT_PROMPT_MAX, RT_RUNTIMES, RT_TICKETS_MOST, RT_ZONES, rtChName, rtCostHint, rtFiles, rtNextText, rtPicks, rtRoutine, rtSched, rtZoneName, textSize,
 } from './rt';
 
 const H2 = ({ children }: { children: ReactNode }) => <h2 className="m-0 mb-s3 text-heading">{children}</h2>;
@@ -34,7 +34,7 @@ function Readback({ d, c }: { d: J; c: Ctl }) {
     return <><b>{d.name || 'This routine'}</b> runs when a team admin adds the <b>{String(d.jira_label).trim() || 'ai-investigate'}</b> label to a Jira ticket of this team. It reads <b>{d.repos.join(', ') || 'no repo yet'}</b>, posts one comment on the ticket, {ch ? <>posts in <b>{chn}</b></> : 'needs a channel for its results'}, and stops at <b>{usd(Number(d.max_usd))}</b> a run.</>;
   const pr = d.draft === false ? 'a regular PR' : 'a draft PR';
   const tk = d.pr_ticket ? ' and a Jira ticket that the PR closes' : '';
-  const mode = ({ report: 'reports', tickets: 'files Jira tickets', pr: `opens ${pr}${tk}`, 'pr+notes': `opens ${pr} with notes${tk}` } as Record<string, string>)[d.mode] ?? d.mode;
+  const mode = ({ report: 'reports', tickets: rtFiles(d), pr: `opens ${pr}${tk}`, 'pr+notes': `opens ${pr} with notes${tk}` } as Record<string, string>)[d.mode] ?? d.mode;
   return <><b>{d.name || 'This routine'}</b> runs <b>{rtSched(rtRoutine(d))} {rtZoneName(d.zone)}</b> on <b>{d.repos.join(', ') || 'no repo yet'}</b>{d.watch ? <>, for the new commits of <b>{d.watch}</b></> : ''}{d.skip_no_commits ? ', when there are new commits' : ''}. It {mode}{ch ? <>, posts in <b>{chn}</b>,</> : ', posts nothing in Slack (the results are in History),'} and stops at <b>{usd(Number(d.max_usd))}</b> a run.</>;
 }
 
@@ -219,6 +219,11 @@ export function Form({ c }: { c: Ctl }) {
                 })}
                 {e.mode && <p className="m-0 text-sub font-semibold text-warn" id="rt-mode-err">{e.mode}</p>}
               </fieldset>
+              {d.mode === 'tickets' && (
+                <Field id="rt-tickets_most" label="Most new tickets per run" err={e.tickets_most} hint="From 1 to 10, worst first. A later run files the rest, if they are still there.">
+                  <input {...inp('tickets_most')} value={d.tickets_most ?? RT_TICKETS_MOST} className={INPUT} type="number" min={1} max={10} step={1} />
+                </Field>
+              )}
               {(d.mode === 'pr' || d.mode === 'pr+notes') && (
                 <div className="flex flex-col gap-s1">
                   <label className="flex items-center gap-s2">

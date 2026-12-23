@@ -121,7 +121,7 @@ function Routines({ team }: { team: J }) {
     if (a === 'new') { setForm({ step: 1 }); setMsg(null); return head(); }
     if (a === 'tpl') {
       const x = rtStarts(tpls).find((s) => s.template === id) ?? RT_BLANK;
-      setForm({ step: 2, d: rtFromTpl(x, team.repos ?? []), errs: {} }); setMsg(null); return head();
+      setForm({ step: 2, d: rtFromTpl(x, team.repos ?? [], team.access?.jira_project === true), errs: {} }); setMsg(null); return head();
     }
     if (a === 'back') { setForm({ step: 1 }); return head(); }
     if (a === 'cancel') { setForm(null); return; }

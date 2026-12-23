@@ -1516,6 +1516,10 @@ routine_done() {
       && [[ "$(jq -r .state <<< "$r")" =~ ^(queued|claimed|started)$ ]]; then
     if filed="$(_routine_file_findings "$run" "$rf" "$(jq -r .cfg <<< "$r")" 2> "$f.err")" && [ -n "$filed" ]; then
       report="$filed"; post=true; reason=""
+      # A QA run's own report stays in History under the keys: a held, LOW or over-the-cap bug is written nowhere else.
+      if [ "$(jq -r '.cfg | fromjson | .template // ""' <<< "$r")" = qa-explore ]; then
+        report+=$'\n\nThe full report of the run (not in Slack):\n\n'"$(head -c 65536 "$rf")"
+      fi
     else
       filed=""; post=false; reason="tickets not filed: $(head -1 "$f.err" | sed 's/^ERROR: //' | cut -c1-200)"
     fi
@@ -1570,7 +1574,8 @@ routine_done() {
   [ -z "$fix" ] || add="$(db_value "SELECT heads->'fix' FROM routine_runs WHERE id = ${run};" \
     | jq -c --arg l "$(jq -r '.cfg | fromjson? | .pr.label // "agent-help"' <<< "$r")" '{fix: {pr, url, sha: .new_sha, why, label: $l}}' 2>/dev/null)" || add=""
   [ -n "$add" ] || add='{}'
-  [ -z "$filed" ] || add="$(jq -c --arg t "$report" '. + {report: $t}' <<< "$add")"
+  # The bot posts this text: the keys, never the full report that History keeps.
+  [ -z "$filed" ] || add="$(jq -c --arg t "$filed" '. + {report: $t}' <<< "$add")"
   [ -z "$inv" ] || add="$(jq -c --argjson v "$inv" --argjson p "$([ -n "$ires" ] && echo true || echo false)" '. + {investigate: {key: $v.key, url: $v.url, posted: $p}}' <<< "$add")"
   [ -z "$rres" ] || add="$(jq -c --arg t "$report" '. + {report: $t}' <<< "$add")"
   case "$n" in
@@ -1581,8 +1586,9 @@ routine_done() {
 }
 
 # _routine_file_findings <run> <report file> <routine config>   A tickets-mode routine's findings as tickets in the team's
-# Jira project, with no labels, at most ROUTINE_TICKETS_MOST new ones a run. A finding whose id is already in a ticket is
-# not filed again: an open ticket gets a comment.
+# Jira project, with no labels, at most the config's tickets_most new ones a run. A finding whose id is already in a
+# ticket is not filed again: an open ticket gets a comment. Nor is one whose duplicate_of names a ticket of the project,
+# which can be a person's, so it gets no comment.
 # Prints the report to keep and post: the ticket keys and severities, no finding details. Fails when the report has no
 # findings block, or there is no Jira login. ponytail: a create is not retried (it must not repeat), so a
 # failed one is only named in the report; the next run that finds it again files it.
@@ -1591,7 +1597,8 @@ ROUTINE_TICKETS_MOST=5
 # so the run row is still written in time.
 ROUTINE_FILE_BUDGET_S="${ROUTINE_FILE_BUDGET_S:-45}"
 _routine_file_findings() {
-  local run="$1" rf="$2" cfg="$3" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS
+  local run="$1" rf="$2" cfg="$3" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS most x
+  most="$(jq -r '.tickets_most // empty' <<< "$cfg")"; [[ "$most" =~ ^([1-9]|10)$ ]] || most="$ROUTINE_TICKETS_MOST"
   # Each key line ends in its link: no finding text is shown elsewhere, so the ticket is the way in.
   local browse="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse"
   [ -n "$p" ] || { echo "ERROR: the team has no Jira project" >&2; return 1; }
@@ -1621,8 +1628,17 @@ _routine_file_findings() {
       else out+=$'\n'"Found again: ${k} (${sev}), still open; the comment failed: ${browse}/${k}"; fi
       continue
     fi
+    # The ticket that the run found for the same cause. A key of another project, or of no ticket, does not count.
+    k="$(jq -r '.duplicate_of // ""' <<< "$tk")"
+    if [[ "$k" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && [ "${k%-*}" = "$p" ]; then
+      case "$(_jira_rest GET "/rest/api/3/issue/${k}?fields=summary" -o /dev/null -w '%{http_code}' || true)" in
+        200) out+=$'\n'"Already filed: ${k} (${sev}), found by the run: ${browse}/${k}"; continue ;;
+        404) ;;
+        *) out+=$'\n'"Not filed: a ${sev} finding (the Jira lookup of ${k} failed)"; continue ;;
+      esac
+    fi
     # Over the cap: counted in the summary; a later run files it if it is still there.
-    [ "$made" -lt "$ROUTINE_TICKETS_MOST" ] || { over+="${sev}"$'\n'; continue; }
+    [ "$made" -lt "$most" ] || { over+="${sev}"$'\n'; continue; }
     body="$(jq -c --arg p "$p" '{fields: {project: {key: $p}, issuetype: {name: "Bug"}, summary: .summary,
       description: {type: "doc", version: 1, content: [.description | split("\n")[] | select(length > 0) | {type: "paragraph", content: [{type: "text", text: .}]}]}}}' <<< "$tk")"
     k="$(_jira_rest_json POST /rest/api/3/issue "$body" | jq -r '.key // empty')" || k=""
@@ -1634,7 +1650,13 @@ _routine_file_findings() {
   done < <(jq -c '.tickets[]' <<< "$t")
   [ "$late" = 0 ] || out+=$'\n'"Not filed: ${late} more finding(s), Jira was too slow to file them all in time. A later run files them if they are still there."
   # The findings come worst first, so the counts keep that order.
-  [ -z "$over" ] || out+=$'\n'"Not filed: $(grep -c . <<< "$over") more finding(s) over the cap of ${ROUTINE_TICKETS_MOST} new tickets a run ($(uniq -c <<< "${over%$'\n'}" | awk '{printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2}')). A later run files them if they are still there."
+  [ -z "$over" ] || out+=$'\n'"Not filed: $(grep -c . <<< "$over") more finding(s) over the cap of ${most} new tickets a run ($(uniq -c <<< "${over%$'\n'}" | awk '{printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2}')). A later run files them if they are still there."
+  # Only a QA run has these two.
+  x="$(jq -r '.held | if length == 0 then "" elif length == 1 then "1 security finding (\(.[0])) was not filed: a team admin can read it in the dashboard History."
+    else "\(length) security findings (\(join(", "))) were not filed: a team admin can read them in the dashboard History." end' <<< "$t")"
+  [ -z "$x" ] || { out+=$'\n'"$x"; n=$((n + $(jq '.held | length' <<< "$t"))); }
+  x="$(jq -r '.no_file | if length == 0 then "" else "Not filed: \(length) finding(s) with no valid file and line (\(join(", "))). A team admin can read the report in the dashboard History." end' <<< "$t")"
+  [ -z "$x" ] || { out+=$'\n'"$x"; n=$((n + $(jq '.no_file | length' <<< "$t"))); }
   if [ "$n" = 0 ]; then printf '%s: no finding to file (%s listed, none MEDIUM or above).\n' "$name" "$listed"
   else printf '%s: %s finding(s) for tickets (%s listed).%s\n' "$name" "$n" "$listed" "$out"; fi
 }
