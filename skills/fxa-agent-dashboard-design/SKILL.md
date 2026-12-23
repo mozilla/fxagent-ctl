@@ -72,4 +72,4 @@ Do not use `/design-sync` for this. It is for the standalone claude.ai/design, w
 
 ## Ship
 
-Commit with a scoped message. Push only when the owner says "ship"; before that, ask which result the owner wants (local only, an ai-fixme ticket, or a PR). On "ship", follow `fxa-ctl-dev`: `ship.sh`. Ask "Promote now?", and on a yes run the promote in the background. After the promote, render the live views as `fxa-ctl-dev` shows.
+Commit with a scoped message. Push only when the owner says "ship"; before that, ask which result the owner wants (local only, an ai-fixme ticket, or a PR). On "ship", follow `fxa-ctl-dev`: `ship.sh`. The "ship" covers the promote: when the dev bot test passes, run it in the background. After the promote, render the live views as `fxa-ctl-dev` shows.

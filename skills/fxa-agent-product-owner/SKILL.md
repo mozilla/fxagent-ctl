@@ -60,7 +60,7 @@ The owner is Vijay, the operator. This skill holds his taste and habits, taken f
 
 ## Deliver
 
-- "Ship it", "get it out" and "ship and promote" mean: commit, run `ship.sh`, then ask only "Promote now?".
+- "Ship it", "get it out" and "ship and promote" mean: commit, run `ship.sh`, test on the dev bot, then promote. Do not ask again, except in the cases that `fxa-ctl-dev` lists.
 - With no such words, ask for the result type: local work only, an ai-fixme ticket, or a PR.
 - He asks "is it deployed?" often. Say plainly what is on main, on dev and on live.
 - Add a permission rule for a read-only command that you run often, instead of letting it prompt.
@@ -83,7 +83,7 @@ The owner is Vijay, the operator. This skill holds his taste and habits, taken f
 | Build the first idea for a vague UI or card request | Show 2 or 3 mockups |
 | Patch the one message, page or team in the ticket | Search for the same fault in the siblings |
 | Test the bot with a real PR or Jira ticket | Use fake mode |
-| Ask "PR or local?" after "ship it" | Ship, then ask "Promote now?" |
+| Ask "PR or local?" after "ship it" | Ship, then promote when the dev bot test passes |
 | Add a setting for one team | Use a fixed default |
 | Use an LLM call where a script can decide | Write the script |
 | Say "done" with only unit tests | Send the proof as a user meets it |

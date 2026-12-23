@@ -221,7 +221,9 @@ These two repos take no PR. When the tests pass and the person says to ship, `sh
    skips that check: use it only for a change the dev bot cannot exercise.
    A change to shared state (`lib/db/` migrations, the MCP gateway, the LLM proxy,
    secrets) reaches live data as soon as dev runs it: test it with `vm.sh test` first.
-   Ask the person "Promote now?" and run it yourself on their yes; do not hand them a `!` command.
+   The person's "ship it" covers the promote: run it yourself when the dev bot test passes, and do not
+   ask again. Stop and ask when a check fails, or when the result differs from what they approved.
+   Always ask first for a manager VM or root change, a team record, a secret, or a larger spend.
    Do not push while a promote runs: the promote refuses a main that moved. Commit follow-up work
    locally, then ship it in one batch after the promote.
    Run the promote from the main checkout (the shell's start folder), as exactly
