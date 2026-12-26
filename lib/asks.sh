@@ -73,7 +73,8 @@ session_asks() {
           # Refused only for the role or the words: a team admin's tap on a card can allow it.
           # A refusal is a result: || true, or pipefail ends the job with its lock held.
           # A release dry run writes nothing, so it runs for anyone who can steer; a real one always needs a tap.
-          if _ask_release_dry "$line"; then out="$(_ask_run _ask_one "$key" "$adm" "$who" "$line")"
+          # A reminder writes nothing outside the session, so it also runs for any turn.
+          if _ask_release_dry "$line" || [[ "$line" == remind\ * ]]; then out="$(_ask_run _ask_one "$key" "$adm" "$who" "$line")"
           elif [ "$adm" = 1 ] && asks_gate 1 "$who" "$line" >/dev/null 2>&1 && _asks_words "$key" "$turn" "$line"; then
             out="$(_ask_run _ask_one "$key" 1 "$who" "$line")"
           elif asks_gate 1 "$who" "$line" >/dev/null 2>&1; then out="$(_ask_run _asks_card "$key" "$who" "$line")"
@@ -83,7 +84,8 @@ session_asks() {
           '{at: now, key: $k, asked_by: $w, admin: ($adm == 1), ask: $a, result: $o}' >> "${SESSION_DIR}/${key}.host-actions.jsonl"
         _session_history_add "$key" action "Host: ${line}: ${out} (asked by ${who:-someone})"
         # The card already tells the thread; a note would start a turn that says it again.
-        [[ "$out" == waiting:* ]] || note="${note}- \`${line}\`: ${out}
+        # A stored reminder needs no turn either: the agent goes on, and the host note comes when it is due.
+        [[ "$out" == waiting:* ]] || [[ "$out" == "done: the host reminds"* ]] || note="${note}- \`${line}\`: ${out}
 "
       done < <(jq -r '.asks[]' <<< "$row")
     done < "${f}.run"
@@ -105,6 +107,7 @@ asks_gate() {
     merge|approve|auto-merge|automerge|enable-auto-merge)
       echo "refused: the host never merges, approves or turns on auto-merge. A person does that on GitHub."; return 1 ;;
     rerun-ci|request-review|ready|draft|comment|jira-comment|add-repo|investigate) ;;
+    remind) return 0 ;;
     release|smoke) local o; o="$(_ask_release_inputs "$3")" || { echo "$o"; return 1; }
       _ask_release_dry "$3" && return 0 ;;
     point) local o; o="$(_ask_point_inputs "$3")" || { echo "$o"; return 1; } ;;
@@ -169,6 +172,7 @@ _ask_one() {
   read -r action rest <<< "$4"
   case "$action" in
     add-repo) _ask_repo "$key" "${rest%% *}" ;;
+    remind) _ask_remind "$key" "$rest" ;;
     investigate) inv_ask "${rest%% *}" "$key" "$3" ;;
     release|smoke) _ask_release "$key" "$4" "$3" ;;
     point) _ask_point "$4" "$3" "$key" ;;
@@ -176,6 +180,55 @@ _ask_one() {
     jira-comment) _ask_jira_comment "$key" "${rest%% *}" ;;
     *) _ask_gh "$key" "$action" $rest ;;
   esac
+}
+
+_REMIND_MAX=5
+# _ask_remind <key> <in=<minutes> note=<text>>   Store a reminder for the session: 24 hours at most, 5 open.
+_ask_remind() {
+  local key="$1" f="${SESSION_DIR}/${1}.reminders.jsonl" mins note n=0
+  mins="$(sed -n 's/^in=\([0-9]\{1,4\}\) note=..*/\1/p' <<< "$2")"; note="$(sed -n 's/^in=[0-9]* note=//p' <<< "$2" | cut -c1-300)"
+  [ -n "$mins" ] && [ "$mins" -ge 1 ] && [ "$mins" -le 1440 ] && [ -n "$note" ] \
+    || { echo "refused: write 'remind in=<minutes, 1 to 1440> note=<what to do then>'."; return 1; }
+  [ ! -f "$f" ] || n="$(wc -l < "$f" | tr -d ' ')"
+  [ "$n" -lt "$_REMIND_MAX" ] || { echo "refused: this session already has ${_REMIND_MAX} open reminders."; return 1; }
+  jq -nc --arg n "$note" --argjson m "$mins" '{id: (now * 1000000 | floor | tostring), due: (now + $m * 60 | floor), note: $n}' >> "$f"
+  echo "done: the host reminds you in ${mins} minutes."
+}
+
+# reminders_due   One line for each reminder that is due: "remind <key> <id>". The bot decides where it goes.
+reminders_due() {
+  local f
+  for f in "$SESSION_DIR"/agent-*.reminders.jsonl; do
+    [ -f "$f" ] || continue
+    jq -r --arg k "$(basename "$f" .reminders.jsonl)" 'select(.due <= now) | "remind \($k) \(.id)"' "$f" 2>/dev/null || true
+  done
+}
+
+# reminder_fire <key> <id> [<to key>]   Take a reminder off the list. With a session to send to, it becomes a host
+# note there (the thread's current session); with none, its text is printed for the resume. Fails when it is gone.
+reminder_fire() {
+  local key="$1" id="$2" to="${3:-}" f="${SESSION_DIR}/${1}.reminders.jsonl" note text
+  note="$(jq -r --arg i "$id" 'select(.id == $i) | .note' "$f" 2>/dev/null | head -1)"
+  [ -n "$note" ] || return 1
+  # ponytail: no lock; a reminder stored in the same instant as this rewrite is lost. Use _session_lock if that shows.
+  jq -c --arg i "$id" 'select(.id != $i)' "$f" > "${f}.t" && mv "${f}.t" "$f"; [ -s "$f" ] || rm -f "$f"
+  # The note is the agent's own text: the turn it starts has the role host, which can never consent.
+  text="(Host: ${4:-a reminder that you set is due:} ${note} Do what it says now. Write to the thread only when a person needs the result.)"
+  if [ -n "$to" ]; then asks_role "$to" 0 host queued; printf '%s\n\n' "$text" >> "${SESSION_DIR}/${to}.queue"
+  else printf '%s\n' "$text"; fi
+}
+
+# reminder_pr <key> <PR URL> <what happened>   The bot saw a change on a PR: each reminder of the session that
+# names that PR fires now, with the change.
+reminder_pr() {
+  local key="$1" url="$2" what="$3" f="${SESSION_DIR}/${1}.reminders.jsonl" id
+  [[ "$url" =~ $_ASKS_PR_RE ]] || return 1
+  what="$(printf '%s' "$what" | tr -cd 'A-Za-z0-9 ,-' | cut -c1-120)"
+  [ -f "$f" ] || return 0
+  for id in $(jq -r --arg u "$url" --arg n "${BASH_REMATCH[2]}" \
+    'select((.note | contains($u + " ") or endswith($u)) or (.note | test("(#|PR |pull/)" + $n + "([^0-9]|$)"; "i"))) | .id' "$f"); do
+    reminder_fire "$key" "$id" "$key" "PR ${url}: ${what}. You set a reminder about it:"
+  done
 }
 
 # _ask_pr <key> [url]   The PR an ask is for: the URL given, else the session's one PR. It must be the

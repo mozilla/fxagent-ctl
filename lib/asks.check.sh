@@ -362,4 +362,31 @@ new; : > "$tmp/$k.queue"; : > "$tmp/polls"
   sleep() { :; }; session_smoke_watch "$k" 77 v1.349.4 )
 check "the smoke watcher sends the CircleCI link of this run once while it runs, then the result" "1|1|1" \
   "$(grep -c 'Watch them at https://app.circleci.com/pipelines/github/mozilla/fxa/8\.' "$tmp/$k.queue")|$(grep -c 'Watch them at' "$tmp/$k.queue")|$(grep -c 'ended: completed success' "$tmp/$k.queue")"
+# A reminder: anyone's turn can set one, the sweep names it when it is due, and it comes back as a host note.
+new; asks_role "$k" 0 Bo
+_ASKS_NO_JOB=1 asks_take "$k" '[{"type":"turn_end","asks":["remind in=30 note=check the smoke run of v1.353.0"]}]'; session_asks "$k"
+rf="$tmp/$k.reminders.jsonl"; now="$(date +%s)"
+check "a non-admin's reminder is stored with its due time, counts as a host action, and starts no turn" "1|1|check the smoke run of v1.353.0|1|no" \
+  "$(wc -l < "$rf" | tr -d ' ')|$(jq -r --argjson n "$now" 'if (.due - $n) >= 1795 and (.due - $n) <= 1805 then 1 else 0 end' "$rf")|$(jq -r .note "$rf")|$(session_get $k asks_n)|$([ -s "$tmp/$k.queue" ] && echo yes || echo no)"
+check "a reminder with no time, too long a time, or no note is refused" "refused|refused|refused|refused" \
+  "$(_ask_one "$k" 0 Bo 'remind note=x' | cut -d: -f1)|$(_ask_one "$k" 0 Bo 'remind in=0 note=x' | cut -d: -f1)|$(_ask_one "$k" 0 Bo 'remind in=1441 note=x' | cut -d: -f1)|$(_ask_one "$k" 0 Bo 'remind in=5' | cut -d: -f1)"
+for i in 2 3 4 5; do _ask_one "$k" 0 Bo "remind in=$i note=n$i" >/dev/null; done
+check "a session holds at most 5 open reminders" "refused|5" "$(_ask_one "$k" 0 Bo 'remind in=9 note=six' | cut -d: -f1)|$(wc -l < "$rf" | tr -d ' ')"
+check "no reminder is due before its time" "" "$(reminders_due)"
+jq -c 'if .note == "n3" then .due = 5 else . end' "$rf" > "$rf.t" && mv "$rf.t" "$rf"; rid="$(jq -r 'select(.note == "n3") | .id' "$rf")"
+check "the sweep names a due reminder by session and id" "remind $k $rid" "$(reminders_due)"
+printf '{"key":"agent-next","state":"active"}\n' > "$tmp/agent-next.json"
+reminder_fire "$k" "$rid" agent-next
+check "a fired reminder is a host note in the thread's current session, and it leaves the list" "1|host|4|" \
+  "$(grep -c 'a reminder that you set is due: n3' "$tmp/agent-next.queue")|$(session_get agent-next q_asker)|$(wc -l < "$rf" | tr -d ' ')|$(reminders_due)"
+rid="$(jq -r 'select(.note == "n2") | .id' "$rf")"
+check "with no session to send to, a fired reminder prints its note for the resume" "1|3|1" \
+  "$(reminder_fire "$k" "$rid" | grep -c 'is due: n2')|$(wc -l < "$rf" | tr -d ' ')|$(reminder_fire "$k" "$rid" >/dev/null; echo $?)"
+# A PR event fires the reminders that name that PR, before their time. Another PR's number is no match.
+new; rm -f "$rf"
+_ask_one "$k" 0 Bo 'remind in=600 note=check CI on PR 5 and tell Ana' >/dev/null; _ask_one "$k" 0 Bo 'remind in=600 note=look at https://github.com/mozilla/fxa/pull/55' >/dev/null
+reminder_pr "$k" https://github.com/mozilla/fxa/pull/5 'CI passed'
+check "a PR event fires the reminder that names the PR, with the event, and leaves the others" "1|1|pull/55" \
+  "$(grep -c 'PR https://github.com/mozilla/fxa/pull/5: CI passed. You set a reminder about it: check CI on PR 5 and tell Ana' "$tmp/$k.queue")|$(wc -l < "$rf" | tr -d ' ')|$(jq -r .note "$rf" | grep -o 'pull/55')"
+check "a PR event with an address that is no PR does nothing" "1|1" "$(reminder_pr "$k" 'https://evil.example/pull/55' x; echo $?)|$(wc -l < "$rf" | tr -d ' ')"
 exit $fail

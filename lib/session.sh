@@ -269,6 +269,8 @@ ${vline}
   and whether it ships or is read-only;
   'host: investigate <Jira key>' starts the team's investigation of that ticket in its own sandbox: the result
   goes on the ticket as a comment, and this thread gets a line when it posts. Do not watch or wait for it.
+  'host: remind in=<minutes> note=<what to do then>' makes the host wake you later (24 hours at most, 5 open):
+  write it each time you say that you will check something later, because you do not wake by yourself.
   With no URL the line is for this session's PR. The host checks who asked: it runs a line
   only when a team admin's own message names the action and the PR or repo, and any other
   line waits for a team admin's tap on a card, so write the line for anyone and let the

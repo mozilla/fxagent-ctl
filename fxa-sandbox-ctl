@@ -2716,6 +2716,8 @@ cmd_task() {
   _session_unlock .task-cap
   _session_db_sync "$key"
   [ -n "$resume_from" ] && session_set "$key" resume_from "$resume_from"
+  # The open reminders go with the work: the session that continues it gets them.
+  if [ -n "$resume_from" ] && [ -f "${SESSION_DIR}/${resume_from}.reminders.jsonl" ]; then mv "${SESSION_DIR}/${resume_from}.reminders.jsonl" "${SESSION_DIR}/${key}.reminders.jsonl"; fi
   # The resumed transcript holds what the earlier session read, so its taint carries over.
   [ -n "$resume_from" ] && [ "$(session_get "$resume_from" untrusted 2>/dev/null || true)" = 1 ] && session_set "$key" untrusted 1
   # A team admin's own words for the boot turn. A resume is a new key: it copies no earlier words.
@@ -3685,7 +3687,9 @@ cmd_session() {
     desktop) _session_key "${2:-}" && session_desktop "$2" "${3:-}" ;;
     tunnel) _session_key "${2:-}" && session_tunnel "$2" "${3:-}" ;;
     # The alerts ride on the bot's sweep; their lines go to stderr, as the bot reads "paused" lines.
-    idle-sweep) session_idle_sweep; alerts_maybe >&2 || true; teams_nightly_maybe >&2 || true; db_backup >&2 || true; session_backup >&2 || true; memory_pull_maybe >&2 || true; memory_digest_maybe >&2 || true ;;
+    reminder-fire) _session_key "${2:-}" && [[ "${3:-}" =~ ^[0-9]+$ ]] && { [ -z "${4:-}" ] || _session_key "$4"; } && reminder_fire "$2" "$3" "${4:-}" ;;
+    reminder-pr) _session_key "${2:-}" && [ -n "${4:-}" ] && reminder_pr "$2" "${3:-}" "$4" ;;
+    idle-sweep) session_idle_sweep; reminders_due; alerts_maybe >&2 || true; teams_nightly_maybe >&2 || true; db_backup >&2 || true; session_backup >&2 || true; memory_pull_maybe >&2 || true; memory_digest_maybe >&2 || true ;;
     backup) session_backup --now && echo "backed up the session folder" ;;
     prune) session_prune ;;
     try) shift; session_try "$@" ;;

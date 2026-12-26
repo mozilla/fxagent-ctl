@@ -306,6 +306,7 @@ case "$cmd" in
       copilot-comments) [ -n "${FAKE_COPILOT_AT:-}" ] || { echo '[]'; exit 0; }
         jq -nc '[{path: "packages/fxa-settings/src/index.tsx", line: 1, body: "Fake Copilot: this line needs a null check."}]' ;;
       history|review-comments) echo '[]' ;;
+      reminder-pr|reminder-fire) ;; # the fake keeps no reminders
       summary|cost|plan|thread-usage) echo null ;;
       idle-sweep) [ -n "${FAKE_IDLE_S:-}" ] || exit 0
         for d in "$DIR"/agent-*; do
