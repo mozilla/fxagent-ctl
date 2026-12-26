@@ -232,6 +232,9 @@ ${vline}
   Never use OPTION lines to ask what to look at next.
 - When the engineer says to stop, pause or hold, end the turn at once in one line,
   with no more tool calls. The host keeps your work.
+- A message that starts with '(not tagged)' was written in the thread without your name. Act on it or answer it
+  only when it speaks to you, concerns your open work, or needs a correction that changes what a person will do.
+  For any other one, write only the line 'status: silent': the host then posts nothing, and people go on talking.
 - Do not install system packages, fonts or global tools in the sandbox. If one is
   missing, say which in one line, so that it can go into the image.
 - End your final message with exactly one line: 'status: needs-input' or
@@ -1663,7 +1666,7 @@ _SESSION_FIN_JQ='def capped($t): ($t | tostring) as $t
   | ([$t | capture("fxa-llm-proxy: this run reached its spend cap of (?<c>\\$[0-9.]+)")] | .[0]) as $m
   | if $m then "I stopped: this run reached its \($m.c) cost limit. Work that finished before it, such as an opened PR, is not affected. Reply here to continue." else $t end;
 def fin($t): ($t | tostring) as $t
-  | ($t | [scan("(?m)^status: *(needs-input|ready) *$")] | last // ["needs-input"] | .[0]) as $status
+  | ($t | [scan("(?m)^status: *(needs-input|ready|silent) *$")] | last // ["needs-input"] | .[0]) as $status
   # QUESTION: lines open groups; OPTION: lines answer the latest one (or one unnamed group).
   | (reduce ($t | split("\n"))[] as $l ([];
       if ($l | test("^QUESTION: *")) then . + [{q: ($l | sub("^QUESTION: *"; "")), options: []}]
@@ -1676,7 +1679,9 @@ def fin($t): ($t | tostring) as $t
   | ((if $t | test("(?m)^jira-draft: *ready *$") then {jira_draft: true} else {} end)
     + (if $t | test("(?m)^pr-body: *ready *$") then {pr_body: true} else {} end)
     + (if ($asks | length) > 0 then {asks: $asks} else {} end)) as $jd
-  | if ($groups | length) > 1 then {type: "question", text: $body, questions: ($groups | .[0:5])} + $jd
+  # A silent turn posts nothing and runs nothing: its text, its host lines and its ship line are dropped.
+  | if $status == "silent" then {type: "turn_end", status: "needs-input", text: "", silent: true}
+    elif ($groups | length) > 1 then {type: "question", text: $body, questions: ($groups | .[0:5])} + $jd
     elif ($groups | length) == 1 then {type: "question", options: $groups[0].options,
       text: (if $groups[0].q then ($body + (if $body == "" then "" else "\n\n" end) + "**" + $groups[0].q + "**") else $body end)} + $jd
     else {type: "turn_end", status: $status, text: $body} + $jd

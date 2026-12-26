@@ -154,8 +154,9 @@ check "a person's next turn end expires it, and a tap then is a Deny" "0|expired
 _ASKS_NO_JOB=1 asks_take "$k" '[{"type":"turn_end","asks":["ready"]}]'; session_asks "$k"
 asks_role "$k" 0 Bo; session_set "$k" turn_started "$(( $(date +%s) - 60 ))"; asks_cards_expire "$k" '[{"type":"turn_end"}]'
 n1="$(_asks_cards $k | grep -c .)"
-session_set "$k" turn_started "$(( $(date +%s) + 1 ))"; asks_cards_expire "$k" '[{"type":"turn_end"}]'
-check "a card newer than the ended turn stays; the next turn end expires it" "1|0" "$n1|$(_asks_cards $k | grep -c . || true)"
+session_set "$k" turn_started "$(( $(date +%s) + 1 ))"; asks_cards_expire "$k" '[{"type":"turn_end","silent":true}]'; n2="$(_asks_cards $k | grep -c .)"
+asks_cards_expire "$k" '[{"type":"turn_end"}]'
+check "a card newer than the ended turn stays; a silent turn leaves it; the next turn end expires it" "1|1|0" "$n1|$n2|$(_asks_cards $k | grep -c . || true)"
 
 # Egress stays the team record's: a session cannot open a host.
 check "egress is not a host action" "1" "$(_ask_one $k 1 Ana 'egress crates.io' | grep -c 'is not a host action')"
@@ -362,6 +363,10 @@ new; : > "$tmp/$k.queue"; : > "$tmp/polls"
   sleep() { :; }; session_smoke_watch "$k" 77 v1.349.4 )
 check "the smoke watcher sends the CircleCI link of this run once while it runs, then the result" "1|1|1" \
   "$(grep -c 'Watch them at https://app.circleci.com/pipelines/github/mozilla/fxa/8\.' "$tmp/$k.queue")|$(grep -c 'Watch them at' "$tmp/$k.queue")|$(grep -c 'ended: completed success' "$tmp/$k.queue")"
+# A silent turn: the agent chose not to answer talk between people. It says nothing and asks the host for nothing.
+out="$(jq -nc --arg t $'They are talking to each other.\nhost: ready\nship: pr\nstatus: silent' "${_SESSION_FIN_JQ} fin(\$t)")"
+check "status: silent ends the turn with no text, no host action and no ship" '{"type":"turn_end","status":"needs-input","text":"","silent":true}' "$out"
+
 # A reminder: anyone's turn can set one, the sweep names it when it is due, and it comes back as a host note.
 new; asks_role "$k" 0 Bo
 _ASKS_NO_JOB=1 asks_take "$k" '[{"type":"turn_end","asks":["remind in=30 note=check the smoke run of v1.353.0"]}]'; session_asks "$k"

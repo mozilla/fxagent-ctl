@@ -722,7 +722,8 @@ asks_card_events() {
 # A host note's turn (the one that tells the agent a card waits) leaves them.
 asks_cards_expire() {
   local f a ts
-  jq -e 'any(.type == "turn_end" or .type == "question")' <<< "$2" >/dev/null 2>&1 || return 0
+  # A silent turn is talk between people that the agent did not answer: it expires no card.
+  jq -e 'any((.type == "turn_end" and (.silent | not)) or .type == "question")' <<< "$2" >/dev/null 2>&1 || return 0
   [ "$(session_get "$1" turn_asker)" != host ] || return 0
   ts="$(session_get "$1" turn_started | tr -dc 0-9)"
   while IFS= read -r f; do
