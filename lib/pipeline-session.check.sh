@@ -39,7 +39,7 @@ check "the ticket note: no person reads, ready ships, a question blocks the tick
 echo '{"key":"agent-sl12","state":"active","runtime":"claude","source":"slack"}' > "$tmp/agent-sl12.json"
 check "a ticket session's handoff names the ticket and closes it" "1|1|0" \
   "$(_session_wrapup_steps agent-fxa7 | grep -c 'issue "FXA-7"')|$(_session_wrapup_steps agent-fxa7 | grep -c "Closes FXA-7")|$(_session_wrapup_steps agent-fxa7 | grep -c 'There is no')"
-echo '{"key":"agent-rnd9","state":"active","runtime":"claude","source":"pipeline","ticket":"FXA-7","round":"feedback"}' > "$tmp/agent-rnd9.json"
+echo '{"key":"agent-rnd9","state":"paused","runtime":"claude","source":"pipeline","ticket":"FXA-7","round":"feedback"}' > "$tmp/agent-rnd9.json"
 check "a review round's handoff keeps the summary of its comments; a first run's does not ask for one" "1|0" \
   "$(_session_wrapup_steps agent-rnd9 | grep -c 'feedback_summary')|$(_session_wrapup_steps agent-fxa7 | grep -c 'feedback_summary')"
 check "a Slack session's handoff names the session, with no ticket" "1|1" \
@@ -102,6 +102,38 @@ check "an error: the ticket is blocked as a launch error" "pause agent-fxa7|labe
   "$(drive '{"type":"error","text":"boom"}')"
 check "ready with nothing to ship: the ticket is blocked with the refusal" "finish agent-fxa7|pause agent-fxa7|label FXA-7 blocked refused_ship ERROR: nothing to push|rc 1" \
   "$(drive '{"type":"turn_end","status":"ready","text":"done"}')"
+# The state readers (4c): progress reads the launch log, so the driver writes the lines that it reads.
+eval "$(sed -n '/^pipeline_progress() {/,/^}/p;/^pipeline_launch_log() {/,/^}/p' "$(dirname "$0")/pipeline.sh")"
+pipeline_require() { :; }; pipeline_launch_started() { date +%s; }; _pipeline_stalled_reason() { return 1; }
+dlog() { # dlog <last event json> [pr url]   the driver's output as the launch log, then what progress reads from it
+  ( echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
+    _session_try_wait() { [ "$EV" != wait ] || { cp "$tmp/dl" "$(pipeline_launch_log FXA-7)"; pipeline_progress FXA-7; return 1; }; }
+    _ticket_events() { printf '{"state":"active","events":[%s]}\n' "$EV"; }
+    _finish_session() { session_set "$1" pr_url "$PR"; }; session_pause() { :; }; finish_notify() { :; }; cmd_label() { :; }
+    EV="$1" PR="${2:-}" ticket_session_drive FXA-7 agent-fxa7 > "$tmp/dl" 2>&1 || true
+    [ "$1" = wait ] && { grep '^FXA-7 ' "$tmp/dl"; exit; }
+    cp "$tmp/dl" "$(pipeline_launch_log FXA-7)"; pipeline_progress FXA-7 | cut -c1-100 )
+}
+check "progress reads a waiting ticket session as watching" "FXA-7 watching 0s" "$(dlog wait)"
+check "progress reads the PR of a ticket session" "FXA-7 pr https://github.com/o/r/pull/3" "$(dlog '{"type":"turn_end","status":"ready","text":"x"}' https://github.com/o/r/pull/3)"
+check "progress reads a blocked ticket session as an error" "FXA-7 error ERROR: FXA-7 is blocked: the agent asks: which flag?" \
+  "$(dlog '{"type":"turn_end","status":"needs-input","text":"which flag?"}')"
+# The reaper: a ticket that left inflight takes its live session down.
+eval "$(sed -n '/^_reap_key() {/,/^}/p;/^cmd_launchcap() {/,/^}/p;/^_ticket_session_forget() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
+echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
+vm_is_running() { return 1; }; agent_kill_launcher() { echo "killed launcher $1"; }; session_stop() { session_set "$1" state stopped; }
+check "the reaper stops the live session of a ticket that is not inflight" "killed launcher FXA-7|FXA-7 session-stopped (agent-fxa7)|stopped" \
+  "$(_reap_key FXA-7 | paste -sd'|' -)|$(_reap_key FXA-7 >/dev/null; session_get agent-fxa7 state)"
+check "the reaper leaves a ticket with no live session as before" "killed launcher FXA-7|FXA-7 no-vm" "$(_reap_key FXA-7 | paste -sd'|' -)"
+# The launch cap: a live ticket session holds no slot, so it comes off the cap.
+echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
+cmd_freeslots() { printf 's1\ns2\ns3\n'; }
+check "a live ticket session takes one launch off the cap, and never below zero" "2|0" \
+  "$(FXA_VM_BACKEND=gce PIPE_MAX_LAUNCHES_GCE=5 cmd_launchcap)|$(cmd_freeslots() { :; }; FXA_VM_BACKEND=gce PIPE_MAX_LAUNCHES_GCE=5 cmd_launchcap)"
+# A run on the launch path ends the ticket's session: its saved work is older than the branch after that run.
+check "a launch-path run of a ticket forgets its session" "Dropped the session agent-fxa7 of FXA-7: this run is on the launch path.|gone" \
+  "$(_ticket_session_forget FXA-7 2>&1)|$([ -f "$PIPE_STATE_DIR/FXA-7.session" ] || echo gone)"
+echo agent-fxa7 > "$PIPE_STATE_DIR/FXA-7.session"
 # A second driver for the same ticket does nothing while the first one runs.
 echo "$$" > "$PIPE_STATE_DIR/FXA-7.drive.pid"
 check "a second driver is refused while the first runs" "ERROR: FXA-7 has a driver already (pid $$)" \

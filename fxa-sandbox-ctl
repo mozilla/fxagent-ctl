@@ -504,6 +504,7 @@ ${context}
     _ticket_session_run "$key" "${context}$(memory_ticket_md "$key" "$(openssl rand -hex 6)")$(inv_fix_md "$key" "$(openssl rand -hex 6)")" "$round"
     return
   fi
+  [ "$dry_run" = "true" ] || _ticket_session_forget "$key"
 
   branch="$(worktree_branch_for "$key")"
   shared_path="$(worktree_shared_path)" || return 1
@@ -1341,7 +1342,16 @@ _reap_key() {
   if [ "${FXA_NO_REAP:-}" = "1" ]; then echo "$key reap-skipped (FXA_NO_REAP=1)"; return 0; fi
   local name; name="$(worktree_branch_for "$key")" || return 1
   # A run that still boots has no VM yet: kill its launcher, or it creates the VM for a ticket that is no longer inflight.
-  if ! vm_is_running "$name" 2>/dev/null; then agent_kill_launcher "$(printf '%s' "$key" | tr 'a-z' 'A-Z')"; echo "$key no-vm"; return 0; fi
+  if ! vm_is_running "$name" 2>/dev/null; then
+    agent_kill_launcher "$(printf '%s' "$key" | tr 'a-z' 'A-Z')"
+    # A ticket that runs as a session has no slot VM: stop its live session, which saves the work.
+    local sk; sk="$(cat "${PIPE_STATE_DIR:-/nonexistent}/$(printf '%s' "$key" | tr 'a-z' 'A-Z').session" 2>/dev/null || true)"
+    if [ -n "$sk" ] && session_live "$sk"; then
+      session_stop "$sk" "the ticket is not inflight" >/dev/null 2>&1 || true
+      echo "$key session-stopped ($sk)"; return 0
+    fi
+    echo "$key no-vm"; return 0
+  fi
   # A stuck VM costs less than a pass that aborts halfway through its label writes.
   if agent_stop "$name" >/dev/null 2>&1; then
     echo "$key reaped ($name)"
@@ -1976,6 +1986,8 @@ cmd_launchcap() {
   esac
   local free; free="$(cmd_freeslots 2>/dev/null | grep -c . || true)"
   [ "${free:-0}" -lt "$cap" ] && cap="$free"
+  # A live ticket session holds a runner and no slot.
+  cap=$(( ${cap:-0} - $(_session_live_count pipeline 2>/dev/null || echo 0) )); [ "$cap" -ge 0 ] || cap=0
   echo "${cap:-0}"
 }
 
@@ -2315,6 +2327,8 @@ ticket_session_drive() {
   if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then echo "ERROR: ${key} has a driver already (pid ${other})" >&2; return 1; fi
   mkdir -p "$PIPE_STATE_DIR"; echo "$$" > "$pidf"
   local FXA_TRY_TURN_SECONDS="${PIPE_RUN_SECONDS:-${FXA_GCE_MAX_RUN_SECONDS:-5400}}" _TRY_CUR=0 _TRY_LAST="" _TRY_SHIP=""
+  # progress reads the launch log: this line is its "watching" stage, and the PR line below is its "pr" stage.
+  echo "Watching for the end of the turn of ${sk}..." >&2
   if ! _session_try_wait "$0" "$sk"; then
     rm -f "$pidf"; _ticket_block "$key" launch_error "the session ${sk} ended with no reply (state $(session_get "$sk" state))"; return 1
   fi
@@ -2338,7 +2352,15 @@ ticket_session_drive() {
   rm -f "$pidf"; session_pause "$sk" >&2 || true
   [ -n "$pr" ] || { _ticket_block "$key" refused_ship "$(printf '%s' "$out" | grep -a . | tail -1)"; return 1; }
   finish_notify "PR opened for ${key}" "$pr"
-  echo "PR: ${pr}"
+  echo "PR opened: ${pr}"
+}
+
+# _ticket_session_forget KEY   A run on the launch path moves the ticket's branch past the session's saved work,
+# so a later round must not resume that session.
+_ticket_session_forget() {
+  local f="${PIPE_STATE_DIR}/$1.session" sk=""
+  sk="$(cat "$f" 2>/dev/null || true)"; [ -n "$sk" ] || return 0
+  rm -f "$f"; echo "Dropped the session ${sk} of $1: this run is on the launch path." >&2
 }
 
 # _ticket_session_run KEY CONTEXT [feedback|ci]   Start the ticket's session, or resume its earlier one that ended
