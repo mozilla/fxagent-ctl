@@ -251,9 +251,33 @@ check "a warning in the launch log fails the test and names the step" "1|rc=1" "
 nd="$tmp/nd"; mkdir -p "$nd"
 echo '{"status":"active"}' > "$nd/a1.json"; echo '{"status":"active"}' > "$nd/a2.json"; echo '{"status":"draft"}' > "$nd/d1.json"
 echo '{"status":"active","runner":{"ios":true}}' > "$nd/i1.json"; echo '{"teams":{}}' > "$nd/index.json"
-check "the nightly run tests each active team on the image, and alerts only for the failed one" "0 a1 none|1 a2 none: the runner; the stack" \
-  "$( (FXA_TEAMS_DIR="$nd"; teams_test() { echo "$FXA_FC_NAMES" > "$nd/fc"; [ "$1" = a1 ] || { printf 'FAIL the runner\nok   x\nFAIL the stack\n'; return 1; }; }
+check "the nightly run tests each active team on the image, and alerts only for the failed one" "0 a1 none|1 a2 none: the runner; the stack. " \
+  "$( (FXA_TEAMS_DIR="$nd"; teams_fix() { :; }; teams_test() { echo "$FXA_FC_NAMES" > "$nd/fc"; [ "$1" = a1 ] || { printf 'FAIL the runner\nok   x\nFAIL the stack\n'; return 1; }; }
       _alert() { local m="${3#*team }"; echo "$2 ${m%% *} $(cat "$nd/fc")$([ "$2" = 1 ] && echo ": ${3#*; }" | sed 's/;/; /g')"; }; teams_nightly) | paste -sd'|' -)"
+# A failure gets one fix session: a second launch first, and none for the same failure the next night.
+echo '{"status":"active"}' > "$nd/a3.json"; for k in a1 a2; do echo '{"status":"draft"}' > "$nd/$k.json"; done
+night() { (FXA_TEAMS_DIR="$nd"; teams_test() { echo t >> "$nd/tests"; echo "FAIL the stack; see agent-tst$RANDOM"; return 1; }
+  teams_fix() { echo "fix for $1" ; echo f >> "$nd/fixes"; }; _alert() { [ "$2" = 0 ] || echo "${3#*; }" | sed -E 's/agent-tst[0-9]+/K/'; }; teams_nightly); }
+check "a team that fails twice gets one fix session, and the same failure the next night gets none" "the stack; see K. fix for a3|the stack; see K|4|1" \
+  "$(night)|$(night)|$(grep -c t "$nd/tests")|$(grep -c f "$nd/fixes")"
+# The fix: only a patch of the team's own boot.sh is launched, and what the launch gets is that file with the patch.
+fx="$tmp/fx"; mkdir -p "$fx/teams" "$fx/root/profiles/ts1"; printf 'one\ntwo\n' > "$fx/root/profiles/ts1/boot.sh"
+fixrun() { : > "$fx/launched"; (_setup_has() { [ -n "${RECIPE:-}" ]; }; SCRIPT_DIR="$tmp/sd"; FXA_TEAMS_DIR="$fx/teams"; SANDBOX_ROOT="$fx/root"; _session_try_wait() { return 0; }; pipeline_load() { :; }; worktree_branch_for() { echo "$1"; }
+  _session_sh() { printf '%s' "$P"; }; teams_test() { cat "$FXA_BOOT_TRY" > "$fx/launched"; return "${TRC:-0}"; }; teams_fix ts1 "$tmp/tcalls") | sed -E 's/ (is|waits).*//'; paste -sd, - < "$fx/launched"; }
+bp=$'diff --git a/profiles/ts1/boot.sh b/profiles/ts1/boot.sh\n--- a/profiles/ts1/boot.sh\n+++ b/profiles/ts1/boot.sh\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n'
+hp=$'diff --git a/lib/agent.sh b/lib/agent.sh\nnew file mode 100644\n--- /dev/null\n+++ b/lib/agent.sh\n@@ -0,0 +1 @@\n+x\n'
+check "a boot.sh patch is launched with the patch in" "a fix that passed a new test launch|one,three" "$(P="$bp" fixrun | paste -sd'|' -)"
+check "a team whose record holds a setup recipe gets no launch, because it would not run the patch" "an untested fix" "$(RECIPE=1 P="$bp" fixrun | paste -sd'|' -)"
+check "a boot.sh patch whose launch fails is not called a pass" "the agent's fix failed its test launch; it" "$(P="$bp" TRC=1 fixrun | head -1)"
+check "a patch of controller code is never launched, alone or beside a boot.sh patch" "an untested fix|an untested fix" "$(P="$hp" fixrun | paste -sd'|' -)|$(P="$bp$hp" fixrun | paste -sd'|' -)"
+check "a boot.sh turned into a link is never launched" "1" "$(P=$'diff --git a/profiles/ts1/boot.sh b/profiles/ts1/boot.sh\ndeleted file mode 100644\n--- a/profiles/ts1/boot.sh\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-one\n-two\ndiff --git a/profiles/ts1/boot.sh b/profiles/ts1/boot.sh\nnew file mode 120000\n--- /dev/null\n+++ b/profiles/ts1/boot.sh\n@@ -0,0 +1 @@\n+/etc/passwd\n\\ No newline at end of file\n' fixrun | sed '1s/.*/1/' | paste -sd'|' -)"
+check "no patch is said plainly" "the agent wrote no fix" "$(P= fixrun | head -1 | sed 's/ (.*//')"
+check "the live boot.sh is untouched" "one,two" "$(paste -sd, - < "$fx/root/profiles/ts1/boot.sh")"
+echo 7 > "$FXA_TEAMS_DIR/ts1.gen"; rm -f "${FXA_TEAMS_DIR:?}/ts1.tested"
+(export FXA_BOOT_TRY=/x; SCRIPT_DIR="$tmp/sd"; _session_try_wait() { _TRY_LAST=turn_end; return 0; }; _session_sh() { echo "ok   x"; }; worktree_branch_for() { echo "$1"; }; teams_test ts1) >/dev/null 2>&1
+check "a pass with a boot.sh under test does not mark the team tested" "no" "$([ -e "$FXA_TEAMS_DIR/ts1.tested" ] && echo yes || echo no)"
+(_TRY_CUR=99; SCRIPT_DIR="$tmp/sd"; _session_try_wait() { [ "$_TRY_CUR" = 0 ] && _TRY_LAST=turn_end; }; _session_sh() { echo "ok   x"; }; worktree_branch_for() { echo "$1"; }; teams_test ts1) >/dev/null 2>&1
+check "a test reads its own session from the start, not from where the session before it ended" "yes" "$([ -e "$FXA_TEAMS_DIR/ts1.tested" ] && echo yes || echo no)"
 mkdir -p "$tmp/sn"; printf '#!/bin/bash\necho "$*" >> "%s/ncalls"\n' "$tmp" > "$tmp/sn/fxa-sandbox-ctl"; chmod +x "$tmp/sn/fxa-sandbox-ctl"
 nm() { ( SCRIPT_DIR="$tmp/sn" SESSION_DIR="$tmp/sn"; date() { case "$1" in (+%F) echo 2026-01-02 ;; (+%H) echo "$h" ;; esac; }; h="$1" FXA_ENV="${2:-}"; teams_nightly_maybe; wait ); }
 nm 13; nm 02 dev; nm 02; nm 02

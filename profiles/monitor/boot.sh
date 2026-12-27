@@ -11,9 +11,12 @@ die() { step "FAILED: $*"; echo "$*" > "$FAIL"; chmod 644 "$FAIL"; exit 1; }
 as_agent() { sudo -u agent -H bash -c "cd $M && export PATH=$N/bin:\$PATH && $1" < /dev/null; }
 t0=$(date +%s)
 
-step "Node 20"
+v="$(jq -r '.volta.node // empty' "$M/package.json")"
+step "Node $v"
+# Root puts it in a URL, and the repo chooses it.
+[[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "package.json names no plain Node version in volta.node"
 a="$(uname -m)"; case "$a" in x86_64) a=x64 ;; aarch64) a=arm64 ;; esac
-[ -x "$N/bin/node" ] || { mkdir -p "$N" && curl -fsSL "https://nodejs.org/dist/v20.20.2/node-v20.20.2-linux-$a.tar.xz" | tar -xJ -C "$N" --strip-components=1; } || die "could not install Node 20"
+[ -x "$N/bin/node" ] || { mkdir -p "$N" && curl -fsSL "https://nodejs.org/dist/v$v/node-v$v-linux-$a.tar.xz" | tar -xJ -C "$N" --strip-components=1; } || die "could not install Node $v"
 
 step "Postgres"
 if ! command -v psql > /dev/null; then

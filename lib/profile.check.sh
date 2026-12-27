@@ -236,6 +236,9 @@ check "sync-storage asks for ponytail-review only through sync-review" "1|0|0" \
 eval "$(sed -n '/^_gce_profile_boot() {/,/^}/p' "$root/lib/agent.sh")"
 vm_exec() { printf '%s\n' "${*: -1}" >> "$tmp/bootx"; }
 : > "$tmp/bootx"; SANDBOX_ROOT="$root" PIPE_PROFILE=monitor _gce_profile_boot r1 >/dev/null
+echo tried > "$tmp/try.sh"; : > "$tmp/bootx"; FXA_BOOT_TRY="$tmp/try.sh" SANDBOX_ROOT="$root" PIPE_PROFILE=monitor _gce_profile_boot r1 >/dev/null
+check "a boot.sh under test goes in place of the profile's" "tried" "$(sed -n "s/^echo '\([^']*\)'.*/\1/p" "$tmp/bootx" | base64 -d)"
+: > "$tmp/bootx"; SANDBOX_ROOT="$root" PIPE_PROFILE=monitor _gce_profile_boot r1 >/dev/null
 check "monitor's boot.sh goes to the runner" "1" "$(grep -c "base64 -d > /usr/local/sbin/profile-boot" "$tmp/bootx")"
 # Detached for real: the command returns while the script still runs, even with its output on a
 # pipe that ssh holds open. (setsid is Linux only.)

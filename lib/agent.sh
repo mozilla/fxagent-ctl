@@ -423,6 +423,8 @@ _gce_profile_boot() {
   if _setup_has; then b64="$(_setup_boot_script | base64 | tr -d '\n')"; [ -n "$b64" ] || return 1
   else
     [ -n "$f" ] && [ -f "$f" ] || return 0
+    # A nightly fix under test (teams_fix): its boot.sh in place of the repo's.
+    f="${FXA_BOOT_TRY:-$f}"
     b64="$(base64 < "$f" | tr -d '\n')"
   fi
   echo "Setting up the ${PIPE_PROFILE} stack in the background..."
