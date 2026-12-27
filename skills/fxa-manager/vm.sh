@@ -399,6 +399,8 @@ EOF2
           [[ "${FXA_SESSION_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && echo "echo FXA_SESSION_BASE_SHA=${FXA_SESSION_BASE_SHA} >> fxa-agent-bot/.env.devhost"
           # FXA_SESSION_OPEN=1 vm.sh dev: the dev bot's Claude sessions keep one open process.
           [ "${FXA_SESSION_OPEN:-}" = 1 ] && echo "echo FXA_SESSION_OPEN=1 >> fxa-agent-bot/.env.devhost"
+          # ATTENTION=1 vm.sh dev: the dev bot passes untagged talk to a session that listens.
+          [ "${ATTENTION:-}" = 1 ] && echo "echo ATTENTION=1 >> fxa-agent-bot/.env.devhost"
           # FXA_FC_HOST=<ip> vm.sh dev: the dev bot's sessions run as Firecracker slots on that host.
           [[ "${FXA_FC_HOST:-}" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && echo "echo FXA_FC_HOST=${FXA_FC_HOST} >> fxa-agent-bot/.env.devhost"
           # FXA_CORE_IMAGE_TEAMS=<team>,<team> vm.sh dev: the dev bot boots those teams from their core-based image.
