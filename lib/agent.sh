@@ -1408,7 +1408,9 @@ agent_run() {
     # The runner has its copy; none stays in plain text in the slot.
     _slot_creds_rm "$workspace_dir"
   fi
-  [ "${FXA_DEVBOX:-}" = 1 ] || _launch_in_screen "$name"
+  if [ "${FXA_DEVBOX:-}" != 1 ]; then
+    _launch_in_screen "$name"
+  fi
 
   [ -n "$prompt" ] && runtime_submit_prompt "$full_name" "$name"
 
