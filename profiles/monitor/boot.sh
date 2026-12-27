@@ -12,7 +12,8 @@ as_agent() { sudo -u agent -H bash -c "cd $M && export PATH=$N/bin:\$PATH && $1"
 t0=$(date +%s)
 
 step "Node 20"
-[ -x "$N/bin/node" ] || N_PREFIX="$N" n 20.20.2 > /dev/null || die "could not install Node 20"
+a="$(uname -m)"; case "$a" in x86_64) a=x64 ;; aarch64) a=arm64 ;; esac
+[ -x "$N/bin/node" ] || { mkdir -p "$N" && curl -fsSL "https://nodejs.org/dist/v20.20.2/node-v20.20.2-linux-$a.tar.xz" | tar -xJ -C "$N" --strip-components=1; } || die "could not install Node 20"
 
 step "Postgres"
 if ! command -v psql > /dev/null; then
