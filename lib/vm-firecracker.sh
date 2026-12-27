@@ -45,6 +45,10 @@ _fc_wake() {
   done
   echo "  The runner host did not answer in ${FXA_FC_WAKE_SECONDS:-150}s; using GCE." >&2; return 1
 }
+# _fc_prewake   Start a stopped host and do not wait: a scheduled run that is due soon then finds it up.
+_fc_prewake() {
+  _fc_up || _gce compute instances start "$FXA_FC_INSTANCE" --zone "$FXA_FC_ZONE" --async >/dev/null 2>&1 || true
+}
 # A runner created on GCE (it has a zone file) stays GCE, whatever its name: it must be deleted as an instance.
 _fc_owns() {
   [ -f "${LOG_DIR}/$1.zone" ] && return 1

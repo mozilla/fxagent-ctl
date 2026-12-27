@@ -28,6 +28,11 @@ check "a host that answers is up, and clears the miss" "0|0" "$(_fc_up; echo $?)
 _gce() { echo "ERROR: (gcloud.compute.instances.start) ZONE_RESOURCE_POOL_EXHAUSTED" >&2; return 1; }
 check "a refused start names the reason" "1" "$(_fc_wake 2>&1 >/dev/null | grep -c 'did not start (ERROR: (gcloud.compute.instances.start) ZONE_RESOURCE_POOL_EXHAUSTED)')"
 
+_gce() { echo "$*" >> "$tmp/gce"; }
+: > "$tmp/gce"; ( _fc_up() { return 0; }; _fc_prewake ); check "a pre-wake leaves a running host alone" "" "$(cat "$tmp/gce")"
+( _fc_up() { return 1; }; _fc_prewake ); check "a pre-wake starts a stopped host and does not wait" "1" "$(grep -c 'instances start .* --async' "$tmp/gce")"
+_gce() { return 1; }; check "a pre-wake that GCE refuses fails nothing" "0" "$(_fc_up() { return 1; }; _fc_prewake; echo $?)"
+
 # A session runner: up → a slot; down → wake, then a slot; no wake or no slot → GCE.
 _fc_vm_clone() { echo fc-clone; }
 _fc_up() { [ "$UP" = 1 ]; }; _fc_wake() { echo wake; [ "$WAKE" = 1 ]; }

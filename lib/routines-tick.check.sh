@@ -46,6 +46,15 @@ printf 'Finding: the handler logs user@example.com and ghp_abcdefghijklmnop1234 
 rpf_mk() { mk fxa "daily 09:00" '{"name": "Dep fix", "on": "pr-label", "mode": "pr", "pr": {"repo": "mozilla/fxa", "authors": ["dependabot[bot]"]}}'; }
 
 if [ "$_TICK_PART" = 1 ]; then
+# A stopped Firecracker host starts up to 3 minutes before a routine that uses it, and for no other tick.
+pw() { : > "$tmp/pw"; ( _fc_prewake() { echo wake >> "$tmp/pw"; }; _routine_on_fc() { [ "$1" = fxa ]; }; tick "$1" >/dev/null ); wc -l < "$tmp/pw" | tr -d ' '; }
+pr1="$(mk fxa)"; pr2="$(mk fxa)"
+check "the host starts once within 3 minutes of a routine, not before" "0|1|1" "$(pw $((T - 200)))|$(pw $((T - 170)))|$(pw $((T - 10)))"
+db_exec "UPDATE routines SET paused = 1 WHERE id IN ($pr1, $pr2);" >/dev/null
+check "a paused routine does not start the host" "0" "$(pw $((T - 60)))"
+db_exec "UPDATE routines SET paused = 0, team = 'merino' WHERE id IN ($pr1, $pr2);" >/dev/null
+check "a team that runs on GCE does not start the host" "0" "$(pw $((T - 60)))"
+db_exec "DELETE FROM routine_runs WHERE routine_id IN ($pr1, $pr2); DELETE FROM routines WHERE id IN ($pr1, $pr2);" >/dev/null
 # Two ticks at once, and one a minute later: one run, one row (D15).
 r1="$(mk fxa)"
 ( tick $((T + 30)) > "$tmp/t1" ) & ( tick $((T + 30)) > "$tmp/t2" ) & wait

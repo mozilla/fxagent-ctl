@@ -1118,6 +1118,19 @@ _routine_q_fields() {
     (.fix // "" | fromjson? // "" | if . == "" then "" else tojson end), ($d.channel // "")] | map(tostring) | join("\u001f")' <<< "$1"
 }
 
+# _routine_prewake <rows.json> <now>   Start the stopped Firecracker host when a routine that uses it is due within
+# 3 minutes: the start costs its run 50 s. Under the host's own 5 minutes to its first snapshot refresh, which a run waits for.
+_routine_prewake() {
+  declare -F _fc_prewake >/dev/null || return 0
+  local id team paused period at next cfg
+  while IFS=$'\x1f' read -r id team paused period at next cfg; do
+    [ "${at:-0}" -gt "$2" ] && [ "$paused" = 0 ] && _routine_on_fc "$team" || continue
+    _fc_prewake < /dev/null; return 0
+  done < <(_ROUTINE_PY due-rows "$1" $(($2 + 180)) 2>/dev/null)
+}
+# _routine_on_fc <team>   The team's sessions run in Firecracker slots, by the same rule as a launch.
+_routine_on_fc() { ( pipeline_load "$1" >/dev/null 2>&1 && _fc_owns agent-prewake ) < /dev/null; }
+
 # routine_tick --env <live|dev> [--resume]   One pass: heartbeat, reconcile, then each routine of that env's latest period.
 # --resume also answers each run a dead bot claimed but never started.
 # Answers {"runs": [...], "skips": [...]} for the bot. A store error answers nothing and exits 1.
@@ -1212,7 +1225,9 @@ routine_tick() {
   local spaused; spaused="$(_routine_sessions_paused)"
   # One routine.py start finds the due routines, so a tick costs no process for a routine that is not due.
   local rf="$f.rows"; printf '%s' "$rows" > "$rf"
-  local dues; dues="$(_ROUTINE_PY due-rows "$rf" "$now")" || dues=""; rm -f "$rf"
+  local dues; dues="$(_ROUTINE_PY due-rows "$rf" "$now")" || dues=""
+  [ -n "$spaused" ] || _routine_prewake "$rf" "$now"
+  rm -f "$rf"
   while IFS=$'\x1f' read -r id team paused period at next cfg; do
     [ -n "$id" ] || continue
     local age why heads n post st tp
