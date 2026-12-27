@@ -198,8 +198,8 @@ gce_ready_fill() {
     mt="$FXA_GCE_MACHINE_TYPE" gb="${FXA_GCE_DISK_GB:-50}"
     [ "$fam" != "$FXA_GCE_IMAGE_ANDROID" ] || { mt="$FXA_GCE_MACHINE_TYPE_ANDROID" gb="$FXA_GCE_DISK_GB_ANDROID"; }
     z="$(_gce_zone_order)"; z="${z%% *}"
-    # The name holds the 10 minutes: of two fills at once, one create fails.
-    _gce compute disks create "fxa-ready-${fam}-$(( $(date +%s) / 600 ))" --zone "$z" --image "$img" --type "$(_gce_disk_type "$mt")" --size "${gb}GB" \
+    # The name holds the minute: of two fills at once, one create fails.
+    _gce compute disks create "fxa-ready-${fam}-$(( $(date +%s) / 60 ))" --zone "$z" --image "$img" --type "$(_gce_disk_type "$mt")" --size "${gb}GB" \
       --labels "fxa-ready=${fam}" >/dev/null 2>&1 && echo "prepared a ${fam} disk in ${z}" || echo "WARN: could not prepare a ${fam} disk in ${z}" >&2
   done
   [ -z "${1:-}" ] || return 0
