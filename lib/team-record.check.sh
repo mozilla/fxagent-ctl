@@ -322,6 +322,8 @@ check "pr.squash_rebase: true turns the squash on, false or no key leaves it off
   "$(f4 ', "pr": { "squash_rebase": true }' | sed -n 's/^PIPE_SQUASH_REBASE\t//p')|$(f4 ', "pr": { "squash_rebase": false }' | grep -c '^PIPE_SQUASH_REBASE' | grep -v '^0$')|$(f4 '' | grep -c '^PIPE_SQUASH_REBASE' | grep -v '^0$')|$(f4 ', "pr": { "squash_rebase": "yes" }' | grep -c 'pr.squash_rebase')"
 check "jira.done_status, caps.run_minutes and caps.stall_minutes reach the loader; values out of range are refused" "In Review|3600|30|3" \
   "$(f4 ', "jira": { "project": "FFF", "done_status": "In Review" }, "caps": { "run_minutes": 60, "stall_minutes": 30 }' | awk -F'\t' '/^PIPE_JIRA_DONE_STATUS|^PIPE_RUN_SECONDS|^PIPE_STALL_MINUTES/{print $2}' | paste -sd'|' -)|$(f4 ', "jira": { "project": "FFF", "done_status": "x;y" }, "caps": { "run_minutes": 500, "stall_minutes": 1 }' | grep -c 'done_status\|run_minutes\|stall_minutes')"
+check "jira.core: session reaches the loader, launch or no key gives nothing, any other value is refused" "session|0|0|1" \
+  "$(f4 ', "jira": { "project": "FFF", "core": "session" }' | sed -n 's/^PIPE_CORE\t//p')|$(f4 ', "jira": { "project": "FFF", "core": "launch" }' | grep -c '^PIPE_CORE')|$(f4 '' | grep -c '^PIPE_CORE')|$(f4 ', "jira": { "project": "FFF", "core": "both" }' | grep -c 'jira.core')"
 check "two infra rules join with a comma, as the CI reader splits them" "a=x,b c=y z" \
   "$(f4 ', "pr": { "infra_checks": ["a=x", "b c=y z"] }' | sed -n 's/^PIPE_INFRA_CHECKS\t//p')"
 r=""; for j in ', "jira": { "board": "x" }' ', "jira": { "sprint": "^FxA" }' ', "jira": { "board": "1", "sprint": "(a+)+" }' \

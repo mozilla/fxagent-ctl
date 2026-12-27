@@ -295,7 +295,10 @@ def check(rec, name=None):
             bad.append(f"egress host {h} can take data out with no account, so it is refused")
     strs(rec.get("mcp", []), "mcp", CONNECTOR, 10)
 
-    jira = obj(rec.get("jira", {}), "jira", {"project", "queue", "secret", "usage", "board", "sprint", "done_status", "site", "sprint_field"})
+    jira = obj(rec.get("jira", {}), "jira", {"project", "queue", "secret", "usage", "board", "sprint", "done_status", "site", "sprint_field", "core"})
+    # jira.core: how a ticket runs. launch: one runner and one /goal for each run. session: one session for the ticket's life.
+    if "core" in jira and jira["core"] not in ("launch", "session"):
+        bad.append("jira.core must be launch or session")
     # jira.site: the Jira login goes to this host, so only an Atlassian cloud site.
     if "site" in jira and (not isinstance(jira["site"], str) or not re.fullmatch(r"https://[a-z0-9][a-z0-9-]{0,40}\.atlassian\.net", jira["site"])):
         bad.append("jira.site must be https://<name>.atlassian.net")
@@ -610,6 +613,8 @@ def env(rec):
         yield "PIPE_JIRA_SPRINT_MATCH", jira["sprint"]
     if jira.get("done_status"):
         yield "PIPE_JIRA_DONE_STATUS", jira["done_status"]
+    if jira.get("core") == "session":
+        yield "PIPE_CORE", "session"
 
     # The engineer adds ai-fixme to any ticket; a secret team's states are ai-fixme-private-<state>.
     if jira.get("secret") is True:
