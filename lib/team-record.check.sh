@@ -134,7 +134,7 @@ printf 'echo edited\n' >> "$R/boot/rusty.sh"
 check "a boot script edited since its pin is refused, with the new hash to review" "1" \
   "$(code ", \"boot\": { \"script\": \"rusty\", \"sha256\": \"$pin\" }" | grep -c 'changed since it was pinned: review it, then pin [0-9a-f]\{64\}')"
 # The runner: the pinned version runs; an edited one does not reach the runner.
-eval "$(sed -n '/^_gce_profile_boot() {/,/^}/p;/^_vm_skill_allowlist() {/,/^}/p' "$root/lib/agent.sh")"
+eval "$(sed -n '/^_PIN_INSTALL_WAIT=/p;/^_gce_profile_boot() {/,/^}/p;/^_vm_skill_allowlist() {/,/^}/p' "$root/lib/agent.sh")"
 android_overlay() { :; }; _vm_repo_dirs() { :; }; vm_exec() { printf '%s' "$*" > "$tmp/vm"; }
 boot() { : > "$tmp/vm"; ( SANDBOX_ROOT="$R"; PIPE_PROFILE=cd PIPE_BOOT_SCRIPT=rusty PIPE_BOOT_SHA256="$1"; _gce_profile_boot r >/dev/null 2>&1; echo $? ); }
 now="$( { sha256sum "$R/boot/rusty.sh" 2>/dev/null || shasum -a 256 "$R/boot/rusty.sh"; } | cut -d' ' -f1)"

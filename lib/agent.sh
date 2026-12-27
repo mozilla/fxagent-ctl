@@ -429,7 +429,7 @@ _gce_profile_boot() {
   fi
   echo "Setting up the ${PIPE_PROFILE} stack in the background..."
   # exec setsid -f: nothing holds the ssh session open. A trailing "&" leaves a subshell that does, and the boot waits on it.
-  vm_exec "$name" sudo bash -c "echo '${b64}' | base64 -d > /usr/local/sbin/profile-boot && chmod 755 /usr/local/sbin/profile-boot && umask 022 && exec setsid -f /usr/local/sbin/profile-boot > /var/log/profile-boot.log 2>&1 < /dev/null"
+  vm_exec "$name" sudo bash -c "echo '${b64}' | base64 -d > /usr/local/sbin/profile-boot && chmod 755 /usr/local/sbin/profile-boot && umask 022 && exec setsid -f bash -c '${_PIN_INSTALL_WAIT}; exec /usr/local/sbin/profile-boot' > /var/log/profile-boot.log 2>&1 < /dev/null"
 }
 
 # _profile_egress_extra   The profile's extra egress hosts (PIPE_EGRESS_EXTRA), each a
@@ -620,10 +620,12 @@ SH
 # _gce_pin_browsers <name> <path>   Before the egress firewall: when the pin's Playwright is not the image's, install its browsers.
 # Chromium downloads from storage.googleapis.com, which holds anyone's bucket, so the agent's allowlist cannot open it.
 # This runs the published playwright-core, never the tree's code: a PR head chooses only the version.
+# bg=1: a tree at its base skips this; _gce_pin_build installs them beside the agent.
 _gce_pin_browsers() {
-  local name="$1" at="$2"
+  local name="$1" at="$2" bg="${3:-}"
   [[ "$at" =~ ^/[a-z0-9/-]+$ ]] || { echo "ERROR: refusing to install browsers: the tree path is not plain." >&2; return 1; }
   vm_exec "$name" sudo -u agent -H bash -c "
+    [ '${bg}' = 1 ] && [ \"\$(git -C ${at} rev-parse HEAD)\" = \"\$(git -C ${at} rev-parse -q --verify refs/remotes/origin/main)\" ] && exit 0
     $(_playwright_v_sh "$at")
     [ -n \"\$v\" ] || exit 0
     [ \"\$v\" != \"\$(jq -r .version ${at}/node_modules/playwright-core/package.json 2>/dev/null)\" ] || exit 0
@@ -635,8 +637,9 @@ _gce_pin_browsers() {
 # _gce_pin_build <name> <path>   After the egress firewall: install when the pin's yarn.lock differs from the image's, and
 # build the libs that content imports. This runs the tree's own code, which can be a PR head. A fix run
 # (FXA_PIN_UNTRUSTED) builds nothing: its agent installs and builds.
+# bg=1: a tree at its base (merged code) installs beside the agent, and the answer is @@background when there is work to do.
 _gce_pin_build() {
-  local name="$1" at="$2" build=""
+  local name="$1" at="$2" bg="${3:-}" build=""
   [[ "$at" =~ ^/[a-z0-9/-]+$ ]] || { echo "ERROR: refusing to build: the tree path is not plain." >&2; return 1; }
   [ "${FXA_PIN_UNTRUSTED:-}" = 1 ] || build="
     if [ -f yarn.lock ] && [ \"\$(sha256sum yarn.lock | cut -d' ' -f1)\" != \"\$(cat /home/agent/.image-lock-hash 2>/dev/null)\" ]; then
@@ -654,9 +657,43 @@ _gce_pin_build() {
         && npx nx run-many -t build -p \"\$libs\" >> /tmp/fxa-pin-libs.log 2>&1 \
         || echo 'WARN: could not build the libs content needs; see /tmp/fxa-pin-libs.log' >&2
     fi"
+  if [ "$bg" = 1 ] && [ -n "$build" ]; then
+    local got rc=0; got="$(_pin_install_bg "$name" "$at" "$build")" || rc=$?
+    # 3: the tree is not at its base, so it installs here, before the agent starts.
+    [ "$rc" = 3 ] || { printf '%s' "$got"; return "$rc"; }
+  fi
   vm_exec "$name" sudo -u agent bash -c "cd ${at} && f=\"\$(git rev-parse --git-dir)/fxa-pin-old\" && old=\$(cat \"\$f\" 2>/dev/null); rm -f \"\$f\"
 ${build}
     true"
+}
+
+# Shell that waits for the installs that _pin_install_bg started. The markers are root's: the agent cannot end the wait early.
+_PIN_INSTALL_WAIT='for i in $(seq 900); do ls /run/fxa-install/*.running >/dev/null 2>&1 || break; sleep 1; done'
+_PIN_INSTALL_NOTE="
+
+The dependencies of this checkout still install in the background. You can read and edit code now. Before you build, test, or
+start a service, wait once with a 600 s Bash timeout, and do not poll:
+timeout 590 bash -c '${_PIN_INSTALL_WAIT}'; ls /run/fxa-install; cat /run/fxa-install/log
+A name that ends in .running means it still works: run the same line again. A WARN line in the log says what did not install."
+
+# _pin_install_bg <name> <path> <build script>   Start templates/pin-install.sh detached, when the tree needs an install, a lib
+# build or browsers. Answers @@background when it did. Exit 3: the tree is not at its base.
+_pin_install_bg() {
+  local name="$1" at="$2" id="${2//\//_}" b64 build
+  b64="$(base64 < "${SANDBOX_ROOT}/templates/pin-install.sh" | tr -d '\n')"; build="$(base64 <<< "$3" | tr -d '\n')"
+  vm_exec "$name" sudo bash -c "
+    v=\$(sudo -u agent bash -c 'cd ${at} || exit 1
+      [ \"\$(git rev-parse HEAD)\" = \"\$(git rev-parse -q --verify refs/remotes/origin/main)\" ] || { echo @@sync; exit 0; }
+      $(_playwright_v_sh "$at" | sed "s/'/'\\\\''/g")
+      [ \"\$v\" != \"\$(jq -r .version node_modules/playwright-core/package.json 2>/dev/null)\" ] || v=
+      old=\$(cat \"\$(git rev-parse --git-dir)/fxa-pin-old\" 2>/dev/null)
+      { [ -f yarn.lock ] && [ \"\$(sha256sum yarn.lock | cut -d\" \" -f1)\" != \"\$(cat /home/agent/.image-lock-hash 2>/dev/null)\" ]; } \\
+        || { [ -d packages/fxa-content-server ] && ! git diff --quiet \"\$old\" HEAD -- libs/ yarn.lock 2>/dev/null; } || [ -n \"\$v\" ] || { echo @@none; exit 0; }
+      echo \"v\$v\"') || exit 1
+    case \"\$v\" in @@sync) exit 3 ;; @@none) exit 0 ;; v|v[0-9]*.[0-9]*.[0-9]*) v=\${v#v} ;; *) exit 1 ;; esac
+    install -d -m 755 /run/fxa-install && touch /run/fxa-install/${id}.running && echo '${b64}' | base64 -d > /usr/local/sbin/fxa-pin-install${id} \\
+      && chmod 755 /usr/local/sbin/fxa-pin-install${id} && echo @@background \\
+      && exec setsid -f /usr/local/sbin/fxa-pin-install${id} ${at} ${id} \"\$v\" '${build}' >> /run/fxa-install/log 2>&1 < /dev/null"
 }
 
 # ── Security: Disable SSH password auth ───────────────────────
@@ -1377,16 +1414,21 @@ agent_run() {
     [ "$pin_rc" -eq 0 ] || { _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
   fi
   _runner_git_tokens_drop "$name" || { echo "ERROR: could not remove the read tokens from the runner; refusing to start the agent." >&2; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
-  local at; [ -z "$pin_pid" ] || for at in $(if [ -n "$trees" ]; then cut -f3 "$trees"; else echo /workspace; fi); do
-    _gce_pin_browsers "$name" "$at" || echo "WARN: ${at} has no browsers for its Playwright; browser tests cannot run" >&2
+  # The installs run beside the agent, except where they must end first: a fix run, a resume (its patch goes on the tree),
+  # and a team with runtime secrets (no code of the tree runs beside them before the agent does).
+  local at bg=1 inst=""
+  [ "${FXA_PIN_UNTRUSTED:-}" != 1 ] && [ -z "${PIPE_RUNTIME_SECRETS:-}" ] && [ -n "$prompt" ] && ! ls "$workspace_dir"/.fxa-resume* >/dev/null 2>&1 || bg=""
+  [ -z "$pin_pid" ] || for at in $(if [ -n "$trees" ]; then cut -f3 "$trees"; else echo /workspace; fi); do
+    _gce_pin_browsers "$name" "$at" "$bg" || echo "WARN: ${at} has no browsers for its Playwright; browser tests cannot run" >&2
   done
   echo "Applying security hardening..."
   _setup_egress_firewall "$name" || { echo "ERROR: egress firewall did not apply; refusing to start the agent." >&2; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
   ios_firewall_done "$name"
   # The first step that runs the tree's code: behind the firewall, with the read tokens gone, before any team secret.
   [ -z "$pin_pid" ] || for at in $(if [ -n "$trees" ]; then cut -f3 "$trees"; else echo /workspace; fi); do
-    _gce_pin_build "$name" "$at" || echo "WARN: the install or build in ${at} did not finish; the agent can run yarn install" >&2
+    inst="${inst}$(_gce_pin_build "$name" "$at" "$bg")" || echo "WARN: the install or build in ${at} did not finish; the agent can run yarn install" >&2
   done
+  case "$inst" in *@@background*) echo "The dependencies install in the background..."; prompt="${prompt}${_PIN_INSTALL_NOTE}" ;; esac
   # A team's runtime secrets first: its boot script may read them.
   [ "$FXA_VM_BACKEND" != gce ] || [ -z "${PIPE_RUNTIME_SECRETS:-}" ] || _team_runtime_secrets "$name" \
     || echo "WARN: a runtime secret of ${PIPE_PROFILE} did not reach the runner; its stack may not start" >&2
@@ -1540,7 +1582,7 @@ agent_prewarm_stack() {
   vm_exec "$name" sudo -u agent bash -c '
     cd '"$dir"' || exit 1
     # Timed until auth answers (5 min at most), into the same record stack.sh writes.
-    nohup setsid bash -c "t0=\$(date +%s); source /etc/agent-env.sh && fxa-start; ok=false
+    nohup setsid bash -c "for i in \$(seq 900); do ls /run/fxa-install/*.running >/dev/null 2>&1 || break; sleep 1; done; t0=\$(date +%s); source /etc/agent-env.sh && fxa-start; ok=false
       for i in \$(seq 100); do curl -sf -o /dev/null --max-time 3 http://localhost:9000/__heartbeat__ && { ok=true; break; }; sleep 3; done
       echo \"{\\\"at\\\":\$(date +%s),\\\"action\\\":\\\"prewarm\\\",\\\"secs\\\":\$(( \$(date +%s) - t0 )),\\\"ok\\\":\$ok}\" >> /workspace/.fxa-stack-times.jsonl" \
       > /workspace/.fxa-auto-stack-start.log 2>&1 < /dev/null &

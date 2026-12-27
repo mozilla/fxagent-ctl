@@ -233,7 +233,7 @@ unset -f _session_sh
 check "sync-storage asks for ponytail-review only through sync-review" "1|0|0" \
   "$(grep -c '/ponytail-review' "$root/profiles/sync-storage/skills/sync-review/SKILL.md")|$(cat "$root/profiles/sync-storage/goal.md" 2>/dev/null | grep -c '/ponytail-review, then')|$(cat "$root/profiles/sync-storage/CLAUDE.md" 2>/dev/null | grep -c 'and `/ponytail-review`')"
 # A profile's boot.sh is shipped and started as root, detached; FxA has none.
-eval "$(sed -n '/^_gce_profile_boot() {/,/^}/p' "$root/lib/agent.sh")"
+eval "$(sed -n '/^_PIN_INSTALL_WAIT=/p;/^_gce_profile_boot() {/,/^}/p' "$root/lib/agent.sh")"
 vm_exec() { printf '%s\n' "${*: -1}" >> "$tmp/bootx"; }
 : > "$tmp/bootx"; SANDBOX_ROOT="$root" PIPE_PROFILE=monitor _gce_profile_boot r1 >/dev/null
 echo tried > "$tmp/try.sh"; : > "$tmp/bootx"; FXA_BOOT_TRY="$tmp/try.sh" SANDBOX_ROOT="$root" PIPE_PROFILE=monitor _gce_profile_boot r1 >/dev/null

@@ -39,6 +39,7 @@ check "a functional run's step 4 stays the functional spec" 1 "$(PIPE_PROFILE=fx
 # An Android run on the FxA team (the FXA pass) gets the Android team's rules, guide and boot.
 for f in android_overlay profile_file vm_guide_build _vm_team_rules _gce_profile_boot; do
   pat="/^${f}() {/,/^}/p"; eval "$(sed -n "$pat" "$here/config.sh" "$here/agent.sh")"; done
+eval "$(grep '^_PIN_INSTALL_WAIT=' "$here/agent.sh")"
 FXA_ANDROID_TEAM=fxa-android; _profile_guide_trees() { :; }
 rules() { _vm_team_rules | grep -c '^# Team rules: FxA Android'; }
 guide() { vm_guide_build pipeline 2>/dev/null | grep -c '^# FxA Android$'; }

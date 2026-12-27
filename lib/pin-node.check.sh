@@ -52,5 +52,19 @@ check "an npm repo with no install yet gets its browsers too" "0|/tmp -y --ignor
 check "an npm version that is not plain numbers never reaches npx" "0|" "$(npm_lock '1.2.3;id')"
 check "a failed install returns 1 and says why" "1|WARN: the Playwright browsers did not install: Error: no route" "$(export NPX_FAIL=1; browsers 1.66.1 1.61.1 | cut -d'|' -f1)|$(tail -1 "$tmp/b.out")"
 check "the browsers install after the read tokens go and before the firewall" "tokens browsers firewall build" \
-  "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | sed -nE 's/^ *_runner_git_tokens_drop "\$name".*/tokens/p;s/^ *_gce_pin_browsers "\$name".*/browsers/p;s/^ *_setup_egress_firewall "\$name".*/firewall/p;s/^ *_gce_pin_build "\$name".*/build/p' | paste -sd' ' -)"
+  "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | sed -nE 's/^ *_runner_git_tokens_drop "\$name".*/tokens/p;s/^ *_gce_pin_browsers "\$name".*/browsers/p;s/^ *_setup_egress_firewall "\$name".*/firewall/p;s/^ *inst=.*_gce_pin_build "\$name".*/build/p' | paste -sd' ' -)"
+# A tree at its base installs beside the agent (templates/pin-install.sh); any other tree installs before the agent starts.
+eval "$(sed -n '/^_pin_install_bg() {/,/^}/p;/^_gce_pin_build() {/,/^}/p' "$here/agent.sh")"; SANDBOX_ROOT="$here/.."
+printf '#!/bin/sh\nshift; echo "$*" | cut -d" " -f2-4 >> %s/bg.log\n' "$tmp" > "$tmp/bin/setsid"; printf '#!/bin/sh\necho sync >> %s/bg.log\n' "$tmp" > "$tmp/bin/yarn"; chmod +x "$tmp/bin/setsid" "$tmp/bin/yarn"
+command -v sha256sum >/dev/null || { printf '#!/bin/sh\nexec shasum -a 256 "$@"\n' > "$tmp/bin/sha256sum"; chmod +x "$tmp/bin/sha256sum"; }
+vm_exec() { shift; [ "$2" = -u ] && shift 3 || shift; local c="${!#}"; c="${c//\/workspace/$r}"; c="${c//\/etc\/agent-env.sh/$tmp/env.sh}"; c="${c//\/usr\/local\/sbin/$tmp}"; c="${c//\/tmp\/fxa-pin/$tmp/fxa-pin}"
+  c="${c//sudo -u agent /}"; PATH="$tmp/bin:$PATH" bash -c "${c//\/run\/fxa-install/$tmp/inst}"; }
+bgb() { : > "$tmp/bg.log"; rm -rf "$tmp/inst"; local o; o="$(_gce_pin_build r1 /workspace "$1" 2>/dev/null)"; echo "$o|$(sed "s#$r#T#" "$tmp/bg.log")|$(ls "$tmp/inst" 2>/dev/null | grep -c running)"; }
+printf '"playwright-core@npm:1.66.1":\n  version: 1.66.1\n\n' > "$r/yarn.lock"; g -C "$r" update-ref refs/remotes/origin/main HEAD
+check "a tree at its base installs beside the agent, with the Playwright version it needs" "@@background|T _workspace 1.66.1|1" "$(bgb 1)"
+check "a run that may not install beside the agent installs first" "|sync|0" "$(bgb '')"
+g -C "$r" commit -q --allow-empty -m four
+check "a tree off its base, such as a PR head, installs first" "|sync|0" "$(bgb 1)"
+check "a fix run, a resume, a run with no prompt and a team with runtime secrets install first" "4" \
+  "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | grep '|| bg=""$' | grep -oE 'FXA_PIN_UNTRUSTED|PIPE_RUNTIME_SECRETS|n "\$prompt"|fxa-resume' | sort -u | wc -l | tr -d ' ')"
 exit "$fail"

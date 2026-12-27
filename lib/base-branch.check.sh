@@ -99,7 +99,7 @@ check "the build step installs and builds the libs" "1|1" "$(grep -c 'yarn insta
 FXA_PIN_UNTRUSTED=1 build
 check "a fix run builds nothing: its agent does" "0" "$(grep -cE 'yarn install|npx|nx ' "$tmp/pin.cmd")"
 check "the build runs after the read tokens go and the firewall is up, and before a team secret" "tokens firewall build secrets" \
-  "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | sed -nE 's/^ *_runner_git_tokens_drop "\$name".*/tokens/p;s/^ *_setup_egress_firewall "\$name".*/firewall/p;s/^ *_gce_pin_build "\$name".*/build/p;s/.*\|\| _team_runtime_secrets "\$name".*/secrets/p' | paste -sd' ' -)"
+  "$(sed -n '/^agent_run() {/,/^}/p' "$here/agent.sh" | sed -nE 's/^ *_runner_git_tokens_drop "\$name".*/tokens/p;s/^ *_setup_egress_firewall "\$name".*/firewall/p;s/^ *inst=.*_gce_pin_build "\$name".*/build/p;s/.*\|\| _team_runtime_secrets "\$name".*/secrets/p' | paste -sd' ' -)"
 check "a build path that is not plain is refused" "1" "$(_gce_pin_build r1 '/w;id' 2>/dev/null; echo $?)"
 check "the session boot marks a fix run's pin untrusted" "1" "$(grep -c 'FXA_PIN_UNTRUSTED="${fixh:+1}"' "$here/../fxa-sandbox-ctl")"
 # The runner's skills read FXA_WORKTREE_BASE: a release-branch PR must not diff against the image's old main.
