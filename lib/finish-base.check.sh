@@ -77,4 +77,18 @@ check "a person's PR from !stack checkout still asks for push ok" "asked push ok
 check "a one-tree stack switched to PR 2738 ships its tree from the worktree on master, with no push ok" \
   "checkout /home/agent/targets/stor-55|/home/agent/targets/stor-55 master $p2738" \
   "$(tfinish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"slack","branch":"stor-55","checkout":"'"$p2738"'","checkout_person":"1","checkout_admin":"UA1","trees":[{"name":"syncstorage","slug":"mozilla/syncstorage-rs","path":"/home/agent/targets/stor-55","out":"pr","branch":"stor-55","base":"master","review_pr":"'"$p2738"'","pr_url":"'"$p2738"'"}]}' - 0)"
+kfinish() { # kfinish <record json>   the lock holder and the ship check that finish_push_and_pr got
+  ( echo "$1" > "$SESSION_DIR/agent-fb1.json"; : > "$SESSION_DIR/agent-fb1.finish.log"; : > "$BASES"
+    runtime_load() { :; }; sleep() { :; }; _session_turn_running() { return 1; }; errors_record() { :; }
+    _session_turn() { :; }; vm_exec() { return 0; }; _session_sh() { echo "handoff check: ok"; }
+    session_checkout() { mkdir -p "$2"; }; session_checkout_remove() { :; }
+    finish_push_and_pr() { echo "${FXA_LOCK_HOLDER:-} ${FXA_SHIP_CHECK:-none}" >> "$BASES"; echo https://github.com/o/r/pull/1; }
+    _session_finish_notes() { :; }; _session_record_summary() { :; }; _thread_ok() { return 1; }
+    _cmd_session_finish agent-fb1 >/dev/null 2>&1
+    cat "$BASES" )
+}
+check "a ticket session ships under the ticket's lock, with the ship check for its key" "ticket:FXA-7 FXA-7" \
+  "$(kfinish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"pipeline","ticket":"FXA-7","branch":"fxa-7"}')"
+check "a Slack session ships under its own lock, with no ship check" "session:agent-fb1 none" \
+  "$(kfinish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"slack"}')"
 exit "$fail"

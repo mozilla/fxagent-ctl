@@ -40,10 +40,11 @@ pipeline_conf_lint() {
 # only a record team's boot.sh or skills is not one, and does not reserve its name.
 pipeline_folder_teams() { local f; for f in "${SANDBOX_ROOT}"/profiles/*/profile.conf; do [ -f "$f" ] && basename "$(dirname "$f")"; done | LC_ALL=C sort; return 0; }
 # pipeline_find_pr <PR link>   {pipeline: KEY, team} when a team's pipeline ran the ticket of that PR's branch, else nothing.
-# pipeline_session_key <KEY>   The session key of a ticket that runs as a session: one name for the ticket's first session.
+# pipeline_session_key <KEY> [salt]   The session key of a ticket that runs as a session: one name for the ticket's
+# first session. With a salt (a relaunch), or for a key too long for the session key rule, a hash.
 pipeline_session_key() {
   local k; k="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -dc 'a-z0-9')"
-  [ "${#k}" -le 12 ] || k="$(printf '%s' "$1" | openssl dgst -sha1 | awk '{print $NF}' | cut -c1-12)"
+  [ "${#k}" -le 12 ] && [ -z "${2:-}" ] || k="$(printf '%s/%s' "$1" "${2:-}" | openssl dgst -sha1 | awk '{print $NF}' | cut -c1-12)"
   printf 'agent-%s\n' "$k"
 }
 

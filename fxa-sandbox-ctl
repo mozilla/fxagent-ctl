@@ -497,6 +497,12 @@ ${context}
   fi
 
   local branch shared_path
+  # A team on the session core: this job starts the ticket's session and drives it to a PR.
+  if _ticket_session_wanted "$key" "$rebase" "$ci_file" "$dry_run"; then
+    _ticket_session_run "$key" "${context}$(memory_ticket_md "$key" "$(openssl rand -hex 6)")$(inv_fix_md "$key" "$(openssl rand -hex 6)")"
+    return
+  fi
+
   branch="$(worktree_branch_for "$key")"
   shared_path="$(worktree_shared_path)" || return 1
 
@@ -2277,6 +2283,86 @@ _jira_launch_failed() {
   cmd_label "$key" public >&2 || true
 }
 
+# _ticket_session_wanted KEY REBASE CI_FILE DRY_RUN   True for the first run of a ticket of a team on the session core
+# (jira.core: session). A round, a rebase, a CI config ticket, an Android run and a read-only team stay on the launch path.
+_ticket_session_wanted() {
+  [ "${PIPE_CORE:-}" = session ] && [ "${FXA_AGENT_RUNTIME:-claude}" = claude ] && [ "${FXA_VM_BACKEND:-}" = gce ] \
+    && [ "$2" != true ] && [ -z "$3" ] && [ "$4" != true ] && [ "${PIPE_PR_OPEN:-1}" != 0 ] && [ -z "${FXA_ALLOW_CI_EDITS:-}" ] \
+    && [ "${android:-}" != true ] && [ "${PIPE_ANDROID:-}" != 1 ] \
+    && [ "$(gh_pr_state "$1" 2>/dev/null | awk '{print $2}')" = none ]
+}
+
+# _ticket_block KEY <kind or reason...>   Label the ticket blocked, with why.
+_ticket_block() {
+  local key="$1"; shift
+  echo "ERROR: ${key} is blocked: $*" >&2
+  cmd_label "$key" blocked "$@" >/dev/null || echo "WARN: could not label ${key} blocked" >&2
+}
+
+# _ticket_events SESSION SINCE   The session's events, as the bot reads them.
+_ticket_events() { "$0" --backend gce events "$1" --since "$2" 2>/dev/null; }
+
+# ticket_session_drive KEY SESSION   Wait for the end of the session's turn. Ready: open the PR, then pause. A question:
+# label the ticket blocked with its text, then pause. An error or no reply: label the ticket blocked.
+ticket_session_drive() {
+  local key="$1" sk="$2" ev="" st="" text="" pr="" out="" pidf="${PIPE_STATE_DIR}/$1.drive.pid" other=""
+  other="$(cat "$pidf" 2>/dev/null || true)"
+  if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then echo "ERROR: ${key} has a driver already (pid ${other})" >&2; return 1; fi
+  mkdir -p "$PIPE_STATE_DIR"; echo "$$" > "$pidf"
+  local FXA_TRY_TURN_SECONDS="${PIPE_RUN_SECONDS:-${FXA_GCE_MAX_RUN_SECONDS:-5400}}" _TRY_CUR=0 _TRY_LAST="" _TRY_SHIP=""
+  if ! _session_try_wait "$0" "$sk"; then
+    rm -f "$pidf"; _ticket_block "$key" launch_error "the session ${sk} ended with no reply (state $(session_get "$sk" state))"; return 1
+  fi
+  ev="$(_ticket_events "$sk" 0 | jq -c '[.events[]? | select(.type == "turn_end" or .type == "question" or .type == "error")] | last // {}' 2>/dev/null || echo '{}')"
+  st="$(jq -r 'if .type == "turn_end" then .status else .type end // empty' <<< "$ev")"
+  text="$(jq -r '.text // empty' <<< "$ev" | head -c 600)"
+  if [ "$st" != ready ]; then
+    rm -f "$pidf"; session_pause "$sk" >&2 || true
+    if [ "$st" = error ]; then _ticket_block "$key" launch_error "the session ${sk} failed: ${text}"
+    else _ticket_block "$key" "the agent asks: ${text:-(no text)}"; fi
+    return 1
+  fi
+  # The same path as Open PR in a thread: the wrap-up turn, the runner's checks, the push.
+  if out="$(_finish_session "$sk" 2>&1)"; then
+    local end=$(( $(date +%s) + 3600 ))
+    while [ "$(_ticket_events "$sk" 999999999 | jq -r '.state // empty' 2>/dev/null)" = wrapping ] && [ "$(date +%s)" -lt "$end" ]; do
+      sleep "${FXA_TRY_POLL_SECONDS:-10}"
+    done
+    pr="$(session_get "$sk" pr_url)"; [ -n "$pr" ] || out="$(session_get "$sk" last_error)"
+  fi
+  rm -f "$pidf"; session_pause "$sk" >&2 || true
+  [ -n "$pr" ] || { _ticket_block "$key" refused_ship "$(printf '%s' "$out" | grep -a . | tail -1)"; return 1; }
+  finish_notify "PR opened for ${key}" "$pr"
+  echo "PR: ${pr}"
+}
+
+# _ticket_session_run KEY CONTEXT   Start the ticket's session, or resume its earlier one that ended, then drive it.
+_ticket_session_run() {
+  local key="$1" sk="" old="" pf="" rc=0
+  old="$(cat "${PIPE_STATE_DIR}/${key}.session" 2>/dev/null || true)"
+  sk="$(pipeline_session_key "$key")"
+  if [ -n "$old" ] && session_exists "$old"; then
+    if session_live "$old"; then echo "ERROR: ${key} runs already as the session ${old}; continue it with: ticket-run ${key}" >&2; return 1; fi
+    sk="$(pipeline_session_key "$key" "$(date +%s)")"
+  else old=""; fi
+  echo "Run kind: fix" >&2
+  echo "Run core: session ${sk}${old:+ (resumes ${old})}" >&2
+  pf="$(mktemp)"; printf '%s\n' "$2" > "$pf"
+  cmd_task --source pipeline --id "$sk" --ticket "$key" --prompt-file "$pf" ${old:+--resume-from "$old"} >&2 || rc=$?
+  rm -f "$pf"
+  [ "$rc" = 0 ] || { _jira_launch_failed "$key" "$sk" fix; return 1; }
+  ticket_session_drive "$key" "$sk"
+}
+
+# ticket-run <KEY>   Drive the ticket's session again, after the job that drove it died (a manager restart).
+cmd_ticket_run() {
+  local key="" sk=""
+  key="$(jira_normalize_key "${1:-}")" || return 1
+  sk="$(cat "${PIPE_STATE_DIR}/${key}.session" 2>/dev/null || true)"
+  [ -n "$sk" ] && session_exists "$sk" || { echo "ERROR: ${key} has no session" >&2; return 1; }
+  ticket_session_drive "$key" "$sk"
+}
+
 # A branch checks out in one worktree only, so reuse the pool slot that holds it.
 # Refuse a worktree outside the pool: it is the operator's, and a launch resets it.
 _launch_slot_for() {
@@ -2803,8 +2889,9 @@ cmd_task() {
 
 # Runs detached: prepare the slot, write the fenced request, boot the runner.
 _cmd_session_boot() {
-  local key="$1" dir name nonce root sha fixh prr=""
+  local key="$1" dir name nonce root sha fixh prr="" tkt=""
   name="$(worktree_branch_for "$key")"; dir="$(session_run_dir "$key")"
+  tkt="$(session_get "$key" ticket)"
   # A dependency fix run boots at the head its run was claimed for, and only with the LLM proxy.
   fixh="$(session_get "$key" fix_head_sha)"
   [ -z "$fixh" ] || [ -n "${FXA_LLM_PROXY_URL:-}" ] || { echo "ERROR: a fix run needs the LLM proxy" >&2; session_set "$key" state failed; return 1; }
@@ -2925,6 +3012,8 @@ _cmd_session_boot() {
     # An investigation run: the host frame, the ticket and the earlier results, each fenced. No other scan of the frame.
     session_set "$key" untrusted 1
     inv_context "$key" "$nonce" > "${dir}/.fxa-jira-context.md" || { session_set "$key" state failed; return 1; }
+  elif [ -n "$tkt" ]; then
+    _session_ticket_context_file "$key" "$dir" || { session_set "$key" state failed; return 1; }
   else
   cat > "${dir}/.fxa-jira-context.md" <<EOF
 # Session ${key}
@@ -2955,7 +3044,8 @@ EOF
   check_prerequisites || { session_set "$key" state failed; return 1; }
   local prompt
   if [ -n "$resume_sid" ]; then prompt="$(_session_resume_prompt)"; else prompt="$(_session_first_prompt)"; fi
-  prompt="${prompt}$(_session_prompt_tail "$dir" "$([ -n "$resume_sid" ] && echo 1 || echo 0)")"
+  [ -z "$tkt" ] || prompt="${prompt}$(_session_ticket_note)"
+  prompt="${prompt}$(_session_prompt_tail "$dir" "$([ -n "$resume_sid" ] && echo 1 || echo 0)" ${tkt:+ticket})"
   _session_wants_stack "$key" && prompt="${prompt}${_SESSION_STACK_NOTE}"
   _session_has_boot && prompt="${prompt}${_SESSION_BOOT_NOTE}"
   [ -n "$notes" ] && [ -z "$resume_sid" ] && prompt="${prompt}${_SESSION_NOTES_NOTE}"
@@ -3574,7 +3664,10 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
   [ "$(session_get "$key" routine_draft)" = false ] && local FXA_PR_DRAFT=""
   rc=0
   local holder; holder="$(session_get "$key" thread)"; holder="${holder:+thread:${holder}}"; holder="${holder:-session:${key}}"
-  pr_url="$(FXA_LOCK_HOLDER="$holder" FXA_ALLOW_CI_EDITS="" FXA_WORKTREE_BASE="$base" FXA_PR_DRAFT="${FXA_PR_DRAFT-1}" FXA_PR_TEAM="${FXA_SESSION_PR_TEAM-}" FXA_FINISH_PR="$fpr" \
+  # A ticket session ships as a pipeline run does: the ticket's lock, the ship check, the team's reviewers.
+  local tk prt="${FXA_SESSION_PR_TEAM-}"; tk="$(session_get "$key" ticket)"
+  [ -z "$tk" ] || { holder="ticket:${tk}"; prt="${FXA_PR_TEAM-fxa-devs}"; }
+  pr_url="$(FXA_LOCK_HOLDER="$holder" FXA_SHIP_CHECK="$tk" FXA_ALLOW_CI_EDITS="" FXA_WORKTREE_BASE="$base" FXA_PR_DRAFT="${FXA_PR_DRAFT-1}" FXA_PR_TEAM="$prt" FXA_FINISH_PR="$fpr" \
     FXA_APP_COMMIT_FF="$frun" FXA_FIX_HEAD_SHA="$fhead" finish_push_and_pr "$tmp" "$create")" || rc=$?
   session_checkout_remove "$tmp"; rm -rf "$parent"
   [ "$rc" = 3 ] && { _session_finish_fail "$key" "the branch of the PR moved, so nothing was pushed" "$mode"; return 1; }
@@ -3916,6 +4009,7 @@ main() {
     freeslots)  cmd_freeslots "$@" ;;
     launchcap)  cmd_launchcap "$@" ;;
     launch)     cmd_launch "$@" ;;
+    ticket-run) cmd_ticket_run "$@" ;;
     launch-times) _launch_times "$@" ;;
     alive)      cmd_alive "$@" ;;
     progress)   cmd_progress "$@" ;;

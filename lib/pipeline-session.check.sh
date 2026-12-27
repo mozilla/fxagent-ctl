@@ -25,4 +25,62 @@ check "a second start for the same ticket is refused" "ERROR: session agent-fxa7
 check "a ticket session does not count as a Slack session or a routine run" "0|0|1" "$(_session_live_count)|$(_session_live_count routine)|$(_session_live_count pipeline)"
 check "the ticket cap refuses one more" "ERROR: no runner free: 1 ticket sessions are live, cap 1" \
   "$(PIPE_MAX_LAUNCHES_GCE=1 t --source pipeline --id agent-fxa8 --ticket FXA-8 --prompt-file "$tmp/t.md" | head -1)"
+# The boot: the ticket's fenced context is the runner's context file as it is, and the prompt says there is no person.
+mkdir -p "$tmp/run"; _session_ticket_context_file agent-fxa7 "$tmp/run"
+check "the runner's context is the ticket's fenced text, with no engineer's request frame" "1|0" \
+  "$(grep -c '^<<<UNTRUSTED-ab' "$tmp/run/.fxa-jira-context.md")|$(grep -c 'REQUEST-' "$tmp/run/.fxa-jira-context.md")"
+vm_guide_build() { echo GUIDE; }
+check "the prompt's tail names the ticket, not an engineer's message" "1|0" \
+  "$(_session_prompt_tail "$tmp/run" 0 ticket | grep -c '^The Jira ticket')|$(_session_prompt_tail "$tmp/run" 0 ticket | grep -c "engineer's message")"
+check "a Slack session's tail is as before" "1" "$(_session_prompt_tail "$tmp/run" 0 | grep -c "^The engineer's message")"
+check "the ticket note: no person reads, ready ships, a question blocks the ticket" "1|1|1" \
+  "$(_session_ticket_note | grep -c 'No person reads')|$(_session_ticket_note | grep -c "'status: ready'")|$(_session_ticket_note | grep -c "'status: needs-input'")"
+# The wrap-up: the handoff names the ticket, as the pipeline's ship check needs.
+echo '{"key":"agent-sl12","state":"active","runtime":"claude","source":"slack"}' > "$tmp/agent-sl12.json"
+check "a ticket session's handoff names the ticket and closes it" "1|1|0" \
+  "$(_session_wrapup_steps agent-fxa7 | grep -c 'issue "FXA-7"')|$(_session_wrapup_steps agent-fxa7 | grep -c "Closes FXA-7")|$(_session_wrapup_steps agent-fxa7 | grep -c 'There is no')"
+check "a Slack session's handoff names the session, with no ticket" "1|1" \
+  "$(_session_wrapup_steps agent-sl12 | grep -c 'issue "agent-sl12"')|$(_session_wrapup_steps agent-sl12 | grep -c 'There is no')"
+# The driver: what the host does with the end of the ticket session's turn.
+for f in _ticket_session_wanted _ticket_session_run ticket_session_drive _ticket_block cmd_ticket_run; do
+  eval "$(sed -n '/^'"$f"'() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
+done
+check "a relaunch gets a new key that fits the key rule" "1|1" \
+  "$(pipeline_session_key FXA-7 1798000000 | grep -cE '^agent-[a-z0-9]{12}$')|$([ "$(pipeline_session_key FXA-7 1)" != "$(pipeline_session_key FXA-7 2)" ] && echo 1)"
+gh_pr_state() { echo "$PRSTATE"; }
+want() { ( PIPE_CORE="${CORE-session}" PRSTATE="${PRSTATE:-FXA-7 none}" FXA_VM_BACKEND=gce _ticket_session_wanted FXA-7 "${1:-false}" "${2:-}" "${3:-false}" && echo yes || echo no ); }
+check "a first run of a session team is a session; the launch core, a rebase, a CI round, a dry run and a ticket with a PR are not" "yes|no|no|no|no|no" \
+  "$(want)|$(CORE=launch want)|$(want true)|$(want false ci.md)|$(want false '' true)|$(PRSTATE='FXA-7 12 OPEN' want)"
+check "a read-only team, a CI config ticket and an Android run stay on the launch path" "no|no|no" \
+  "$(PIPE_PR_OPEN=0 want)|$(FXA_ALLOW_CI_EDITS=1 want)|$(PIPE_ANDROID=1 want)"
+# drive <last event json> [pr url after the finish]   The labels and the pause that the driver makes.
+drive() {
+  ( : > "$tmp/acts"; echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
+    _session_try_wait() { [ "$1" != "{}" ]; }
+    _ticket_events() { printf '{"state":"%s","events":[%s]}\n' "$(session_get agent-fxa7 state)" "$EV"; }
+    _finish_session() { echo "finish $1" >> "$tmp/acts"; [ -n "$PR" ] || { echo "ERROR: nothing to push" >&2; return 1; }; session_set "$1" pr_url "$PR"; }
+    session_pause() { echo "pause $1" >> "$tmp/acts"; }; finish_notify() { echo "notify $2" >> "$tmp/acts"; }
+    cmd_label() { echo "label $*" | cut -c1-70 >> "$tmp/acts"; }
+    EV="$1" PR="${2:-}" ticket_session_drive FXA-7 agent-fxa7 >/dev/null 2>&1; echo "rc $?" >> "$tmp/acts"
+    paste -sd'|' "$tmp/acts" )
+}
+check "ready: the host opens the PR, pauses the session and tells the operator" \
+  "finish agent-fxa7|pause agent-fxa7|notify https://github.com/o/r/pull/3|rc 0" \
+  "$(drive '{"type":"turn_end","status":"ready","text":"done"}' https://github.com/o/r/pull/3)"
+check "a question: the ticket is blocked with the agent's text, and the session pauses" \
+  "pause agent-fxa7|label FXA-7 blocked the agent asks: which flag name?|rc 1" \
+  "$(drive '{"type":"turn_end","status":"needs-input","text":"which flag name?"}')"
+check "an error: the ticket is blocked as a launch error" "pause agent-fxa7|label FXA-7 blocked launch_error the session agent-fxa7 failed: boom|rc 1" \
+  "$(drive '{"type":"error","text":"boom"}')"
+check "ready with nothing to ship: the ticket is blocked with the refusal" "finish agent-fxa7|pause agent-fxa7|label FXA-7 blocked refused_ship ERROR: nothing to push|rc 1" \
+  "$(drive '{"type":"turn_end","status":"ready","text":"done"}')"
+# A second driver for the same ticket does nothing while the first one runs.
+echo "$$" > "$PIPE_STATE_DIR/FXA-7.drive.pid"
+check "a second driver is refused while the first runs" "ERROR: FXA-7 has a driver already (pid $$)" \
+  "$(ticket_session_drive FXA-7 agent-fxa7 2>&1 | head -1)"
+rm -f "$PIPE_STATE_DIR/FXA-7.drive.pid"
+# The launch: a live session of the ticket is not started twice.
+echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
+check "a launch of a ticket with a live session is refused" "ERROR: FXA-7 runs already as the session agent-fxa7; continue it with: ticket-run FXA-7" \
+  "$(_ticket_session_run FXA-7 ctx 2>&1 | head -1)"
 exit "$fail"
