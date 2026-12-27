@@ -42,4 +42,14 @@ FC="$tmp/fc" SLOTS=2 FC_OFF_MARK="$tmp/offmark"; cmd_start() { echo started; }; 
 check "a claim during a power-off is refused, and takes no slot" "1|0" "$(cmd_claim x >/dev/null 2>&1; echo $?)|$(ls "$tmp/fc/slots" 2>/dev/null | wc -l | tr -d ' ')"
 rm -f "$tmp/offmark"
 check "a claim with no power-off takes a slot" "1 10.0.0.1" "$(cmd_claim x 2>/dev/null)"
+# A slot takes the disk copied ahead, once; the next start copies its own, and a new spare follows.
+for f in take_disk spare_disk; do eval "$(grep "^$f() {.*}$" "$(dirname "$S")/fc" || sed -n "/^$f() {/,/^}/p" "$(dirname "$S")/fc")"; done
+d="$tmp/fc/snap/s1"; mkdir -p "$d" "$tmp/fc/run"; echo disk > "$d/rootfs.ext4"
+cp() { echo cp >> "$tmp/cps"; command cp "$2" "$3"; }; flock() { return "${LOCKED:-0}"; }; : > "$tmp/cps"
+spare_disk "$d"; spare_disk "$d"; : > "$tmp/cps.1"; mv "$tmp/cps" "$tmp/cps.1"; : > "$tmp/cps"
+check "one spare disk is made, and no second one while it waits" "1|disk" "$(wc -l < "$tmp/cps.1" | tr -d ' ')|$(cat "$d/spare.ext4")"
+take_disk "$d" "$tmp/a"; a="$(wc -l < "$tmp/cps" | tr -d ' ')"; take_disk "$d" "$tmp/b"
+check "the first slot takes the spare, the next copies its own" "0|1|disk|disk|disk" "$a|$(wc -l < "$tmp/cps" | tr -d ' ')|$(cat "$tmp/a")|$(cat "$tmp/b")|$(cat "$d/rootfs.ext4")"
+( LOCKED=1; spare_disk "$d" ); check "no second maker beside one that runs" "no" "$([ -e "$d/spare.ext4" ] && echo yes || echo no)"
+unset -f cp flock
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

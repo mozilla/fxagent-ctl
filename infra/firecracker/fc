@@ -140,15 +140,27 @@ cmd_snapshot() {
   local i; for i in $(seq 30); do kill -0 "$(cat "$FC/run/fc0.pid" 2>/dev/null)" 2>/dev/null || break; sleep 1; done
   kill_slot 0; net_down 0
   ln -sfn "$d" "$FC/snap/latest"
+  spare_disk "$d" || true
+}
+
+# take_disk <snapshot dir> <file>   The slot's own disk: the copy made ahead, else a new one. The disk is in
+# 200,000 extents, so even a reflink copy takes 3 to 5 s.
+take_disk() { mv "$1/spare.ext4" "$2" 2>/dev/null || cp --reflink=always "$1/rootfs.ext4" "$2"; }
+# spare_disk <snapshot dir>   Make the next slot's copy. It goes with its snapshot. One maker at a time; a cut one leaves only the .tmp.
+spare_disk() {
+  ( flock -n 8 || exit 0; [ ! -e "$1/spare.ext4" ] || exit 0
+    cp --reflink=always "$1/rootfs.ext4" "$1/spare.tmp" && mv "$1/spare.tmp" "$1/spare.ext4" ) 8> "$FC/run/spare.lock"
 }
 
 cmd_start() {
-  local n="$1" label="${2:-}" d="$FC/snap/latest" ip t0 t1 t2
+  local n="$1" label="${2:-}" d ip t0 t1 t2
+  # One snapshot for the memory and the disk, also when a refresh moves latest meanwhile.
+  d="$(readlink -f "$FC/snap/latest")"
   [ "$n" -ge 1 ] && [ "$n" -le "$SLOTS" ] || { echo "ERROR: slot must be 1..$SLOTS" >&2; return 1; }
   ip="$(slot_ip "$n")"; t0="$(now_ms)"
   kill_slot "$n"; net_up "$n"
   mkdir -p "$FC/slots/$n"; rm -f "$FC/slots/$n/rootfs.ext4"
-  cp --reflink=always "$d/rootfs.ext4" "$FC/slots/$n/rootfs.ext4"
+  take_disk "$d" "$FC/slots/$n/rootfs.ext4"
   launch "$n" "$FC/slots/$n/rootfs.ext4"
   # The memory file is mapped private: slots share its clean pages in the page cache.
   api "$n" PUT snapshot/load "{\"snapshot_path\": \"$d/vmstate\", \"mem_backend\": {\"backend_type\": \"File\", \"backend_path\": \"$d/mem\"}, \"resume_vm\": true}"
@@ -159,6 +171,8 @@ cmd_start() {
   t2="$(now_ms)"
   printf '%s\t%s\t%s\n' "$label" "$ip" "$(date +%s)" > "$FC/slots/$n/meta"
   echo "slot $n ip=$ip restore_ms=$(( t1 - t0 )) ssh_ms=$(( t2 - t0 ))"
+  # The next slot's. A new process: a subshell keeps bash's saved copy of stdout, and the caller would wait for it.
+  setsid bash "$0" spare "$d" < /dev/null > /dev/null 2>&1 9>&- &
 }
 
 cmd_claim() {
@@ -198,6 +212,7 @@ case "${1:-}" in
   claim) cmd_claim "${2:?label}" ;;
   stop) cmd_stop "${2:?slot}" ;;
   list) cmd_list ;;
+  spare) spare_disk "${2:?snapshot dir}" ;; # internal: cmd_start runs it in the background
   touch) [[ "${2:?slot}" =~ ^[0-9]+$ ]] && [ -f "$FC/slots/$2/meta" ] && touch "$FC/slots/$2/meta" ;;
   ssh) n="${2:?slot}"; shift 2; exec ssh "${SSHO[@]}" -o ConnectTimeout=10 "fxa@$(slot_ip "$n")" "$@" ;;
   *) sed -n '2,10p' "$0"; exit 1 ;;
