@@ -1356,10 +1356,13 @@ agent_run() {
   local guide_b64; guide_b64="$(vm_guide_build "$([ "${FXA_SESSION_MODE:-}" = 1 ] && echo session || echo pipeline)" | base64 | tr -d '\n')"
   vm_exec "$name" sudo bash -c "echo '${guide_b64}' | base64 -d > /etc/vm-agent-guide.md && chmod 644 /etc/vm-agent-guide.md" 2>/dev/null \
     || echo "  WARN: could not send the VM guide; the image's copy stays" >&2
+  # A developer sandbox (lib/devbox.sh) has no agent, so it gets no agent config and no credential.
+  if [ "${FXA_DEVBOX:-}" != 1 ]; then
   runtime_setup_config "$name" || { vm_batch_flush "$name" || true; _stop_pin; vm_delete "$name"; return 1; }
   runtime_inject_auth "$workspace_dir" "$name" || { vm_batch_flush "$name" || true; _stop_pin; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
 
   _write_screenrc "$name"
+  fi
   vm_batch_flush "$name" || { echo "ERROR: agent config did not reach the runner." >&2; _stop_pin; _slot_creds_rm "$workspace_dir"; vm_delete "$name"; return 1; }
 
   # The pin, then the egress firewall. A run that starts open is worse than no
@@ -1405,7 +1408,7 @@ agent_run() {
     # The runner has its copy; none stays in plain text in the slot.
     _slot_creds_rm "$workspace_dir"
   fi
-  _launch_in_screen "$name"
+  [ "${FXA_DEVBOX:-}" = 1 ] || _launch_in_screen "$name"
 
   [ -n "$prompt" ] && runtime_submit_prompt "$full_name" "$name"
 

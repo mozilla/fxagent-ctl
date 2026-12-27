@@ -74,6 +74,7 @@ source "${SCRIPT_DIR}/lib/skills.sh"
 source "${SCRIPT_DIR}/lib/routines.sh"
 source "${SCRIPT_DIR}/lib/answer.sh"
 source "${SCRIPT_DIR}/lib/devslot.sh"
+source "${SCRIPT_DIR}/lib/devbox.sh"
 
 usage() {
   cat <<'USAGE'
@@ -108,6 +109,8 @@ COMMANDS:
   profile env                  The loaded team's settings, sorted, for a diff of two loads; a secret shows set or unset
   devslot up|down|reset <profile> | run <profile> '<cmd>' | sync <profile> <dir> < tar.gz | list
                                A warm Firecracker slot for building a profile (needs FXA_FC_HOST)
+  devbox up --owner <email> --key-file <file> | list --owner <email> | down <name> --owner <email>
+                               A developer sandbox for the fxagent CLI; the dashboard calls it (needs --backend gce)
   list                         List all agents and their status
   logs <name> [--follow]       View agent logs
   stop <name>                  Stop and remove an agent
@@ -3961,6 +3964,8 @@ main() {
     ssh)        cmd_ssh "$@" ;;
     exec)       cmd_exec "$@" ;;
     devslot)    cmd_devslot "$@" ;;
+    devbox)     cmd_devbox "$@" ;;
+    devbox-boot) cmd_devbox_boot "$@" ;;
     profile)    # --force as the last word: save a record that stops a saved routine (set, restore, approve).
                 [ $# -lt 3 ] || [ "${!#}" != --force ] || { local FXA_TEAMS_FORCE=1; set -- "${@:1:$(($# - 1))}"; }
                 case "${1:-}" in

@@ -686,6 +686,20 @@ def team_member(user, team):
     return bool(users) and slack_lookup(user)[0] in users
 
 
+def may_sandbox(user, team):
+    """True when this email may start a developer sandbox for the team: the team's people, but only its admins when the
+    team has runtime secrets, because the sandbox gets them."""
+    if admin_for(user, team):
+        return True
+    if not team_member(user, team):
+        return False
+    try:
+        rec = json.loads((Path(os.environ.get("FXA_TEAMS_DIR") or Path.home() / ".claude/state/teams") / f"{team}.json").read_text())
+        return not (rec.get("secrets") or {}).get("runtime")
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def admin_teams(user):
     """The teams whose record names this email as an admin."""
     teams = globals().get("TEAMS")
@@ -1244,6 +1258,58 @@ class Handler(BaseHTTPRequestHandler):
             self._json(401, {"error": "no signed user: open the dashboard through the gateway"})
         return user
 
+    def _sandboxes(self, method, path):
+        """The signed person's developer sandboxes, for the fxagent CLI. GET /api/sandboxes lists them; POST /api/sandboxes
+        {team, key: an ed25519 public key} starts one; POST /api/sandboxes/<name>/down stops one of their own."""
+        user = self._signed(method, path)
+        if not user:
+            return
+        args = ["--backend", "gce"]
+        if method == "GET":
+            args += ["devbox", "list", "--owner", user]
+        elif path != "/api/sandboxes":
+            args += ["devbox", "down", path.split("/")[3], "--owner", user]
+        f = None
+        try:
+            if method == "POST":
+                if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+                    self._json(415, {"error": "send JSON"})
+                    return
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(n) or b"{}") if 0 <= n <= 4096 else None
+                except ValueError:
+                    body = None
+                if not isinstance(body, dict):
+                    self._json(400, {"error": "send a JSON object, at most 4 KB"})
+                    return
+                if path == "/api/sandboxes":
+                    team, key = body.get("team"), body.get("key")
+                    if not (isinstance(team, str) and re.fullmatch(TEAM_NAME, team) and isinstance(key, str)):
+                        self._json(400, {"error": "send {team, key}"})
+                        return
+                    if not may_sandbox(user, team):
+                        self._json(403, {"error": f"your account cannot start a sandbox for the team {team}; ask an admin of the team"})
+                        return
+                    fd, f = tempfile.mkstemp(suffix=".pub")
+                    with os.fdopen(fd, "w") as out:
+                        out.write(key)
+                    args += ["--pipeline", team, "devbox", "up", "--owner", user, "--key-file", f]
+            proc = ctl_run(args, timeout=140)
+        except Exception as exc:
+            self._json(503, {"error": type(exc).__name__})
+            return
+        finally:
+            if f:
+                os.unlink(f)
+        out = (proc.stdout or "").strip()
+        if proc.returncode != 0:
+            self._json(400, {"error": ((proc.stderr or "").strip().splitlines() or ["failed"])[-1][:500]})
+        elif method == "GET":
+            self._json(200, {"sandboxes": json.loads(out or "[]")})
+        else:
+            self._json(200, {"ok": True, "name": out.splitlines()[-1].split(" ")[0]} if out else {"ok": True})
+
     def _team_secret(self, user, name, body):
         """Store a new version of a secret the team's record names. The value goes to the ctl on stdin and
         never comes back, in the answer, a log or the audit row."""
@@ -1723,6 +1789,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/live/tails":
             self._live_tails(path)
             return
+        if re.fullmatch(r"/api/sandboxes(/agent-[a-z0-9]{4,12}/down)?", path):
+            self._sandboxes("POST", path)
+            return
         if re.fullmatch(rf"/api/teams/{TEAM_NAME}/routines(/[0-9]{{1,9}}(/(pause|resume|delete|run|stop))?)?", path):
             self._routine_write(path)
             return
@@ -1831,6 +1900,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/team-admin":
             user = signed_user(self.headers, "GET", path, read_hmac_key(), int(time.time()))
             self._json(200, {"user": user, "admin": bool(user and user in team_admins()), "teams": admin_teams(user) if user else []})
+            return
+        if path == "/api/sandboxes":
+            self._sandboxes("GET", path)
             return
         # The Users page: a platform admin reads every user; a team admin, the people of the teams they admin.
         if path == "/api/users":

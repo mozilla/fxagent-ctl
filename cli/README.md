@@ -1,6 +1,6 @@
 # fxagent
 
-A command line for developers: a sandbox for your team's repo, with your local code in it. The commands that start and stop a sandbox come next.
+A command line for developers: a sandbox for your team's repo, with your local code in it.
 
 ## Set it up
 
@@ -19,9 +19,17 @@ You need Node 22 or later. There is nothing to install.
 
 The refresh token is in the macOS Keychain or in libsecret. With neither, it is in a file that only you can read. `fxagent logout` revokes it.
 
+## Start and stop a sandbox
+
+- `fxagent up --team <team>` starts one and waits until it is ready, which takes some minutes. Save your team with `fxagent config set team <team>`. The other commands then use this sandbox.
+- `fxagent status` lists your sandboxes.
+- `fxagent down` deletes the sandbox. It stops if the sandbox has edits that you do not have, and `--force` loses them.
+
+You can have one sandbox, and a team can have two. A sandbox ends after 30 minutes with no connection and no work, and after 4 hours in any case. Get your edits with `fxagent pull` before that. The people in the team's record can start one. If the team has runtime secrets, only its admins can.
+
 ## Work in a sandbox
 
-Run these in your checkout. Name the sandbox with `--sandbox`, or set `FXAGENT_SANDBOX`.
+Run these in your checkout. They use the last sandbox that you started. For another one, use `--sandbox`, or set `FXAGENT_SANDBOX`.
 
 - `fxagent sync` makes the sandbox's tree the same as yours, with new files and edits that you did not commit. Files that git ignores, such as `.env`, stay on your machine. It lists the files that git does not track yet. It stops if the sandbox has edits that you do not have, and `--force` replaces them.
 - `fxagent run '<command>'` syncs, then runs the command in the repo.

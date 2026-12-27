@@ -42,8 +42,10 @@ async def rec(app, key, fresh=False):
 async def token(request):
     c = base64.urlsafe_b64encode(json.dumps({"email": open(tmp + "/who").read(), "exp": time.time() + 3600}).encode()).decode().rstrip("=")
     return web.json_response({"id_token": f"h.{c}.s"})
+async def boxes(request):
+    return web.json_response({"sandboxes": [{"name": "agent-abcd12", "state": "active"}]} if request.method == "GET" else {"ok": True})
 main.iap_email, main.record = iap, rec
-app = web.Application(); app.cleanup_ctx.append(main.session); app.router.add_get("/d/{key}/ssh", main.ssh); app.router.add_post("/token", token)
+app = web.Application(); app.cleanup_ctx.append(main.session); app.router.add_get("/d/{key}/ssh", main.ssh); app.router.add_post("/token", token); app.router.add_get("/api/sandboxes", boxes); app.router.add_post("/api/sandboxes/agent-abcd12/down", boxes)
 web.run_app(app, host="127.0.0.1", port=gw, print=lambda *_: open(tmp + "/port", "w").write(str(gw)))
 PY
 printf dev@example.com > "$tmp/who"
@@ -95,7 +97,10 @@ check "pull puts the edits on a branch, and the working tree stays" "agent|made|
 check "the command that pull prints applies them" "agent|made" "$(cd "$mine" && m add -A; eval "$(tail -1 "$tmp/pull")" >/dev/null 2>&1; echo "$(cat a)|$(cat made)")"
 echo mine > "$mine/a"
 check "after a pull, a sync goes through" "mine" "$(fx sync >/dev/null; cat "$box/a")"
+echo unseen > "$box/a"
+check "down stops at edits that the person does not have" "yes" "$(fx down | grep -q 'fxagent pull' && echo yes)"
 echo again > "$box/a"; fx pull >/dev/null
+check "and after a pull it goes on" "agent-abcd12 is stopped and deleted." "$(fx down; mkdir -p "$keyd"; cp "$tmp/key" "$keyd/id_ed25519")"
 check "a second pull moves the same branch" "again" "$(m show fxagent/agent-abcd12:a)"
 echo lost > "$box/a"
 check "sync --force replaces the edits, and the sandbox keeps a copy" "mine|lost" "$(fx sync --force >/dev/null; cat "$box/a")|$(git -C "$box" show refs/fxagent/replaced:a)"

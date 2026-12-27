@@ -10,10 +10,11 @@ description: Use the fxagent CLI to work in a developer sandbox, a cloud VM that
 ## Before you start
 
 1. Run `fxagent whoami`. Exit code 3 means that the person is not signed in. Ask them to run `fxagent login`, because it needs their browser. Do not try to sign in for them.
-2. Get the sandbox's name, such as `agent-abc123`, from the person. Set it once: `export FXAGENT_SANDBOX=agent-abc123`. If each of your commands runs in a new shell, use `--sandbox agent-abc123` on each one. Never guess a name.
-3. Go to the person's checkout. `sync`, `pull`, `run` and `firefox` use the git repo of the current directory.
+2. Run `fxagent status`. If an active sandbox is there, use it. The commands use the last one that this machine started. For another one, add `--sandbox <name>`.
+3. If there is none, ask the person before you start one, because it costs money. Then run `fxagent up --team <team>` as a background task. It takes some minutes. Get the team's name from the person, or from `fxagent config get team`.
+4. Go to the person's checkout. `sync`, `pull`, `run` and `firefox` use the git repo of the current directory.
 
-The CLI cannot start, list or stop a sandbox yet. If there is no sandbox, tell the person.
+A sandbox ends after 30 minutes with no connection and no work, and after 4 hours in any case. Its edits are then out of reach, so run `fxagent pull` when a command made edits that matter.
 
 ## Commands
 
@@ -24,10 +25,12 @@ The CLI cannot start, list or stop a sandbox yet. If there is no sandbox, tell t
 | Only send the working tree | `fxagent sync` |
 | Get the sandbox's edits as a local branch | `fxagent pull` |
 | Open Firefox on the sandbox's FxA stack | `fxagent firefox` |
+| Delete the sandbox | `fxagent down` |
 
 - Give `run` the whole command as one quoted argument. Its exit code is the command's exit code. If ssh cannot connect, the code is 255.
 - Do not use `fxagent ssh`. It opens an interactive shell for a person. Use `run`.
-- `whoami`, `sync` and `pull` take `--json`. `run` prints the command's own output.
+- Run `down` only when the person asks, or when you started the sandbox for this task and the task is done. Use `--force` only if the person agrees to lose the sandbox's edits.
+- `whoami`, `up`, `status`, `down`, `sync` and `pull` take `--json`. `run` prints the command's own output.
 
 ## The usual loop
 
@@ -60,7 +63,7 @@ Do not sync while it runs, because a sync changes the files that it reads.
 
 ## FxA stack and Firefox
 
-1. Start the stack, if it is not up. It takes about 2 minutes:
+1. The stack starts with the sandbox. If it is not up, start it. It takes about 2 minutes:
 
    ```bash
    fxagent run 'setsid -f fxa-start > /tmp/fxa-start.log 2>&1 < /dev/null'
@@ -79,7 +82,8 @@ With `run`, a connection problem is exit code 255, so read the message for the c
 | 3, or `Run fxagent login` | Ask the person to run `fxagent login` |
 | 4, or `your account cannot use this sandbox` | Tell the person. Do not try another way in |
 | 2, bad usage | Read `fxagent <command> --help` |
-| `sandbox not found` | It may have ended. Ask the person |
+| `sandbox not found` | It ended. Look at `fxagent status` |
+| `you already have a sandbox` | Use it: `fxagent status` names it |
 | `this machine has no key` | Only the machine that started a sandbox can use it |
 
 ## Rules

@@ -1187,6 +1187,8 @@ session_idle_sweep() {
       fi
       _session_unlock "$key"; continue
     fi
+    # A developer sandbox has its own rules: no turn, no pause.
+    if [ "$(jq -r '.source // ""' "$f")" = dev ]; then devbox_sweep "$key"; continue; fi
     # A pause nobody came back to is over: stopped. A reply still resumes it from the saved work.
     # So is pr_open, a state that older records hold: a resume from stopped keeps the PR's branch.
     st="$(jq -r .state "$f")"
@@ -1546,7 +1548,7 @@ _session_live_count() {
   for f in "$SESSION_DIR"/agent-*.json; do
     [ -f "$f" ] || continue
     k="$(basename "$f" .json)"; session_live "$k" || continue
-    src="$(session_get "$k" source 2>/dev/null || true)"; case "$src" in routine|pipeline) ;; *) src="" ;; esac
+    src="$(session_get "$k" source 2>/dev/null || true)"; case "$src" in routine|pipeline|dev) ;; *) src="" ;; esac
     [ "$src" != "${1:-}" ] || n=$(( n + 1 ))
   done
   echo "$n"

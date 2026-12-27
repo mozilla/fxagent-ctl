@@ -74,6 +74,16 @@ git update-ref refs/fxagent/base ${commit}`);
   return { commit, new_files: added ? added.split('\n') : [] };
 }
 
+// True when the sandbox has edits that no pull has fetched. The commit it started at counts as the first sync.
+export function dirty({ env, key, dir = '/workspace' }) {
+  const r = remote(env, key, `cd ${quote(dir)}
+${SNAP}
+base=$(ref base '^{tree}'); [ "$tree" = "\${base:-$(git rev-parse 'HEAD^{tree}')}" ] || [ "$tree" = "$(ref out '^{tree}')" ] || exit 9`);
+  if (r.status === 9) return true;
+  must(r, 'could not read the sandbox');
+  return false;
+}
+
 // The sandbox's edits since the last sync, as the local branch fxagent/<sandbox>. Its first parent is that sync.
 export function pull({ env, cwd, key, dir = '/workspace' }) {
   const root = rootOf(cwd, env);

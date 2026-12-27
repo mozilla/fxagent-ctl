@@ -177,3 +177,37 @@ test('proxy says why the gateway refused, with its exit code', async () => {
     assert.deepEqual([r.code, why.test(r.err), r.out], [code, true, ''], r.err);
   }
 });
+
+test('up sends only the public key, waits for the sandbox, and the next command uses it', async () => {
+  const row = (state, more) => ({ body: { sandboxes: [{ name: 'agent-abcd12', team: 'fxa', state, idle_seconds: 1800, ...more }] } });
+  answers['POST /api/sandboxes'] = { ok: true, name: 'agent-abcd12' };
+  answers['GET /api/sandboxes'] = [row('starting'), { status: 502, body: { error: 'x' } }, row('active', { expires: 4e9 })];
+  const r = await run(['up', '--team', 'fxa']);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^agent-abcd12 is up until .* 30 minutes without use/);
+  const sent = calls.find((x) => x.method === 'POST').body;
+  assert.equal(sent.team, 'fxa');
+  assert.match(sent.key, /^ssh-ed25519 \S{68} fxagent$/);
+  const key = path.join(dir(), 'sandboxes', 'agent-abcd12', 'id_ed25519');
+  assert.equal(fs.statSync(key).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(path.join(dir(), 'sandboxes')), ['agent-abcd12']);
+  assert.match((await run(['status'])).out, /^agent-abcd12 fxa active until \S+( [AP]M)?$/);
+  answers['POST /api/sandboxes/agent-abcd12/down'] = { ok: true };
+  const d = await run(['down', '--force']);
+  assert.equal(d.code, 0, d.err);
+  assert.equal(last().url, '/api/sandboxes/agent-abcd12/down');
+  assert.ok(!fs.existsSync(key));
+  assert.equal((await run(['sync'])).code, 2);
+});
+
+test('up says why it was refused or did not start, and keeps no key of a refused one', async () => {
+  assert.equal((await run(['up'])).code, 2);
+  answers['POST /api/sandboxes'] = { status: 403, body: { error: 'your account cannot start a sandbox' } };
+  assert.equal((await run(['up', '--team', 'fxa'])).code, 4);
+  assert.deepEqual(fs.readdirSync(path.join(dir(), 'sandboxes')), []);
+  answers['POST /api/sandboxes'] = { ok: true, name: '../../x' };
+  assert.equal((await run(['up', '--team', 'fxa'])).code, 1);
+  answers['POST /api/sandboxes'] = { ok: true, name: 'agent-abcd12' };
+  answers['GET /api/sandboxes'] = { sandboxes: [{ name: 'agent-abcd12', state: 'failed', why: 'no zone has room' }] };
+  assert.match((await run(['up', '--team', 'fxa'])).err, /did not start: no zone has room/);
+});

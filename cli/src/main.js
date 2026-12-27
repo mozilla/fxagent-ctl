@@ -6,6 +6,7 @@ import { EXIT, Fail, KEYS, loadConfig, saveConfig, serverUrl, TEAM, tokenStore }
 import { firefox } from './firefox.js';
 import { proxy } from './proxy.js';
 import { interactive } from './ssh.js';
+import { down, status, up } from './sandbox.js';
 import { pull, sync } from './sync.js';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -18,12 +19,15 @@ const GLOBAL = {
   help: { ...bool('show help'), short: 'h' },
   version: bool('show the version'),
 };
-const BOX = { sandbox: { ...str('the sandbox (FXAGENT_SANDBOX)'), short: 's' } };
+const BOX = { sandbox: { ...str('the sandbox (FXAGENT_SANDBOX); the last one you started unless given'), short: 's' } };
 // Each command: its arguments, one line of help, its own flags, and what it runs.
 const COMMANDS = {
   login: { help: 'sign in with Google', flags: { 'no-browser': bool('print the address, and paste the answer') }, run: cmdLogin },
   logout: { help: 'revoke the sign-in and delete it', run: cmdLogout },
   whoami: { help: 'the account you are signed in with', run: cmdWhoami },
+  up: { help: 'start a sandbox for your team, and use it from now on', flags: { team: str('the team; the saved one unless given') }, run: cmdUp },
+  status: { help: 'your sandboxes', run: cmdStatus },
+  down: { help: 'stop the sandbox and delete it', flags: { ...BOX, force: bool("lose the sandbox's own edits") }, run: cmdDown },
   sync: { help: 'send your working tree, new files included; what git ignores stays here', flags: { ...BOX, force: bool("replace the sandbox's own edits") }, run: cmdSync },
   pull: { help: "get the sandbox's edits as a local branch", flags: BOX, run: cmdPull },
   run: { args: '<command>', help: 'send your working tree, then run a command in the repo on the sandbox', flags: { ...BOX, 'no-sync': bool('do not send the working tree first') }, run: cmdRun },
@@ -57,8 +61,29 @@ async function cmdWhoami(c) {
   c.print({ user: w.user }, line(w.user));
 }
 const boxName = (key) => (/^agent-[a-z0-9]{4,12}$/.test(key) ? key : bad('a sandbox looks like agent-abc123'));
-const box = (c) => boxName(c.flags.sandbox || c.env.FXAGENT_SANDBOX || bad('which sandbox? Use --sandbox <name>'));
+const box = (c) => boxName(c.flags.sandbox || c.env.FXAGENT_SANDBOX || c.saved.sandbox || bad('no sandbox: run fxagent up, or name one with --sandbox'));
 const at = (c) => ({ env: c.env, cwd: c.cwd, key: box(c), dir: c.env.FXAGENT_WORKSPACE });
+const call = (c) => api({ ...c.remote(), log: c.log });
+const clock = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+async function cmdUp(c) {
+  const team = c.flags.team || c.saved.team || bad('which team? Use --team <name>, or save it: fxagent config set team <name>');
+  if (!TEAM.test(team)) bad(`${line(team)} is not a team name`);
+  const b = await up({ env: c.env, call: call(c), team, say: c.io.err, sleep: c.sleep, started: (name) => saveConfig(c.env, { ...c.saved, sandbox: name }) });
+  c.print(b, `${b.name} is up${b.expires ? ` until ${clock(b.expires)}` : ''}. It stops after ${Math.round(b.idle_seconds / 60)} minutes without use. Next: fxagent run '<command>'`);
+}
+async function cmdStatus(c) {
+  const rows = await status({ env: c.env, call: call(c) });
+  c.print({ sandboxes: rows }, rows.length ? rows.map((b) => line(`${b.name}  ${b.team}  ${b.state}${b.state === 'active' && b.expires ? ` until ${clock(b.expires)}` : ''}${b.why ? ` (${b.why})` : ''}${b.here ? '' : '  started on another machine'}`)).join('\n') : 'You have no sandbox. Start one: fxagent up');
+}
+async function cmdDown(c) {
+  const key = box(c);
+  await down({ env: c.env, call: call(c), key, dir: c.env.FXAGENT_WORKSPACE, force: c.flags.force });
+  if (c.saved.sandbox === key) {
+    const { sandbox, ...rest } = c.saved;
+    saveConfig(c.env, rest);
+  }
+  c.print({ name: key, stopped: true }, `${key} is stopped and deleted.`);
+}
 function cmdSync(c) {
   const r = sync({ ...at(c), force: c.flags.force });
   const n = r.new_files.length;
@@ -143,7 +168,7 @@ const terminal = {
 };
 
 // The second argument is what a test replaces.
-export async function main(argv, { env = process.env, io = terminal, google = GOOGLE, open, pipe, cwd = process.cwd() } = {}) {
+export async function main(argv, { env = process.env, io = terminal, google = GOOGLE, open, pipe, sleep, cwd = process.cwd() } = {}) {
   const json = argv.includes('--json');
   try {
     const p = parse(argv);
@@ -156,7 +181,7 @@ export async function main(argv, { env = process.env, io = terminal, google = GO
     const cfg = { ...saved, client_id: env.FXAGENT_CLIENT_ID || saved.client_id };
     const store = () => tokenStore(env, cfg.client_id || 'default');
     const c = {
-      env, io, google, open, pipe, cwd, cfg, saved, store, flags: p.flags,
+      env, io, google, open, pipe, sleep, cwd, cfg, saved, store, flags: p.flags,
       log: p.flags.verbose ? io.err : undefined,
       print: (obj, human) => void io.out(json ? JSON.stringify(obj) : human),
       remote() {
