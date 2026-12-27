@@ -39,6 +39,9 @@ check "the ticket note: no person reads, ready ships, a question blocks the tick
 echo '{"key":"agent-sl12","state":"active","runtime":"claude","source":"slack"}' > "$tmp/agent-sl12.json"
 check "a ticket session's handoff names the ticket and closes it" "1|1|0" \
   "$(_session_wrapup_steps agent-fxa7 | grep -c 'issue "FXA-7"')|$(_session_wrapup_steps agent-fxa7 | grep -c "Closes FXA-7")|$(_session_wrapup_steps agent-fxa7 | grep -c 'There is no')"
+echo '{"key":"agent-rnd9","state":"active","runtime":"claude","source":"pipeline","ticket":"FXA-7","round":"feedback"}' > "$tmp/agent-rnd9.json"
+check "a review round's handoff keeps the summary of its comments; a first run's does not ask for one" "1|0" \
+  "$(_session_wrapup_steps agent-rnd9 | grep -c 'feedback_summary')|$(_session_wrapup_steps agent-fxa7 | grep -c 'feedback_summary')"
 check "a Slack session's handoff names the session, with no ticket" "1|1" \
   "$(_session_wrapup_steps agent-sl12 | grep -c 'issue "agent-sl12"')|$(_session_wrapup_steps agent-sl12 | grep -c 'There is no')"
 # The driver: what the host does with the end of the ticket session's turn.
@@ -48,11 +51,36 @@ done
 check "a relaunch gets a new key that fits the key rule" "1|1" \
   "$(pipeline_session_key FXA-7 1798000000 | grep -cE '^agent-[a-z0-9]{12}$')|$([ "$(pipeline_session_key FXA-7 1)" != "$(pipeline_session_key FXA-7 2)" ] && echo 1)"
 gh_pr_state() { echo "$PRSTATE"; }
-want() { ( PIPE_CORE="${CORE-session}" PRSTATE="${PRSTATE:-FXA-7 none}" FXA_VM_BACKEND=gce _ticket_session_wanted FXA-7 "${1:-false}" "${2:-}" "${3:-false}" && echo yes || echo no ); }
+want() { ( PIPE_CORE="${CORE-session}" PRSTATE="${PRSTATE:-FXA-7 none}" FXA_VM_BACKEND=gce _ticket_session_wanted "${K:-FXA-8}" "${1:-false}" "${2:-}" "${3:-false}" && echo yes || echo no ); }
 check "a first run of a session team is a session; the launch core, a rebase, a CI round, a dry run and a ticket with a PR are not" "yes|no|no|no|no|no" \
   "$(want)|$(CORE=launch want)|$(want true)|$(want false ci.md)|$(want false '' true)|$(PRSTATE='FXA-7 12 OPEN' want)"
 check "a read-only team, a CI config ticket and an Android run stay on the launch path" "no|no|no" \
   "$(PIPE_PR_OPEN=0 want)|$(FXA_ALLOW_CI_EDITS=1 want)|$(PIPE_ANDROID=1 want)"
+# A round (4b): a ticket with a saved session runs its review or CI round as a turn of that session.
+echo agent-fxa7 > "$PIPE_STATE_DIR/FXA-7.session"
+echo '{"key":"agent-fxa7","state":"paused","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
+check "a round on an open PR is a session turn when the ticket has a session, with or without a CI file" "yes|yes" \
+  "$(K=FXA-7 PRSTATE='FXA-7 12 OPEN' want)|$(K=FXA-7 PRSTATE='FXA-7 12 OPEN' want false ci.md)"
+check "a rebase stays on the launch path, and so does a round of a ticket with no session" "no|no" \
+  "$(K=FXA-7 PRSTATE='FXA-7 12 OPEN' want true)|$( ( PIPE_CORE=session PRSTATE='FXA-8 12 OPEN' FXA_VM_BACKEND=gce _ticket_session_wanted FXA-8 false '' false && echo yes || echo no ) )"
+check "a first run with a CI file and no session stays on the launch path" "no" "$( ( PIPE_CORE=session PRSTATE='FXA-8 none' FXA_VM_BACKEND=gce _ticket_session_wanted FXA-8 false ci.md false && echo yes || echo no ) )"
+run() { # run <kind>   the task call and the run kind that a round makes
+  ( cmd_task() { echo "task $*"; }; ticket_session_drive() { echo "drive $1"; }
+    _ticket_session_run FXA-7 ctx "$1" 2>&1 | sed "s#--prompt-file [^ ]*#--prompt-file F#; s#agent-[a-f0-9]\{12\}#NEWKEY#" | paste -sd'|' - )
+}
+check "a review round resumes the ticket's session and records its kind" \
+  "Run kind: feedback|Run core: session NEWKEY (resumes agent-fxa7)|task --source pipeline --id NEWKEY --ticket FXA-7 --prompt-file F --resume-from agent-fxa7 --round feedback|drive FXA-7" "$(run feedback)"
+check "a CI round is a fix run, as on the launch path" "Run kind: fix" "$(run ci | cut -d'|' -f1)"
+PIPE_PROFILE=fxa FXA_VM_BACKEND=gce cmd_task --source pipeline --id agent-rnd000000001 --ticket FXA-7 --prompt-file "$tmp/t.md" --resume-from agent-fxa7 --round feedback >/dev/null 2>&1
+check "the round's record names the round, and the ticket's state names the new session" "feedback|agent-rnd000000001" "$(session_get agent-rnd000000001 round)|$(cat "$PIPE_STATE_DIR/FXA-7.session")"
+check "a Slack session does not continue a ticket session, and a ticket session continues only its own ticket" \
+  "ERROR: a ticket session continues only as a session of the same ticket|ERROR: a ticket session continues only as a session of the same ticket" \
+  "$(PIPE_PROFILE=fxa FXA_VM_BACKEND=gce cmd_task --source slack --id agent-sl99 --owner U1 --prompt-file "$tmp/t.md" --resume-from agent-fxa7 2>&1 | head -1)|$(PIPE_PROFILE=fxa FXA_VM_BACKEND=gce cmd_task --source pipeline --id agent-rnd000000003 --ticket FXA-9 --prompt-file "$tmp/t.md" --resume-from agent-fxa7 2>&1 | head -1)"
+check "a round value that is not a round is refused" "ERROR: --round must be feedback or ci" \
+  "$(PIPE_PROFILE=fxa FXA_VM_BACKEND=gce cmd_task --source pipeline --id agent-rnd000000002 --ticket FXA-7 --prompt-file "$tmp/t.md" --resume-from agent-fxa7 --round x 2>&1 | head -1)"
+check "the note of a round says to change only what the round asks" "1|0|1" \
+  "$(_session_ticket_note feedback | grep -c 'round on the open PR')|$(_session_ticket_note feedback | grep -c 'Do the whole ticket')|$(_session_ticket_note ci | grep -c 'CI failure')"
+rm -f "$tmp/agent-rnd000000001".*; echo agent-fxa7 > "$PIPE_STATE_DIR/FXA-7.session"
 # drive <last event json> [pr url after the finish]   The labels and the pause that the driver makes.
 drive() {
   ( : > "$tmp/acts"; echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"

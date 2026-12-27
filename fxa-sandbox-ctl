@@ -499,7 +499,9 @@ ${context}
   local branch shared_path
   # A team on the session core: this job starts the ticket's session and drives it to a PR.
   if _ticket_session_wanted "$key" "$rebase" "$ci_file" "$dry_run"; then
-    _ticket_session_run "$key" "${context}$(memory_ticket_md "$key" "$(openssl rand -hex 6)")$(inv_fix_md "$key" "$(openssl rand -hex 6)")"
+    local round=""
+    if [ -n "$ci_file" ]; then round=ci; elif [[ "$guardrails_file" == */feedback/* ]]; then round=feedback; fi
+    _ticket_session_run "$key" "${context}$(memory_ticket_md "$key" "$(openssl rand -hex 6)")$(inv_fix_md "$key" "$(openssl rand -hex 6)")" "$round"
     return
   fi
 
@@ -2283,13 +2285,16 @@ _jira_launch_failed() {
   cmd_label "$key" public >&2 || true
 }
 
-# _ticket_session_wanted KEY REBASE CI_FILE DRY_RUN   True for the first run of a ticket of a team on the session core
-# (jira.core: session). A round, a rebase, a CI config ticket, an Android run and a read-only team stay on the launch path.
+# _ticket_session_wanted KEY REBASE CI_FILE DRY_RUN   True for a run of a ticket of a team on the session core
+# (jira.core: session): its first run, and a review or CI round when the ticket has a session to continue. A rebase,
+# a CI config ticket, an Android run, a read-only team and a round of a ticket with no session stay on the launch path.
 _ticket_session_wanted() {
   [ "${PIPE_CORE:-}" = session ] && [ "${FXA_AGENT_RUNTIME:-claude}" = claude ] && [ "${FXA_VM_BACKEND:-}" = gce ] \
-    && [ "$2" != true ] && [ -z "$3" ] && [ "$4" != true ] && [ "${PIPE_PR_OPEN:-1}" != 0 ] && [ -z "${FXA_ALLOW_CI_EDITS:-}" ] \
-    && [ "${android:-}" != true ] && [ "${PIPE_ANDROID:-}" != 1 ] \
-    && [ "$(gh_pr_state "$1" 2>/dev/null | awk '{print $2}')" = none ]
+    && [ "$2" != true ] && [ "$4" != true ] && [ "${PIPE_PR_OPEN:-1}" != 0 ] && [ -z "${FXA_ALLOW_CI_EDITS:-}" ] \
+    && [ "${android:-}" != true ] && [ "${PIPE_ANDROID:-}" != 1 ] || return 1
+  local sk; sk="$(cat "${PIPE_STATE_DIR}/$1.session" 2>/dev/null || true)"
+  if [ -n "$sk" ] && session_exists "$sk"; then return 0; fi
+  [ -z "$3" ] && [ "$(gh_pr_state "$1" 2>/dev/null | awk '{print $2}')" = none ]
 }
 
 # _ticket_block KEY <kind or reason...>   Label the ticket blocked, with why.
@@ -2336,21 +2341,24 @@ ticket_session_drive() {
   echo "PR: ${pr}"
 }
 
-# _ticket_session_run KEY CONTEXT   Start the ticket's session, or resume its earlier one that ended, then drive it.
+# _ticket_session_run KEY CONTEXT [feedback|ci]   Start the ticket's session, or resume its earlier one that ended
+# (a relaunch, or a round on its PR), then drive it.
 _ticket_session_run() {
-  local key="$1" sk="" old="" pf="" rc=0
+  local key="$1" sk="" old="" pf="" rc=0 round="${3:-}" kind=fix
+  [ "$round" != feedback ] || kind=feedback
   old="$(cat "${PIPE_STATE_DIR}/${key}.session" 2>/dev/null || true)"
   sk="$(pipeline_session_key "$key")"
   if [ -n "$old" ] && session_exists "$old"; then
     if session_live "$old"; then echo "ERROR: ${key} runs already as the session ${old}; continue it with: ticket-run ${key}" >&2; return 1; fi
     sk="$(pipeline_session_key "$key" "$(date +%s)")"
   else old=""; fi
-  echo "Run kind: fix" >&2
+  # The telemetry reads this line back from the launch log. A CI round is a fix run, as on the launch path.
+  echo "Run kind: ${kind}" >&2
   echo "Run core: session ${sk}${old:+ (resumes ${old})}" >&2
   pf="$(mktemp)"; printf '%s\n' "$2" > "$pf"
-  cmd_task --source pipeline --id "$sk" --ticket "$key" --prompt-file "$pf" ${old:+--resume-from "$old"} >&2 || rc=$?
+  cmd_task --source pipeline --id "$sk" --ticket "$key" --prompt-file "$pf" ${old:+--resume-from "$old"} ${round:+--round "$round"} >&2 || rc=$?
   rm -f "$pf"
-  [ "$rc" = 0 ] || { _jira_launch_failed "$key" "$sk" fix; return 1; }
+  [ "$rc" = 0 ] || { _jira_launch_failed "$key" "$sk" "$kind"; return 1; }
   ticket_session_drive "$key" "$sk"
 }
 
@@ -2614,14 +2622,15 @@ _session_announce() {
 }
 
 cmd_task() {
-  local words="" source="" key="" owner="" prompt_file="" resume_from="" runtime="" link="" owner_name="" asker_name="" owner_image="" mcp="" mcp_set="" fresh_pr="" thread="" new_pr="" queued_s="" findings_file="" inbox_dir="" repos="" checkout="" rrun="" ticket="" tcaller="" caller=""
+  local words="" source="" key="" owner="" prompt_file="" resume_from="" runtime="" link="" owner_name="" asker_name="" owner_image="" mcp="" mcp_set="" fresh_pr="" thread="" new_pr="" queued_s="" findings_file="" inbox_dir="" repos="" checkout="" rrun="" ticket="" tcaller="" round="" caller=""
   while [ $# -gt 0 ]; do
     # A routine run takes only these; any other option is the caller's say, which it must not have.
     case "$1" in --id|--thread|--link|--queued-s|--runtime|--source|--routine-run) ;; *) caller=1 ;; esac
     # A ticket session takes only these: its prompt is the context that the launch built.
-    case "$1" in --id|--source|--ticket|--prompt-file|--resume-from) ;; *) tcaller=1 ;; esac
+    case "$1" in --id|--source|--ticket|--prompt-file|--resume-from|--round) ;; *) tcaller=1 ;; esac
     case "$1" in
       --ticket) ticket="$2"; shift 2 ;;
+      --round) round="$2"; shift 2 ;;
       --resume-from) resume_from="$2"; shift 2 ;;
       --repos) repos="$2"; shift 2 ;;
       --checkout) checkout="$2"; shift 2 ;;
@@ -2659,6 +2668,8 @@ cmd_task() {
     *) echo "ERROR: task needs --source slack" >&2; return 1 ;;
   esac
   [ -z "$ticket" ] || [ "$source" = pipeline ] || { echo "ERROR: --ticket needs --source pipeline" >&2; return 1; }
+  case "$round" in ""|feedback|ci) ;; *) echo "ERROR: --round must be feedback or ci" >&2; return 1 ;; esac
+  [ -z "$round" ] || [ "$source" = pipeline ] || { echo "ERROR: --round needs --source pipeline" >&2; return 1; }
   [[ "$key" =~ ^agent-[a-z0-9]{4,12}$ ]] || { echo "ERROR: --id must look like agent-7f3a" >&2; return 1; }
   local run_json="" run_text="" routine_cfg="" fix="" inv="" rv=""
   if [ "$source" = routine ]; then
@@ -2743,6 +2754,12 @@ cmd_task() {
       and (.watch_narrow // "") == "" and (.fix_pr // "") == "" and (.memory // "") != "off"' "$(_session_file "$resume_from")" >/dev/null 2>&1; then
     from_src=slack rround="$(session_get "$resume_from" cap_usd 2>/dev/null || echo 10)"
   fi
+  # A ticket session continues only as a session of the same ticket, and nothing else continues one.
+  if [ -n "$resume_from" ] && { [ "$source" = pipeline ] || [ "${from_src:-}" = pipeline ]; }; then
+    [ "$source" = pipeline ] && [ "$(session_get "$resume_from" ticket 2>/dev/null)" = "$ticket" ] \
+      || { echo "ERROR: a ticket session continues only as a session of the same ticket" >&2; return 1; }
+    from_src=slack
+  fi
   case "${from_src:-slack}" in slack) ;; *)
     echo "ERROR: a routine run cannot be continued; tag me in a new thread with the PR link or the finding" >&2; return 1 ;; esac
   # --fresh: a new conversation on the earlier session's open PR, at its head.
@@ -2812,7 +2829,7 @@ cmd_task() {
      + (if $inv == null then {} else {memory: "off", investigate_key: $inv.key} end)
      + (if $rv == null then {} else {memory: "off", prreview_pr: $rv.url, prreview_focus: ($rv.focus // "")} end)' > "$(_session_file "$key")"
   # A ticket session: the ticket's branch, so the pipeline finds its PR; its context holds the ticket's text.
-  [ -z "$ticket" ] || { _session_write "$key" '. + {ticket: $t, branch: $b, untrusted: "1"}' --arg t "$ticket" --arg b "$(worktree_branch_for "$ticket")"
+  [ -z "$ticket" ] || { _session_write "$key" '. + {ticket: $t, branch: $b, untrusted: "1"} + (if $r != "" then {round: $r} else {} end)' --arg t "$ticket" --arg b "$(worktree_branch_for "$ticket")" --arg r "$round"
     mkdir -p "$PIPE_STATE_DIR" && printf '%s\n' "$key" > "${PIPE_STATE_DIR}/${ticket}.session"; }
   _session_unlock .task-cap
   _session_db_sync "$key"
@@ -3044,7 +3061,7 @@ EOF
   check_prerequisites || { session_set "$key" state failed; return 1; }
   local prompt
   if [ -n "$resume_sid" ]; then prompt="$(_session_resume_prompt)"; else prompt="$(_session_first_prompt)"; fi
-  [ -z "$tkt" ] || prompt="${prompt}$(_session_ticket_note)"
+  [ -z "$tkt" ] || prompt="${prompt}$(_session_ticket_note "$(session_get "$key" round)")"
   prompt="${prompt}$(_session_prompt_tail "$dir" "$([ -n "$resume_sid" ] && echo 1 || echo 0)" ${tkt:+ticket})"
   _session_wants_stack "$key" && prompt="${prompt}${_SESSION_STACK_NOTE}"
   _session_has_boot && prompt="${prompt}${_SESSION_BOOT_NOTE}"
