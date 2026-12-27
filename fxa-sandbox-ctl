@@ -2528,11 +2528,14 @@ _session_announce() {
 }
 
 cmd_task() {
-  local words="" source="" key="" owner="" prompt_file="" resume_from="" runtime="" link="" owner_name="" asker_name="" owner_image="" mcp="" mcp_set="" fresh_pr="" thread="" new_pr="" queued_s="" findings_file="" inbox_dir="" repos="" checkout="" rrun="" caller=""
+  local words="" source="" key="" owner="" prompt_file="" resume_from="" runtime="" link="" owner_name="" asker_name="" owner_image="" mcp="" mcp_set="" fresh_pr="" thread="" new_pr="" queued_s="" findings_file="" inbox_dir="" repos="" checkout="" rrun="" ticket="" tcaller="" caller=""
   while [ $# -gt 0 ]; do
     # A routine run takes only these; any other option is the caller's say, which it must not have.
     case "$1" in --id|--thread|--link|--queued-s|--runtime|--source|--routine-run) ;; *) caller=1 ;; esac
+    # A ticket session takes only these: its prompt is the context that the launch built.
+    case "$1" in --id|--source|--ticket|--prompt-file|--resume-from) ;; *) tcaller=1 ;; esac
     case "$1" in
+      --ticket) ticket="$2"; shift 2 ;;
       --resume-from) resume_from="$2"; shift 2 ;;
       --repos) repos="$2"; shift 2 ;;
       --checkout) checkout="$2"; shift 2 ;;
@@ -2563,8 +2566,13 @@ cmd_task() {
     slack) [ -z "$rrun" ] || { echo "ERROR: --routine-run needs --source routine" >&2; return 1; } ;;
     routine) [ -n "$rrun" ] || { echo "ERROR: --source routine needs --routine-run" >&2; return 1; }
              [ -z "$caller" ] || { echo "ERROR: a routine run takes its owner, prompt, repos and connectors from its row, not from options" >&2; return 1; } ;;
+    pipeline) [[ "$ticket" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || { echo "ERROR: --source pipeline needs --ticket <KEY>" >&2; return 1; }
+              [ -z "$tcaller" ] || { echo "ERROR: a ticket session takes only --id, --ticket, --prompt-file and --resume-from" >&2; return 1; }
+              [ -n "$resume_from" ] || [ "$key" = "$(pipeline_session_key "$ticket")" ] || { echo "ERROR: the session of ${ticket} is $(pipeline_session_key "$ticket")" >&2; return 1; }
+              owner="pipeline:${PIPE_PROFILE:-fxa}/${ticket}" ;;
     *) echo "ERROR: task needs --source slack" >&2; return 1 ;;
   esac
+  [ -z "$ticket" ] || [ "$source" = pipeline ] || { echo "ERROR: --ticket needs --source pipeline" >&2; return 1; }
   [[ "$key" =~ ^agent-[a-z0-9]{4,12}$ ]] || { echo "ERROR: --id must look like agent-7f3a" >&2; return 1; }
   local run_json="" run_text="" routine_cfg="" fix="" inv="" rv=""
   if [ "$source" = routine ]; then
@@ -2677,6 +2685,10 @@ cmd_task() {
   if [ "$source" = routine ]; then
     live="$(_session_live_count routine)"; cap="$(_routine_cap)"
     [ "$live" -lt "$cap" ] || { _session_unlock .task-cap; echo "ERROR: no runner free: ${live} routine runs are live, cap ${cap} (FXA_ROUTINE_MAX)" >&2; return 1; }
+  elif [ "$source" = pipeline ]; then
+    # ponytail: the team's launch cap alone; a team with both cores can run cap slots plus cap sessions. Count both when a team mixes them.
+    live="$(_session_live_count pipeline)"; cap="${PIPE_MAX_LAUNCHES_GCE:-5}"
+    [ "$live" -lt "$cap" ] || { _session_unlock .task-cap; echo "ERROR: no runner free: ${live} ticket sessions are live, cap ${cap}" >&2; return 1; }
   else
     live="$(_session_live_count)"; cap="$(_session_cap)"
     # A retry (--queued-s) is the same request that waits in line: its first refusal was the one error.
@@ -2713,6 +2725,9 @@ cmd_task() {
           fix_head_sha: $fix.head_sha} end)
      + (if $inv == null then {} else {memory: "off", investigate_key: $inv.key} end)
      + (if $rv == null then {} else {memory: "off", prreview_pr: $rv.url, prreview_focus: ($rv.focus // "")} end)' > "$(_session_file "$key")"
+  # A ticket session: the ticket's branch, so the pipeline finds its PR; its context holds the ticket's text.
+  [ -z "$ticket" ] || { _session_write "$key" '. + {ticket: $t, branch: $b, untrusted: "1"}' --arg t "$ticket" --arg b "$(worktree_branch_for "$ticket")"
+    mkdir -p "$PIPE_STATE_DIR" && printf '%s\n' "$key" > "${PIPE_STATE_DIR}/${ticket}.session"; }
   _session_unlock .task-cap
   _session_db_sync "$key"
   [ -n "$resume_from" ] && session_set "$key" resume_from "$resume_from"

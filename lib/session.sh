@@ -1495,7 +1495,7 @@ _session_live_count() {
   for f in "$SESSION_DIR"/agent-*.json; do
     [ -f "$f" ] || continue
     k="$(basename "$f" .json)"; session_live "$k" || continue
-    src="$(session_get "$k" source 2>/dev/null || true)"; [ "$src" = routine ] || src=""
+    src="$(session_get "$k" source 2>/dev/null || true)"; case "$src" in routine|pipeline) ;; *) src="" ;; esac
     [ "$src" != "${1:-}" ] || n=$(( n + 1 ))
   done
   echo "$n"
