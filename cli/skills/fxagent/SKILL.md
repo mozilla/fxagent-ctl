@@ -14,7 +14,17 @@ description: Use the fxagent CLI to work in a developer sandbox, a cloud VM that
 3. If there is none, ask the person before you start one, because it costs money. Then run `fxagent up --team <team>` as a background task. It takes some minutes. Get the team's name from the person, or from `fxagent config get team`.
 4. Go to the person's checkout. `sync`, `pull`, `run` and `firefox` use the git repo of the current directory.
 
-A sandbox ends after 30 minutes with no connection and no work, and after 4 hours in any case. Its edits are then out of reach, so run `fxagent pull` when a command made edits that matter.
+## When a sandbox ends
+
+A sandbox ends after 30 minutes with no connection and no heavy work, and after 4 hours in any case. There is no warning. The VM is deleted, with its databases, logs and running commands. Edits that you did not pull are lost to you, so run `fxagent pull` as soon as a command made edits that matter.
+
+A sandbox cannot resume. To continue:
+
+1. Run `fxagent status`. It shows why the old sandbox ended. If it is still active, only the connection closed: run your command again.
+2. If it ended, ask the person before you start a new one. Then run `fxagent up`. The new sandbox is clean and has a new name.
+3. Run your command with `fxagent run`. It sends the local tree again. Make test accounts and other data again.
+
+If edits were lost, tell the person. The server can have a copy, which only the operator can read.
 
 ## Commands
 
@@ -82,7 +92,7 @@ With `run`, a connection problem is exit code 255, so read the message for the c
 | 3, or `Run fxagent login` | Ask the person to run `fxagent login` |
 | 4, or `your account cannot use this sandbox` | Tell the person. Do not try another way in |
 | 2, bad usage | Read `fxagent <command> --help` |
-| `sandbox not found` | It ended. Look at `fxagent status` |
+| `sandbox not found` | It ended. See "When a sandbox ends" |
 | `you already have a sandbox` | Use it: `fxagent status` names it |
 | `this machine has no key` | Only the machine that started a sandbox can use it |
 

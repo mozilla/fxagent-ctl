@@ -25,7 +25,38 @@ The refresh token is in the macOS Keychain or in libsecret. With neither, it is 
 - `fxagent status` lists your sandboxes.
 - `fxagent down` deletes the sandbox. It stops if the sandbox has edits that you do not have, and `--force` loses them.
 
-You can have one sandbox, and a team can have two. A sandbox ends after 30 minutes with no connection and no work, and after 4 hours in any case. Get your edits with `fxagent pull` before that. The people in the team's record can start one. If the team has runtime secrets, only its admins can.
+You can have one sandbox, and a team can have two. The people in the team's record can start one. If the team has runtime secrets, only its admins can.
+
+## When a sandbox ends
+
+A sandbox ends in one of these ways, and there is no warning before it:
+
+- You run `fxagent down`.
+- It is idle for 30 minutes. An open connection counts as use: `ssh`, `run` or `firefox`. So does heavy work, such as a test run in the background. A background process that uses little CPU does not count. If your laptop sleeps, the connection closes and the 30 minutes start.
+- It is 4 hours old. This limit applies also while you use it.
+- The operator stops it.
+
+The VM is then deleted. This is what stays and what goes:
+
+| What | After the end |
+|---|---|
+| Your local checkout | It does not change |
+| Edits that you got with `fxagent pull` | They stay on the local branch `fxagent/<sandbox>` |
+| Edits in the sandbox that you did not pull | They are gone for you. `fxagent down` stops and tells you first, but the other ways do not |
+| Installed packages, test accounts, databases, logs, running commands | They are gone |
+
+When you or the idle rule stops a sandbox, the server first tries to save its code changes and dev database. It keeps them for about 30 days. No `fxagent` command can read this copy, so ask your operator if you lost something important. At the 4 hour limit, the VM can go before the copy is made.
+
+### Continue your work
+
+A sandbox cannot resume. Your checkout is the source, so start a new sandbox and send your code again:
+
+1. `fxagent status` shows the sandboxes of the last day, and why each one ended.
+2. If you pulled edits that you did not apply, apply them. `git diff --binary fxagent/<old sandbox>^1 fxagent/<old sandbox> | git apply -3` does this.
+3. `fxagent up` starts a new, clean sandbox with a new name.
+4. `fxagent run '<command>'` or `fxagent sync` sends your working tree. For FxA, the stack starts by itself, but you must make your test accounts again.
+
+If only the connection closes, the sandbox still runs. Run the command again. The gateway closes each connection after 60 minutes at most.
 
 ## Work in a sandbox
 
