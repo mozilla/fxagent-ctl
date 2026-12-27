@@ -263,7 +263,7 @@ check "a team that fails twice gets one fix session, and the same failure the ne
 # The fix: only a patch of the team's own boot.sh is launched, and what the launch gets is that file with the patch.
 fx="$tmp/fx"; mkdir -p "$fx/teams" "$fx/root/profiles/ts1"; printf 'one\ntwo\n' > "$fx/root/profiles/ts1/boot.sh"
 fixrun() { : > "$fx/launched"; (_setup_has() { [ -n "${RECIPE:-}" ]; }; SCRIPT_DIR="$tmp/sd"; FXA_TEAMS_DIR="$fx/teams"; SANDBOX_ROOT="$fx/root"; _session_try_wait() { return 0; }; pipeline_load() { :; }; worktree_branch_for() { echo "$1"; }
-  _session_sh() { printf '%s' "$P"; }; teams_test() { cat "$FXA_BOOT_TRY" > "$fx/launched"; return "${TRC:-0}"; }; teams_fix ts1 "$tmp/tcalls") | sed -E 's/ (is|waits).*//'; paste -sd, - < "$fx/launched"; }
+  _session_sh() { printf '%s' "$P"; }; teams_test() { cat "$FXA_BOOT_TRY" > "$fx/launched"; return "${TRC:-0}"; }; teams_fix ts1 "$tmp/tcalls") | sed -E 's/ (is|waits).*//'; [ ! -s "$fx/launched" ] || paste -sd, - < "$fx/launched"; }
 bp=$'diff --git a/profiles/ts1/boot.sh b/profiles/ts1/boot.sh\n--- a/profiles/ts1/boot.sh\n+++ b/profiles/ts1/boot.sh\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n'
 hp=$'diff --git a/lib/agent.sh b/lib/agent.sh\nnew file mode 100644\n--- /dev/null\n+++ b/lib/agent.sh\n@@ -0,0 +1 @@\n+x\n'
 check "a boot.sh patch is launched with the patch in" "a fix that passed a new test launch|one,three" "$(P="$bp" fixrun | paste -sd'|' -)"
