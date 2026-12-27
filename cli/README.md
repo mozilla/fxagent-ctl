@@ -1,6 +1,6 @@
 # fxagent
 
-A command line for developers: a sandbox for your team's repo, with your local code in it. This is the first part, the sign-in and the connection. The sandbox commands come next.
+A command line for developers: a sandbox for your team's repo, with your local code in it. The commands that start and stop a sandbox come next.
 
 ## Set it up
 
@@ -18,6 +18,17 @@ You need Node 22 or later. There is nothing to install.
 3. Sign in with Google: `fxagent login`. On a remote shell, use `fxagent login --no-browser`.
 
 The refresh token is in the macOS Keychain or in libsecret. With neither, it is in a file that only you can read. `fxagent logout` revokes it.
+
+## Work in a sandbox
+
+Run these in your checkout. Name the sandbox with `--sandbox`, or set `FXAGENT_SANDBOX`.
+
+- `fxagent sync` makes the sandbox's tree the same as yours, with new files and edits that you did not commit. Files that git ignores, such as `.env`, stay on your machine. It lists the files that git does not track yet. It stops if the sandbox has edits that you do not have, and `--force` replaces them.
+- `fxagent run '<command>'` syncs, then runs the command in the repo.
+- `fxagent pull` puts the sandbox's edits on the local branch `fxagent/<sandbox>`. It does not change your working tree. It prints the command that applies them.
+- `fxagent ssh` opens a shell.
+
+Nothing goes to GitHub.
 
 ## How the connection works
 

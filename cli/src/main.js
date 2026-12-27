@@ -4,6 +4,8 @@ import { api } from './api.js';
 import { ask, GOOGLE, idTokens, login, logout } from './auth.js';
 import { EXIT, Fail, KEYS, loadConfig, saveConfig, serverUrl, TEAM, tokenStore } from './config.js';
 import { proxy } from './proxy.js';
+import { interactive } from './ssh.js';
+import { pull, sync } from './sync.js';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const str = (help) => ({ type: 'string', help });
@@ -15,11 +17,16 @@ const GLOBAL = {
   help: { ...bool('show help'), short: 'h' },
   version: bool('show the version'),
 };
+const BOX = { sandbox: { ...str('the sandbox (FXAGENT_SANDBOX)'), short: 's' } };
 // Each command: its arguments, one line of help, its own flags, and what it runs.
 const COMMANDS = {
   login: { help: 'sign in with Google', flags: { 'no-browser': bool('print the address, and paste the answer') }, run: cmdLogin },
   logout: { help: 'revoke the sign-in and delete it', run: cmdLogout },
   whoami: { help: 'the account you are signed in with', run: cmdWhoami },
+  sync: { help: 'send your working tree, new files included; what git ignores stays here', flags: { ...BOX, force: bool("replace the sandbox's own edits") }, run: cmdSync },
+  pull: { help: "get the sandbox's edits as a local branch", flags: BOX, run: cmdPull },
+  run: { args: '<command>', help: 'send your working tree, then run a command in the repo on the sandbox', flags: { ...BOX, 'no-sync': bool('do not send the working tree first') }, run: cmdRun },
+  ssh: { help: 'a shell on the sandbox', flags: BOX, run: (c) => interactive(c.env, box(c), '', true) },
   proxy: { args: '<sandbox>', help: "for ssh's ProxyCommand: a connection to the sandbox's ssh server", run: cmdProxy },
   'config get': { args: '[<key>]', help: `a saved setting: ${KEYS.join(', ')}`, run: cmdConfigGet },
   'config set': { args: '<key> [<value>]', help: 'save a setting; with no value it reads stdin', run: cmdConfigSet },
@@ -47,8 +54,26 @@ async function cmdWhoami(c) {
   if (!w.user) throw new Fail('the server did not see a signed user: is it behind the sign-in proxy?', EXIT.signin);
   c.print({ user: w.user }, line(w.user));
 }
+const boxName = (key) => (/^agent-[a-z0-9]{4,12}$/.test(key) ? key : bad('a sandbox looks like agent-abc123'));
+const box = (c) => boxName(c.flags.sandbox || c.env.FXAGENT_SANDBOX || bad('which sandbox? Use --sandbox <name>'));
+const at = (c) => ({ env: c.env, cwd: c.cwd, key: box(c), dir: c.env.FXAGENT_WORKSPACE });
+function cmdSync(c) {
+  const r = sync({ ...at(c), force: c.flags.force });
+  const n = r.new_files.length;
+  c.print(r, `Sent your code.${n ? ` It includes ${n} file${n > 1 ? 's' : ''} that git does not track yet: ${line(r.new_files.slice(0, 10).join(', '))}${n > 10 ? ', ...' : ''}` : ''}`);
+}
+function cmdPull(c) {
+  const r = pull(at(c));
+  c.print(r, r.branch
+    ? `${clean(r.stat)}\n\nThe edits are on the branch ${r.branch}. To put them in your working tree:\n  git diff --binary ${r.branch}^1 ${r.branch} | git apply -3`
+    : 'The sandbox has no edits.');
+}
+function cmdRun(c, [command]) {
+  if (!c.flags['no-sync']) sync(at(c));
+  return interactive(c.env, box(c), command, false);
+}
 function cmdProxy(c, [key]) {
-  if (!/^agent-[a-z0-9]{4,12}$/.test(key)) bad('a sandbox looks like agent-abc123');
+  boxName(key);
   return proxy({ ...c.remote(), key, ...c.pipe });
 }
 
@@ -111,7 +136,7 @@ const terminal = {
 };
 
 // The second argument is what a test replaces.
-export async function main(argv, { env = process.env, io = terminal, google = GOOGLE, open, pipe } = {}) {
+export async function main(argv, { env = process.env, io = terminal, google = GOOGLE, open, pipe, cwd = process.cwd() } = {}) {
   const json = argv.includes('--json');
   try {
     const p = parse(argv);
@@ -124,7 +149,7 @@ export async function main(argv, { env = process.env, io = terminal, google = GO
     const cfg = { ...saved, client_id: env.FXAGENT_CLIENT_ID || saved.client_id };
     const store = () => tokenStore(env, cfg.client_id || 'default');
     const c = {
-      env, io, google, open, pipe, cfg, saved, store, flags: p.flags,
+      env, io, google, open, pipe, cwd, cfg, saved, store, flags: p.flags,
       log: p.flags.verbose ? io.err : undefined,
       print: (obj, human) => void io.out(json ? JSON.stringify(obj) : human),
       remote() {

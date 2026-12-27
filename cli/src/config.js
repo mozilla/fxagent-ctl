@@ -14,7 +14,7 @@ export const EXIT = { ok: 0, error: 1, usage: 2, signin: 3, admin: 4 };
 export const KEYS = ['server', 'team', 'client_id', 'client_secret'];
 export const TEAM = /^[a-z][a-z0-9-]{1,30}$/;
 
-const dir = (env) => path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'fxagent');
+export const dir = (env) => path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'fxagent');
 
 function readJson(file) {
   try {
