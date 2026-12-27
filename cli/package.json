@@ -1,0 +1,10 @@
+{
+  "name": "fxagent",
+  "version": "0.1.0",
+  "description": "A sandbox for your team's repo, from the command line",
+  "private": true,
+  "type": "module",
+  "bin": { "fxagent": "bin/fxagent.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test test/*.test.js" }
+}
