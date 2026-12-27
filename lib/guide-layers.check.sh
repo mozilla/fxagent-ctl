@@ -57,7 +57,9 @@ check "the core sandbox section has no FxA skill, and keeps the line that the pi
 for rt in claude codex; do
   eval "$(sed -n '/^runtime_prompt_header() {/,/^}/p' "$root/lib/runtime-$rt.sh")"
   check "$rt goal header: FxA's harness only for a team with the FxA stack" "1|0" \
-    "$(runtime_prompt_header K-1 t | grep -c 'ai/AGENTS.md')|$(PIPE_NO_STACK=1 runtime_prompt_header K-1 t | grep -c 'ai/AGENTS.md')"
+    "$(runtime_prompt_header K-1 t | grep -c 'Project conventions')|$(PIPE_NO_STACK=1 runtime_prompt_header K-1 t | grep -c 'Project conventions')"
+  # ai/ is gitignored in FxA, so no runner has it.
+  check "$rt goal header: it names no file that the runner lacks" 0 "$(runtime_prompt_header K-1 t | grep -c 'ai/AGENTS.md')"
 done
 
 eval "$(sed -n '/^_jira_render_rebase_prompt() {/,/^}/p' "$root/fxa-sandbox-ctl")"; runtime_prompt_handoff_step() { :; }

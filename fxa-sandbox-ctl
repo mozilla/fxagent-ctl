@@ -835,8 +835,8 @@ EOF
 
 The goal is met only when ALL of these are TRUE and visible in this conversation:
 
-1. You have printed a short plan with the root cause and proposed fix, and a
-   test plan from $(runtime_skill_ref fxa-test-plan) in /workspace/.fxa-test-plan.json.
+1. Before any edit, you wrote a short plan (root cause, fix) as reply text, and
+   a test plan from $(runtime_skill_ref fxa-test-plan) in /workspace/.fxa-test-plan.json.
 2. $(runtime_skill_ref fxa-verify) --run --plan /workspace/.fxa-test-plan.json shows no FAIL
    and no NONE. Never run a whole package suite: it can OOM-kill this
    16GB runner. CI runs the full suite.

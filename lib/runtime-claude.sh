@@ -89,8 +89,8 @@ HDR
   fi
   cat <<HDR
 /goal Resolve Jira issue ${key} ("${summary}"). Full ticket context is in
-/workspace/.fxa-jira-context.md — read it first. Project conventions are in
-/workspace/ai/AGENTS.md and in the operations guide in your CLAUDE.md.
+/workspace/.fxa-jira-context.md — read it first. Project conventions and the
+operations guide are in your CLAUDE.md.
 HDR
 }
 
