@@ -8,9 +8,10 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 here="$(cd "$(dirname "$0")" && pwd)"
 # config.sh fixes LOG_DIR (readonly), so the functions come out of vm-gce.sh on their own.
 LOG_DIR="$tmp/logs" FXA_GCE_ZONES="z-a z-b z-c" FXA_GCE_SSH_KEY="$tmp/key" FXA_GCE_MACHINE_TYPE=c4a-standard-4 FXA_GCE_MAX_RUN_SECONDS=5400
+FXA_GCE_READY="" FXA_GCE_IMAGE_ANDROID=fxa-dev-android FXA_GCE_MACHINE_TYPE_ANDROID=n2-standard-8 FXA_GCE_DISK_GB_ANDROID=150
 FXA_GCE_NETWORK=n FXA_GCE_IMAGE=fxa-dev-base _GCE_SSH_HOSTS="$tmp"; mkdir -p "$LOG_DIR"; echo k > "$tmp/key.pub"
 # The pattern goes through a variable: bash 3.2 brace-expands it inside "$(...)".
-for f in vm_clone _gce_capacity_error _gce_zone_order; do pat="/^${f}() {/,/^}/p"; eval "$(sed -n "$pat" "$here/vm-gce.sh")"; done
+for f in vm_clone _gce_vm_create _gce_vm_created _gce_ready_list _gce_ready_clone gce_ready_fill _gce_capacity_error _gce_zone_order; do pat="/^${f}() {/,/^}/p"; eval "$(sed -n "$pat" "$here/vm-gce.sh")"; done
 eval "$(grep '^_gce_disk_type()' "$here/vm-gce.sh")"
 vm_exists() { return 1; }; vm_name() { echo "agent-$1"; }; _gce_ssh_host_entry() { :; }
 calls="$tmp/calls"
@@ -85,4 +86,34 @@ check "a created runner sets the deadline of its tokens" "dl1 yes" "$(read -r n 
 rm -f "$tmp/deadline"; FXA_GCE_MAX_RUN_SECONDS=0 vm_clone dl2 >/dev/null 2>&1
 check "no run limit: no deadline" "no" "$([ -e "$tmp/deadline" ] && echo yes || echo no)"
 unset -f run_tokens_deadline
+# Prepared disks (FXA_GCE_READY). DISKS: "<disk> <zone> <family> <image>" of the free ones.
+_gce() {
+  echo "$*" >> "$tmp/args"
+  case "$2 $3" in
+    "disks list") [ -z "${LIST_FAIL:-}" ] && cat "$tmp/disks" ;;
+    "images describe-from-family") [ -z "${IMG_FAIL:-}" ] && echo "$4-new" ;;
+    "instances create") case "$*" in *"--disk name="*) [ -z "${DISK_FAIL:-}" ] ;; esac ;;
+  esac
+}
+ready() { : > "$tmp/args"; rm -f "$LOG_DIR/last-good-zone"; vm_clone "$1" >/dev/null 2>&1; rc=$?; sleep 0.3; }
+echo "d1 z-b fxa-dev-base fxa-dev-base-new" > "$tmp/disks"
+ready r20; check "with no family listed, a launch never asks for a prepared disk" "0|0" "$rc|$(grep -c 'compute disks' "$tmp/args")"
+FXA_GCE_READY="fxa-dev-android fxa-dev-base"
+ready r21; check "a launch takes the prepared disk, in the disk's zone, and the disk goes with the runner" "0|1|z-b|1" \
+  "$rc|$(grep -c 'instances create agent-r21 --zone z-b .*--disk name=d1,boot=yes,auto-delete=yes' "$tmp/args")|$(cat "$LOG_DIR/r21.zone")|$(grep -c 'instances create' "$tmp/args")"
+check "it keeps the run limit, the tag and no service account" "1" "$(grep 'instances create' "$tmp/args" | grep -- '--max-run-duration 5400s' | grep -- '--tags fxa-runner ' | grep -c -- '--no-service-account')"
+export DISK_FAIL=1; ready r22; unset DISK_FAIL
+check "a prepared disk that does not start: a normal create follows" "0|1|1" "$rc|$(grep -c -- '--disk name=d1' "$tmp/args")|$(grep -c -- '--image-family fxa-dev-base' "$tmp/args")"
+echo "d2 z-b fxa-dev-android fxa-dev-android-new" > "$tmp/disks"
+ready r23; check "a disk of another image is not used" "0|0" "$rc|$(grep -c -- '--disk name=' "$tmp/args")"
+fill() { : > "$tmp/args"; gce_ready_fill "$@" >/dev/null 2>&1; grep -E 'disks (create|delete)' "$tmp/args" | sed -E 's/^compute disks //;s/-[0-9]+ --zone/ --zone/' | paste -sd'|' -; }
+: > "$tmp/disks"
+check "a fill makes one disk for each family, with its type and size" \
+  "create fxa-ready-fxa-dev-android --zone z-a --image fxa-dev-android-new --type pd-balanced --size 150GB --labels fxa-ready=fxa-dev-android|create fxa-ready-fxa-dev-base --zone z-a --image fxa-dev-base-new --type hyperdisk-balanced --size 50GB --labels fxa-ready=fxa-dev-base" "$(rm -f "$LOG_DIR/last-good-zone"; fill)"
+printf '%s\n' "d1 z-b fxa-dev-base fxa-dev-base-new" "d2 z-b fxa-dev-android fxa-dev-android-new" > "$tmp/disks"
+check "with a free disk of each, a fill does nothing" "" "$(fill)"
+printf '%s\n' "d1 z-b fxa-dev-base fxa-dev-base-old" "d2 z-b fxa-dev-android fxa-dev-android-new" "d3 z-c gone gone-1" > "$tmp/disks"
+check "a disk of an old image or of a family off the list goes" "1|delete d1 --zone z-b|delete d3 --zone z-c" "$(fill | tr '|' '\n' | grep -c '^create fxa-ready-fxa-dev-base ')|$(fill | tr '|' '\n' | grep delete | paste -sd'|' -)"
+check "no answer about the image or the list deletes and makes nothing for it" "delete d3 --zone z-c|" "$(IMG_FAIL=1 fill)|$(LIST_FAIL=1 fill)"
+check "a controller with no setting makes and deletes nothing; none deletes the free disks" "|3" "$(FXA_GCE_READY="" fill)|$(IMG_FAIL=1 FXA_GCE_READY=none fill | tr '|' '\n' | grep -c delete)"
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

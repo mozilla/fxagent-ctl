@@ -149,6 +149,85 @@ vm_exists() {
   _gce_zone instances describe "$n" >/dev/null 2>&1
 }
 
+# _gce_vm_create <name> <zone> <machine type> <disk and limit flags>...
+_gce_vm_create() {
+  local name="$1" zone="$2" mt="$3"; shift 3
+  # Only the host key logs in: a project-wide key reaches every VM, and the guest
+  # agent gives each metadata key user passwordless sudo.
+  _gce compute instances create "$(vm_name "$name")" --zone "$zone" \
+    --machine-type "$mt" "$@" \
+    --network "$FXA_GCE_NETWORK" --subnet "$FXA_GCE_NETWORK" --no-address \
+    --tags "fxa-runner${FXA_DEVBOX:+,fxa-dev}" \
+    --no-service-account --no-scopes \
+    --metadata "fxa-branch=${FXA_GCE_BRANCH:-},fxa-base=${FXA_WORKTREE_BASE:-main},block-project-ssh-keys=TRUE,ssh-keys=${USER:-$(id -un)}:$(cat "${FXA_GCE_SSH_KEY}.pub")" \
+    --labels "fxa-agent=${name},fxa-controller=$(hostname -s | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | cut -c1-63)" \
+    > "${LOG_DIR}/${name}-vm.log" 2>&1
+}
+# _gce_vm_created <name> <zone>   Record where the instance landed.
+_gce_vm_created() {
+  local name="$1" zone="$2"
+  _gce_list_forget
+  printf '%s' "$zone" > "${LOG_DIR}/${name}.zone"
+  printf '%s' "$zone" > "${LOG_DIR}/last-good-zone"
+  # The IAP ProxyCommand needs the zone too; a per-host entry wins over the wildcard.
+  _gce_ssh_host_entry "$(vm_name "$name")" "$zone" > "${_GCE_SSH_HOSTS}/$(vm_name "$name")"
+  # GCE deletes it at the run limit with no agent_stop, so its tokens get a deadline.
+  [ "$FXA_GCE_MAX_RUN_SECONDS" = 0 ] || ! declare -F run_tokens_deadline >/dev/null \
+    || run_tokens_deadline "$name" "$(( $(date +%s) + FXA_GCE_MAX_RUN_SECONDS + 600 ))"
+}
+
+# _gce_ready_list   "<disk> <zone> <family> <source image>" for each prepared disk that no instance holds.
+_gce_ready_list() {
+  _gce compute disks list --filter 'labels.fxa-ready:* AND -users:*' --format 'value(name,zone.basename(),labels.fxa-ready,sourceImage.basename())'
+}
+# gce_ready_fill [family]   One free prepared disk for each family of FXA_GCE_READY, made from its newest image. A disk of an
+# older image, or of a family that is no longer listed, goes. Only free disks with the fxa-ready label are touched.
+# With a family: that one alone, with this launch's machine type and disk size, and no delete.
+gce_ready_fill() {
+  local list fam img d z f i mt gb have
+  # A controller with no setting must not delete the disks of another one in the same project.
+  [ -n "$FXA_GCE_READY" ] || return 0
+  list="$(_gce_ready_list 2>/dev/null)" || return 1
+  for fam in ${1:-$FXA_GCE_READY}; do
+    [[ "$fam" =~ ^[a-z][a-z0-9-]{1,40}$ ]] || { echo "WARN: FXA_GCE_READY has a name that is not plain: ${fam}" >&2; continue; }
+    img="$(_gce compute images describe-from-family "$fam" --format 'value(name)' 2>/dev/null)" || img=""
+    # No answer about the image: keep what is there.
+    [ -n "$img" ] || { list="$(awk -v f="$fam" '$3 != f' <<< "$list")"; continue; }
+    have="$(awk -v f="$fam" -v i="$img" '$3 == f && $4 == i { print $1; exit }' <<< "$list")"
+    if [ -n "$have" ]; then list="$(awk -v d="$have" '$1 != d' <<< "$list")"; continue; fi
+    mt="$FXA_GCE_MACHINE_TYPE" gb="${FXA_GCE_DISK_GB:-50}"
+    [ "$fam" != "$FXA_GCE_IMAGE_ANDROID" ] || { mt="$FXA_GCE_MACHINE_TYPE_ANDROID" gb="$FXA_GCE_DISK_GB_ANDROID"; }
+    z="$(_gce_zone_order)"; z="${z%% *}"
+    # The name holds the 10 minutes: of two fills at once, one create fails.
+    _gce compute disks create "fxa-ready-${fam}-$(( $(date +%s) / 600 ))" --zone "$z" --image "$img" --type "$(_gce_disk_type "$mt")" --size "${gb}GB" \
+      --labels "fxa-ready=${fam}" >/dev/null 2>&1 && echo "prepared a ${fam} disk in ${z}" || echo "WARN: could not prepare a ${fam} disk in ${z}" >&2
+  done
+  [ -z "${1:-}" ] || return 0
+  while read -r d z f i; do
+    [ -n "$d" ] || continue
+    _gce compute disks delete "$d" --zone "$z" >/dev/null 2>&1 && echo "deleted the old prepared disk ${d}"
+  done <<< "$list"
+  return 0
+}
+# _gce_ready_clone <name>   Create the instance on a prepared disk. Exit 1 when there is none or the create fails; a normal create follows.
+_gce_ready_clone() {
+  local name="$1" d z; shift
+  # A smoke-test image and a family that is not listed have no disk; the disk's type fits the first machine type only.
+  [ -z "${FXA_GCE_IMAGE_FAMILY:-}" ] && case " $FXA_GCE_READY " in *" $FXA_GCE_IMAGE "*) ;; *) false ;; esac || return 1
+  read -r d z <<< "$(_gce_ready_list 2>/dev/null | awk -v f="$FXA_GCE_IMAGE" '$3 == f { print $1, $2; exit }')"
+  [ -n "$d" ] && [ -n "$z" ] || return 1
+  echo "Creating GCE instance '$(vm_name "$name")' (${FXA_GCE_MACHINE_TYPE}, ${z}) on a prepared disk..."
+  if _gce_vm_create "$name" "$z" "$FXA_GCE_MACHINE_TYPE" --disk "name=${d},boot=yes,auto-delete=yes" "$@"; then
+    _gce_vm_created "$name" "$z"
+    ( gce_ready_fill "$FXA_GCE_IMAGE" >/dev/null 2>&1 & ) # the next launch's disk
+    return 0
+  fi
+  echo "  The prepared disk did not start; creating a new one." >&2
+  # A create that failed late can leave an instance with this name.
+  _gce compute instances delete "$(vm_name "$name")" --zone "$z" >/dev/null 2>&1 || true
+  return 1
+}
+
 # vm_clone <name>
 #   Create the instance. It boots at once; vm_start is then a no-op. The run's
 #   branch travels as instance metadata for the image's checkout unit.
@@ -167,34 +246,18 @@ vm_clone() {
   [ "$FXA_GCE_MAX_RUN_SECONDS" = 0 ] && run_limit=()
   [ -n "${FXA_GCE_IMAGE_FAMILY:-}" ] && image_flags=(--image-family "$FXA_GCE_IMAGE_FAMILY" --image-project "${FXA_GCE_IMAGE_PROJECT:-ubuntu-os-cloud}")
   mkdir -p "${LOG_DIR}"
+  _gce_ready_clone "$name" ${nested[@]+"${nested[@]}"} ${run_limit[@]+"${run_limit[@]}"} && return 0
   # On a stockout move to the next zone and remember where the instance landed.
   # On a stockout everywhere, the next machine type: FXA_GCE_MACHINE_FALLBACK (Arm, so the image fits), empty for none.
   local zone mt
   for mt in $FXA_GCE_MACHINE_TYPE ${FXA_GCE_MACHINE_FALLBACK-t2a-standard-4}; do
   for zone in $(_gce_zone_order); do
     echo "Creating GCE instance '$(vm_name "$name")' (${mt}, ${zone})..."
-    # Only the host key logs in: a project-wide key reaches every VM, and the guest
-    # agent gives each metadata key user passwordless sudo.
-    if _gce compute instances create "$(vm_name "$name")" --zone "$zone" \
-        --machine-type "$mt" \
-        "${image_flags[@]}" \
-        --boot-disk-type "$(_gce_disk_type "$mt")" --boot-disk-size "${FXA_GCE_DISK_GB:-50}GB" ${nested[@]+"${nested[@]}"} \
-        --network "$FXA_GCE_NETWORK" --subnet "$FXA_GCE_NETWORK" --no-address \
-        --tags "fxa-runner${FXA_DEVBOX:+,fxa-dev}" \
-        --no-service-account --no-scopes \
-        ${run_limit[@]+"${run_limit[@]}"} \
-        --metadata "fxa-branch=${FXA_GCE_BRANCH:-},fxa-base=${FXA_WORKTREE_BASE:-main},block-project-ssh-keys=TRUE,ssh-keys=${USER:-$(id -un)}:$(cat "${FXA_GCE_SSH_KEY}.pub")" \
-        --labels "fxa-agent=${name},fxa-controller=$(hostname -s | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | cut -c1-63)" \
-        > "${LOG_DIR}/${name}-vm.log" 2>&1; then
+    if _gce_vm_create "$name" "$zone" "$mt" "${image_flags[@]}" \
+        --boot-disk-type "$(_gce_disk_type "$mt")" --boot-disk-size "${FXA_GCE_DISK_GB:-50}GB" \
+        ${nested[@]+"${nested[@]}"} ${run_limit[@]+"${run_limit[@]}"}; then
       [ "$mt" = "$FXA_GCE_MACHINE_TYPE" ] || echo "  Created as ${mt}: ${FXA_GCE_MACHINE_TYPE} is stocked out." >&2
-      _gce_list_forget
-      printf '%s' "$zone" > "${LOG_DIR}/${name}.zone"
-      printf '%s' "$zone" > "${LOG_DIR}/last-good-zone"
-      # The IAP ProxyCommand needs the zone too; a per-host entry wins over the wildcard.
-      _gce_ssh_host_entry "$(vm_name "$name")" "$zone" > "${_GCE_SSH_HOSTS}/$(vm_name "$name")"
-      # GCE deletes it at the run limit with no agent_stop, so its tokens get a deadline.
-      [ "$FXA_GCE_MAX_RUN_SECONDS" = 0 ] || ! declare -F run_tokens_deadline >/dev/null \
-        || run_tokens_deadline "$name" "$(( $(date +%s) + FXA_GCE_MAX_RUN_SECONDS + 600 ))"
+      _gce_vm_created "$name" "$zone"
       return 0
     fi
     if grep -q 'ZONE_RESOURCE_POOL_EXHAUSTED' "${LOG_DIR}/${name}-vm.log"; then

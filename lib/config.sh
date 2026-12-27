@@ -104,6 +104,10 @@ FXA_GCE_MACHINE_TYPE_ANDROID="${FXA_GCE_MACHINE_TYPE_ANDROID:-n2-standard-8}"
 FXA_GCE_MACHINE_FALLBACK_ANDROID="${FXA_GCE_MACHINE_FALLBACK_ANDROID-c3-standard-8}"
 FXA_GCE_IMAGE_ANDROID="${FXA_GCE_IMAGE_ANDROID:-fxa-dev-android}"
 FXA_GCE_DISK_GB_ANDROID="${FXA_GCE_DISK_GB_ANDROID:-150}"
+# FXA_GCE_READY: the image families that keep one prepared boot disk, such as "fxa-dev-android fxa-dev-base". Empty: this
+# controller makes none and deletes none. "none": it also deletes the free ones, to turn this off.
+# A disk made ahead saves a launch 17 s, and 78 s for Android. It bills all month: about $4 for 50 GB and $15 for Android's 150 GB.
+FXA_GCE_READY="${FXA_GCE_READY:-}"
 # The FxA Android team: an Android run on another team
 # also gets its files, so it has the same context as that team.
 FXA_ANDROID_TEAM="${FXA_ANDROID_TEAM:-fxa-android}"
