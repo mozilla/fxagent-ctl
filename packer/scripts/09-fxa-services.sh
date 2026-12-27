@@ -9,6 +9,7 @@ cat > /usr/local/bin/fxa-start <<'FXASTART'
 #
 # Usage:
 #   fxa-start              Start all FxA services
+#   fxa-start --if-changed The same, or nothing when the running stack answers and runs this tree
 #   fxa-start --status     Show service status
 #   fxa-start --stop       Stop all FxA services
 #
@@ -57,6 +58,22 @@ esac
 
 MINIMAL=false
 
+# The tree that the stack runs: the commit, and the tracked files that differ from it.
+STAMP=/tmp/fxa-start.stamp
+tree_id() { local h d; h="$(git rev-parse HEAD 2>/dev/null)" && d="$(git diff HEAD 2>/dev/null | sha256sum)" && echo "$h $d"; }
+answers() { curl -sf -m 5 -o /dev/null http://localhost:9000/__heartbeat__ && curl -sf -m 5 -o /dev/null http://localhost:3030/; }
+# A Firecracker sandbox restores with the stack up. A secret file that came after it needs a restart: 123done's its own alone, any other the full start.
+if [ "${1:-}" = --if-changed ] && [ -s "$STAMP" ] && [ "$(cat "$STAMP")" = "$(tree_id)" ] && answers; then
+  new="$(find .env secrets.env secrets.json packages/*/.env packages/*/secrets.json packages/*/config packages/*/src/config packages/*/server/config \
+    libs/shared/db/mysql/account/src/.env -maxdepth 1 -type f -cnewer "$STAMP" 2>/dev/null || true)"
+  if [ -z "$(grep -vx packages/123done/secrets.json <<< "$new")" ]; then
+    [ -z "$new" ] || pm2 restart 123done >/dev/null 2>&1 || true
+    log "FxA already runs on this tree."
+    exit 0
+  fi
+fi
+rm -f "$STAMP"
+
 # ── Step 1: Install missing Linux-arm64 native modules ──
 # The workspace node_modules were installed on macOS (darwin-arm64).
 # We use npm pack to fetch the corresponding linux-arm64 binaries.
@@ -87,9 +104,32 @@ log "Fixing platform-specific native modules for Linux..."
 install_linux_pkg "@esbuild/linux-arm64" "@esbuild/darwin-arm64"
 install_linux_pkg "sass-embedded-linux-arm64" "sass-embedded-darwin-arm64"
 install_linux_pkg "@swc/core-linux-arm64-gnu" "@swc/core-darwin-arm64"
-npm rebuild esbuild sass-embedded @swc/core 2>&1 | tail -3 || \
-  log "WARN: npm rebuild had errors (non-critical, other esbuild versions in monorepo)"
+# Only a tree installed on macOS needs the rebuild: yarn built these on a Linux runner.
+if [ -d node_modules/@esbuild/darwin-arm64 ]; then
+  npm rebuild esbuild sass-embedded @swc/core 2>&1 | tail -3 || \
+    log "WARN: npm rebuild had errors (non-critical, other esbuild versions in monorepo)"
+fi
 log "Native modules ready."
+
+pm2 ping >/dev/null 2>&1 || true # one pm2 daemon, before two starts at once each make their own
+# Settings (port 3000) — React settings UI. First: content's pages wait for its webpack build, the longest step.
+# A running one keeps its build and follows the tree by itself.
+if pm2 jlist 2>/dev/null | sed -n '/^\[/,$p' | jq -e '.[] | select(.name=="settings-react" and .pm2_env.status=="online")' >/dev/null 2>&1; then log "Settings already runs."
+else pm2 start packages/fxa-settings/pm2.config.js 2>&1 | tail -3; fi
+
+# Admin server (:8095). The functional-test fixtures delete every test account
+# through it, so without it each spec ends in "Failed to cleanup account" even
+# when the flow passed. CI=true runs the built dist, which takes far less memory
+# than the nest --watch wrapper. The admin panel UI is not started: only
+# tests/admin needs it and it costs much memory in dev mode; an agent working
+# on the panel can `npx nx run fxa-admin-panel:start`. The Stripe client refuses
+# an empty key at boot; the placeholder makes it construct, and its first call
+# fails harmlessly with no subscriptions configured.
+# It runs beside the other steps, and the end of this script waits for it.
+log "Starting admin server..."
+( export NODE_ENV=test CI=true SUBHUB_STRIPE_APIKEY="${SUBHUB_STRIPE_APIKEY:-sk_test_placeholder}"
+  npx nx run fxa-admin-server:build > /tmp/admin-build.log 2>&1 \
+    && npx nx run fxa-admin-server:start > /tmp/admin-start.log 2>&1 ) & admin_pid=$!
 
 # ── Step 2: Run DB patches ──
 log "Running DB patches..."
@@ -285,7 +325,7 @@ if command -v cloud-tasks-emulator >/dev/null 2>&1; then
       -queue "projects/test/locations/test/queues/inactive-second-email" \
       -queue "projects/test/locations/test/queues/inactive-third-email" \
       2>&1 | tail -3
-    sleep 2  # Give gRPC server time to bind
+    for i in $(seq 20); do (exec 3<>/dev/tcp/127.0.0.1/8123) 2>/dev/null && break; sleep 0.2; done # its gRPC port
   else
     log "Cloud Tasks emulator already running."
   fi
@@ -372,11 +412,10 @@ pm2 start /tmp/content-pm2.config.js 2>&1 | tail -3
 
 # Reverse proxy (port 3030) — nginx routes static assets to settings,
 # rewrites localhost URLs to match browser origin via sub_filter.
-nginx -c /tmp/fxa-proxy.conf
+# A second start finds it running: a plain start would fail on the port and end this script here.
+if [ -f /tmp/nginx.pid ] && kill -0 "$(cat /tmp/nginx.pid)" 2>/dev/null; then nginx -c /tmp/fxa-proxy.conf -s reload; else nginx -c /tmp/fxa-proxy.conf; fi
 log "nginx reverse proxy started on :3030"
 
-# Settings (port 3000) — React settings UI
-pm2 start packages/fxa-settings/pm2.config.js 2>&1 | tail -3
 
 # Profile server (port 1111) — user profile API
 # Inter-service URLs use localhost (same VM). IMG_URL uses $VM_IP since
@@ -421,40 +460,34 @@ module.exports = {
 RPDONEPM2
 pm2 start /tmp/123done-pm2.config.js 2>&1 | tail -3
 
-# Admin server (:8095). The functional-test fixtures delete every test account
-# through it, so without it each spec ends in "Failed to cleanup account" even
-# when the flow passed. CI=true runs the built dist, which takes far less memory
-# than the nest --watch wrapper. The admin panel UI is not started: only
-# tests/admin needs it and it costs much memory in dev mode; an agent working
-# on the panel can `npx nx run fxa-admin-panel:start`. The Stripe client refuses
-# an empty key at boot; the placeholder makes it construct, and its first call
-# fails harmlessly with no subscriptions configured.
-log "Starting admin server..."
-( export NODE_ENV=test CI=true SUBHUB_STRIPE_APIKEY="${SUBHUB_STRIPE_APIKEY:-sk_test_placeholder}"
-  npx nx run fxa-admin-server:build > /tmp/admin-build.log 2>&1 \
-    && npx nx run fxa-admin-server:start > /tmp/admin-start.log 2>&1 ) \
-  || log "WARN: admin server did not start; see /tmp/admin-build.log and /tmp/admin-start.log"
-
 # ── Step 5: Wait and report ──
 log "Waiting for services to start..."
-sleep 8
 # The settings group's tsc watch rewrites fxa-shared's dist while auth still requires it, so auth can die at boot with "Cannot find module './errors'".
-# One restart after the build settles, then a heartbeat wait, so fxa-start never returns with a dead auth server.
-for app in auth content profile; do
-  if pm2 jlist 2>/dev/null | sed -n '/^\[/,$p' | jq -e --arg a "$app" '.[] | select(.name==$a and .pm2_env.status=="errored")' >/dev/null 2>&1; then
-    log "$app errored at boot; restarting it once..."
-    pm2 restart "$app" >/dev/null 2>&1
-  fi
-done
-for i in $(seq 1 40); do
+# So the waits below restart an errored app once, and fxa-start never returns with a dead auth server.
+restarted=" "
+restart_errored() {
+  local app
+  for app in auth content profile; do
+    case "$restarted" in *" $app "*) continue ;; esac
+    if pm2 jlist 2>/dev/null | sed -n '/^\[/,$p' | jq -e --arg a "$app" '.[] | select(.name==$a and .pm2_env.status=="errored")' >/dev/null 2>&1; then
+      log "$app errored at boot; restarting it once..."; restarted="$restarted$app "
+      pm2 restart "$app" >/dev/null 2>&1 || true
+    fi
+  done
+}
+for i in $(seq 1 120); do
   curl -sf -m 3 http://localhost:9000/__heartbeat__ >/dev/null && break
-  sleep 3
+  [ $(( i % 8 )) -ne 0 ] || restart_errored
+  sleep 1
 done
 curl -sf -m 3 http://localhost:9000/__heartbeat__ >/dev/null || log "WARN: auth server not answering on :9000; see pm2 logs auth"
 # A content crash loop (a missing lib dist) shows only as a 502 on :3030: fail, so the caller sees it now.
-start_rc=0
-for i in $(seq 1 20); do curl -sf -m 3 http://localhost:3030/ >/dev/null && break; sleep 3; done
-curl -sf -m 3 http://localhost:3030/ >/dev/null || { log "ERROR: content not answering on :3030; see pm2 logs content"; start_rc=1; }
+start_rc=1
+for i in $(seq 1 60); do curl -sf -m 5 http://localhost:3030/ >/dev/null && { start_rc=0; break; }; [ $(( i % 8 )) -ne 0 ] || restart_errored; sleep 1; done
+[ "$start_rc" = 0 ] || log "ERROR: content not answering on :3030; see pm2 logs content"
+restart_errored # profile, which nothing above waits for
+[ "$start_rc" != 0 ] || tree_id > "$STAMP" || rm -f "$STAMP"
+wait "$admin_pid" || log "WARN: admin server did not start; see /tmp/admin-build.log and /tmp/admin-start.log"
 
 echo ""
 pm2 list

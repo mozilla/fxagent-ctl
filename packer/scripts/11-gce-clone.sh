@@ -36,6 +36,17 @@ sudo -u agent bash -c 'source /etc/agent-env.sh && NODE_ENV=dev yarn workspace f
 sudo -u agent bash -c 'source /etc/agent-env.sh && cd /home/agent/fxa/packages/functional-tests && npx playwright install chromium firefox' \
   || { echo '==> ERROR: playwright install failed'; exit 1; }
 echo "==> Playwright browsers baked ($(du -sh /home/agent/.cache/ms-playwright | cut -f1))"
+# Start the stack once. Settings keeps its webpack cache (a first page in 8 s, not 35 s), and the database keeps its patches.
+# An image without them still works, so a failure only warns.
+[ -e /workspace ] || { ln -s /home/agent/fxa /workspace; own_link=1; }
+systemctl start mysql redis-server firestore-emulator goaws || true
+cache=/home/agent/fxa/packages/fxa-settings/node_modules/.cache/default-development/index.pack
+sudo -u agent -H bash -c 'cd && source /etc/agent-env.sh && timeout 600 fxa-start' > /tmp/fxa-start-bake.log 2>&1 || echo "==> WARN: the stack did not start in the build; see /tmp/fxa-start-bake.log"
+# webpack writes the cache once it is idle.
+for i in $(seq 60); do [ -s "$cache" ] && break; sleep 2; done; sleep 10
+[ -s "$cache" ] && echo "==> Settings build cache baked ($(du -sh "$(dirname "$cache")" | cut -f1))" || echo "==> WARN: no settings build cache; the first stack start is slow"
+sudo -u agent -H bash -c 'cd && source /etc/agent-env.sh && fxa-start --stop && rm -rf ~/.pm2/logs/*' > /dev/null 2>&1 || true
+rm -f /tmp/fxa-start.stamp /tmp/*-pm2.config.js /tmp/fxa-proxy.conf /tmp/nginx* ; [ -z "${own_link:-}" ] || rm -f /workspace
 # Outside the tree: anything inside would be pulled back and staged into the PR.
 sha256sum yarn.lock | cut -d" " -f1 > /home/agent/.image-lock-hash
 echo "==> Clone baked ($(du -sh /home/agent/fxa | cut -f1))"

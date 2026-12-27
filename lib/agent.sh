@@ -1582,7 +1582,7 @@ agent_prewarm_stack() {
   vm_exec "$name" sudo -u agent bash -c '
     cd '"$dir"' || exit 1
     # Timed until auth answers (5 min at most), into the same record stack.sh writes.
-    nohup setsid bash -c "for i in \$(seq 900); do ls /run/fxa-install/*.running >/dev/null 2>&1 || break; sleep 1; done; t0=\$(date +%s); source /etc/agent-env.sh && fxa-start; ok=false
+    nohup setsid bash -c "for i in \$(seq 900); do ls /run/fxa-install/*.running >/dev/null 2>&1 || break; sleep 1; done; t0=\$(date +%s); source /etc/agent-env.sh && fxa-start --if-changed; ok=false
       for i in \$(seq 100); do curl -sf -o /dev/null --max-time 3 http://localhost:9000/__heartbeat__ && { ok=true; break; }; sleep 3; done
       echo \"{\\\"at\\\":\$(date +%s),\\\"action\\\":\\\"prewarm\\\",\\\"secs\\\":\$(( \$(date +%s) - t0 )),\\\"ok\\\":\$ok}\" >> /workspace/.fxa-stack-times.jsonl" \
       > /workspace/.fxa-auto-stack-start.log 2>&1 < /dev/null &
