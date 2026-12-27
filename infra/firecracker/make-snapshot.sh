@@ -14,6 +14,9 @@ until g 'curl -sf -o /dev/null http://127.0.0.1:3030/ && curl -sf -o /dev/null h
   sleep 3
 done
 echo "stack answered after $(( $(date +%s) - t0 ))s"
+# Start Claude once, so its 300 MB binary is in the frozen memory: the first start in a slot otherwise reads it from disk (1 to 5 s).
+# A throwaway home and a dead address: no session, id or key of this start stays in the snapshot.
+g 'sudo -u agent bash -c "source /etc/agent-env.sh; h=\$(mktemp -d); cd /tmp && HOME=\$h ANTHROPIC_BASE_URL=http://127.0.0.1:9 ANTHROPIC_API_KEY=none timeout 15 claude -p hi >/dev/null 2>&1 < /dev/null; rm -rf \$h"' || true
 # Let the late starters settle before the memory is frozen.
 sleep 30
 g 'free -m | sed -n 2p'
