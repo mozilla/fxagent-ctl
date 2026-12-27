@@ -128,6 +128,8 @@ stackport="${FXAGENT_PORTS#*:}"; stackport="${stackport%% *}"
 check "a port in use is named, and nothing starts" "yes" "$(FXAGENT_PORTS="$stackport" fx firefox | grep -q "in use on this machine: $stackport" && echo yes)"
 check "a stack that does not answer is an error" "yes" "$(FXAGENT_PORTS="$web:1 ${FXAGENT_PORTS##* }" fx firefox --wait 2 | grep -q 'does not answer' && echo yes)"
 
+mkdir -p "$tmp/home/.config/fxagent/sandboxes/agent-zzzz99"; cp "$tmp/key" "$tmp/home/.config/fxagent/sandboxes/agent-zzzz99/id_ed25519"
+check "a sync to a sandbox that ended says so" "fxagent: could not send the code: sandbox not found: it may have ended" "$(fx sync --sandbox agent-zzzz99)"
 printf other@example.com > "$tmp/who"
 check "another person is refused before ssh, even with the key" "yes" "$("$tmp/ssh" box true 2>&1 | grep -q 'cannot use this sandbox' && echo yes)"
 exit "$fail"

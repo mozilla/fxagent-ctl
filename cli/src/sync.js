@@ -14,7 +14,9 @@ export function git(cwd, args, env = process.env) {
   return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
 }
 function must(r, what) {
-  if (r.status !== 0) throw new Fail(`${what}: ${r.err.split('\n').slice(-3).join(' ') || `status ${r.status}`}`);
+  // The proxy's own error says more than what git and ssh print after it.
+  const own = r.err.split('\n').find((l) => l.startsWith('fxagent: '))?.slice(9);
+  if (r.status !== 0) throw new Fail(`${what}: ${own || r.err.split('\n').slice(-3).join(' ') || `status ${r.status}`}`);
   return r.out;
 }
 export const rootOf = (cwd, env) => must(git(cwd, ['rev-parse', '--show-toplevel'], env), 'run this in a git checkout');

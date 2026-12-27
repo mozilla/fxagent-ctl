@@ -31,6 +31,16 @@ Run these in your checkout. Name the sandbox with `--sandbox`, or set `FXAGENT_S
 
 Nothing goes to GitHub.
 
+## Use it from a coding agent
+
+`cli/skills/fxagent/SKILL.md` tells an agent how to use the CLI. For Claude Code, run this in the root of this repo:
+
+```bash
+mkdir -p ~/.claude/skills && ln -s "$PWD/cli/skills/fxagent" ~/.claude/skills/fxagent
+```
+
+For another agent, point its instructions, such as `AGENTS.md`, at the file.
+
 ## How the connection works
 
 `fxagent proxy <sandbox>` is an ssh `ProxyCommand`. It opens a WebSocket to the gateway with your Google sign-in, and the gateway relays the bytes to the ssh server of the sandbox. The gateway lets in only the owner of the sandbox. The ssh server then asks for the sandbox's own key.
