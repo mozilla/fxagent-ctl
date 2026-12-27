@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The fxagent CLI (cli/src/main.js, api.js, auth.js, config.js, proxy.js, ssh.js, sync.js, cli.test.js): its own tests, then ssh and a
+# The fxagent CLI (cli/src/main.js, api.js, auth.js, config.js, proxy.js, ssh.js, sync.js, firefox.js, cli.test.js): its own tests, then ssh and a
 # git push through the CLI and the real gateway (desktop-gateway/main.py) to a real sshd, with a fake Google and no IAP.
 #   bash lib/cli.check.sh
 set -u
@@ -92,7 +92,7 @@ echo agent > "$box/a"; echo made > "$box/made"
 check "sync does not replace edits that the person does not have" "yes|agent" "$(fx sync | grep -q 'fxagent pull' && echo yes)|$(cat "$box/a")"
 fx pull > "$tmp/pull"
 check "pull puts the edits on a branch, and the working tree stays" "agent|made|three" "$(m show fxagent/agent-abcd12:a)|$(m show fxagent/agent-abcd12:made)|$(cat "$mine/a")"
-check "the command that pull prints applies them" "agent|made" "$(cd "$mine" && m stash list >/dev/null; m add -A; eval "$(tail -1 "$tmp/pull")" >/dev/null 2>&1; echo "$(cat a)|$(cat made)")"
+check "the command that pull prints applies them" "agent|made" "$(cd "$mine" && m add -A; eval "$(tail -1 "$tmp/pull")" >/dev/null 2>&1; echo "$(cat a)|$(cat made)")"
 echo mine > "$mine/a"
 check "after a pull, a sync goes through" "mine" "$(fx sync >/dev/null; cat "$box/a")"
 echo again > "$box/a"; fx pull >/dev/null
@@ -100,6 +100,33 @@ check "a second pull moves the same branch" "again" "$(m show fxagent/agent-abcd
 echo lost > "$box/a"
 check "sync --force replaces the edits, and the sandbox keeps a copy" "mine|lost" "$(fx sync --force >/dev/null; cat "$box/a")|$(git -C "$box" show refs/fxagent/replaced:a)"
 check "run sends the tree first, runs in the repo, and gives the exit code" "sent|5" "$(echo sent > "$mine/a"; o="$(fx run 'cat a; exit 5')"; echo "$o|$?")"
+
+# firefox: the launcher here is a stub that reads the page and leaves. The sandbox's stack is one small server on two ports.
+check "firefox needs an FxA checkout" "yes" "$(fx firefox | grep -q 'FxA checkout' && echo yes)"
+cat > "$tmp/stack.mjs" <<'JS'
+import http from 'node:http'; import net from 'node:net'; import fs from 'node:fs';
+const up = () => new Promise((ok) => { const s = http.createServer((q, r) => { r.statusCode = q.url === '/' || q.url === '/__heartbeat__' ? 200 : 404; r.end('stack'); }).listen(0, '127.0.0.1', () => ok(s.address().port)); });
+const free = () => new Promise((ok) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const [a, b, x, y] = [await up(), await up(), await free(), await free()];
+fs.writeFileSync(process.argv[2], `${x}:${a} ${y}:${b}`);
+JS
+node "$tmp/stack.mjs" "$tmp/ports" & pids="$pids $!"; disown
+for _ in $(seq 50); do [ -s "$tmp/ports" ] && break; sleep 0.1; done
+export FXAGENT_PORTS; FXAGENT_PORTS="$(cat "$tmp/ports")"; web="${FXAGENT_PORTS%%:*}"
+mkdir -p "$mine/packages/fxa-dev-launcher/bin"
+echo 'const r = await fetch(process.env.PAGE); console.log(`firefox ${process.env.FXA_ENV} ${await r.text()}`);' > "$mine/packages/fxa-dev-launcher/bin/fxa-dev-launcher.mjs"
+check "firefox forwards the ports and starts the launcher on the local env" "firefox local stack" "$(PAGE="http://localhost:$web/" fx firefox | grep '^firefox ')"
+check "and closes the ports after it" "closed" "$(curl -s -m 2 "http://127.0.0.1:$web/" >/dev/null && echo open || echo closed)"
+cat > "$mine/packages/fxa-dev-launcher/bin/fxa-dev-launcher.mjs" <<'JS'
+import { execFileSync } from 'node:child_process';
+execFileSync('pkill', ['-f', `ssh .*-L ${process.env.WEB}:127.0.0.1`]);
+let t = ''; for (let i = 0; !t && i < 100; i++) { await new Promise((r) => setTimeout(r, 100)); t = await fetch(process.env.PAGE).then((r) => r.text(), () => ''); }
+console.log(`again ${t}`);
+JS
+check "a cut connection comes back while Firefox runs" "again stack" "$(WEB="$web" PAGE="http://localhost:$web/" fx firefox | grep '^again ')"
+stackport="${FXAGENT_PORTS#*:}"; stackport="${stackport%% *}"
+check "a port in use is named, and nothing starts" "yes" "$(FXAGENT_PORTS="$stackport" fx firefox | grep -q "in use on this machine: $stackport" && echo yes)"
+check "a stack that does not answer is an error" "yes" "$(FXAGENT_PORTS="$web:1 ${FXAGENT_PORTS##* }" fx firefox --wait 2 | grep -q 'does not answer' && echo yes)"
 
 printf other@example.com > "$tmp/who"
 check "another person is refused before ssh, even with the key" "yes" "$("$tmp/ssh" box true 2>&1 | grep -q 'cannot use this sandbox' && echo yes)"

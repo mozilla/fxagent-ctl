@@ -27,6 +27,7 @@ Run these in your checkout. Name the sandbox with `--sandbox`, or set `FXAGENT_S
 - `fxagent run '<command>'` syncs, then runs the command in the repo.
 - `fxagent pull` puts the sandbox's edits on the local branch `fxagent/<sandbox>`. It does not change your working tree. It prints the command that applies them.
 - `fxagent ssh` opens a shell.
+- `fxagent firefox` is for FxA. It forwards the ports of the stack to the same ports on your machine, waits for the stack, and opens a local Firefox with FxA's own dev profile. If a local stack uses the ports, it names them and stops. Payments do not work in a sandbox.
 
 Nothing goes to GitHub.
 

@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { api } from './api.js';
 import { ask, GOOGLE, idTokens, login, logout } from './auth.js';
 import { EXIT, Fail, KEYS, loadConfig, saveConfig, serverUrl, TEAM, tokenStore } from './config.js';
+import { firefox } from './firefox.js';
 import { proxy } from './proxy.js';
 import { interactive } from './ssh.js';
 import { pull, sync } from './sync.js';
@@ -27,6 +28,7 @@ const COMMANDS = {
   pull: { help: "get the sandbox's edits as a local branch", flags: BOX, run: cmdPull },
   run: { args: '<command>', help: 'send your working tree, then run a command in the repo on the sandbox', flags: { ...BOX, 'no-sync': bool('do not send the working tree first') }, run: cmdRun },
   ssh: { help: 'a shell on the sandbox', flags: BOX, run: (c) => interactive(c.env, box(c), '', true) },
+  firefox: { help: "for FxA: open a local Firefox on the sandbox's stack, at the usual localhost ports", flags: { ...BOX, wait: str('seconds to wait for the stack; 600 unless given') }, run: cmdFirefox },
   proxy: { args: '<sandbox>', help: "for ssh's ProxyCommand: a connection to the sandbox's ssh server", run: cmdProxy },
   'config get': { args: '[<key>]', help: `a saved setting: ${KEYS.join(', ')}`, run: cmdConfigGet },
   'config set': { args: '<key> [<value>]', help: 'save a setting; with no value it reads stdin', run: cmdConfigSet },
@@ -71,6 +73,11 @@ function cmdPull(c) {
 function cmdRun(c, [command]) {
   if (!c.flags['no-sync']) sync(at(c));
   return interactive(c.env, box(c), command, false);
+}
+function cmdFirefox(c) {
+  const wait = +(c.flags.wait ?? 600);
+  if (!(wait > 0)) bad('--wait is a number of seconds');
+  return firefox({ ...at(c), say: c.io.err, wait });
 }
 function cmdProxy(c, [key]) {
   boxName(key);
