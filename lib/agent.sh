@@ -87,7 +87,7 @@ _vm_repo_dirs() {
 }
 
 # Skills in the FxA repo's own .claude/skills that need what the runner lacks.
-# The checkout cannot be edited to hide them, so the runner's settings deny them.
+# The checkout cannot be edited to hide them, so the runner's settings hide and deny them.
 _vm_skill_blocklist() {
   printf '%s\n' \
     fxa-ai-fixme-create-issue fxa-changelog fxa-dep-triage fxa-docs-sync fxa-dot-release \
@@ -118,11 +118,13 @@ _run_model() {
 
 # _vm_settings_json <host-settings-file> [<run limit, seconds>]   The runner's Claude settings: an allowlist of the host's keys
 # (its file holds API keys and hooks, which do not belong on a bypassPermissions VM), with the blocklisted skills denied.
+# A deny rule leaves a skill in the prompt's skill list, so skillOverrides hides it. No run used a bundled skill.
 _vm_settings_json() {
   local deny; deny="$(_vm_skill_blocklist | jq -R '"Skill(\(.))"' | jq -sc .)"
   local clock="${2:-0}"   # the clock note, only for a runner with a run limit
   { cat "$1" 2>/dev/null || echo '{}'; } | jq -c --argjson deny "$deny" --arg clock "$clock" '{model, permissions, statusLine, theme}
-    | with_entries(select(.value != null)) | . + {outputStyle: "concise"}
+    | with_entries(select(.value != null)) | . + {outputStyle: "concise", disableBundledSkills: true}
+    | .skillOverrides = ($deny | map({key: ltrimstr("Skill(") | rtrimstr(")"), value: "off"}) | from_entries)
     | .permissions.deny = ((.permissions.deny // []) + $deny)
     | {type: "command", command: "command -v fxa-mem >/dev/null && fxa-mem hook; exit 0", timeout: 5} as $mem
     | {matcher: "*", hooks: [{type: "command", command: "bash /home/agent/.claude/hooks/fxa-steer.sh", timeout: 5}]} as $steer

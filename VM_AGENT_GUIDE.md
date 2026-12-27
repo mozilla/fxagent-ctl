@@ -16,23 +16,19 @@ you. Your CLAUDE.md names this team's repos, rules and checks.
 
 <!-- fxa-stack:start -->
 - **Machine:** Ubuntu 24.04, 4 vCPU, 16GB RAM. GCE and Tart are ARM64 with a 50GB
-  disk; Firecracker is x86-64 with a 60GB disk. Memory is still
-  the tight resource: the stack with functional tests ran an 8GB runner out of
-  memory, so keep `PLAYWRIGHT_WORKERS=2` and never run a whole suite. The one
+  disk; Firecracker is x86-64 with a 60GB disk. Memory is the tight resource:
+  keep `PLAYWRIGHT_WORKERS=2` and never run a whole suite. The one
   exception: `/fxa-test-plan` runs the affected integration suites for a shared-layer change.
 - **Backend:** one of three. The rest of this guide notes where they differ.
-  - **Firecracker** (Slack sessions): a slot restored from a snapshot, with the
-    FxA stack already running. When the Firecracker host cannot start, a Slack
-    session runs on GCE.
-  - **GCE** (pipeline runs, and Slack sessions as a fallback): a `c4a-standard-4` instance.
-    `/workspace` is a symlink to a clone in the image, `/home/agent/fxa`,
-    pinned to the commit the host chose. `node_modules` is native Linux.
-    Google deletes the instance after its run limit (90 minutes for a
-    pipeline run, 4 hours for a Slack session). A host note shows the time
+  - **Firecracker** (Slack sessions): restored from a snapshot, with the FxA
+    stack already running.
+  - **GCE** (pipeline runs, and Slack sessions when Firecracker cannot start):
+    `/workspace` is a symlink to a clone, `/home/agent/fxa`, pinned to the commit
+    the host chose. Google deletes the instance after its run limit (90 minutes
+    for a pipeline run, 4 hours for a Slack session). A host note shows the time
     used and the time left each 15 minutes.
-  - **Tart** (a local VM on the operator's Mac): `/workspace` is the host's
-    pool slot, shared into the VM. `node_modules` is bind-mounted from a local
-    copy.
+  - **Tart** (a local VM on the operator's Mac): `/workspace` is shared from the
+    host, and `node_modules` is bind-mounted from a local copy.
 <!-- fxa-stack:end -->
 <!-- no-stack:start -->
 - **Machine:** Ubuntu 24.04 on GCE, or on Tart (a local VM on the operator's
@@ -202,8 +198,7 @@ you. Your CLAUDE.md names this team's repos, rules and checks.
 ### Reading code without filling your context
 
 Every tool result stays in your context, and every later step reads the whole
-context again. A long session pays for a large result many times: in the week
-to 2026-10-03, the longest 10% of sessions used half of all tokens.
+context again, so a long session pays for a large result many times.
 
 - **Explore in a subagent.** For a search that needs more than about three
   greps, or for files you will not edit, use the `fxa-explore` subagent (Agent
@@ -262,19 +257,16 @@ use `git stash`. To run one spec, use
 When a run fails and its output or log is long, give the path to the
 `fxa-log-triage` subagent and read its summary, not the log.
 
-- Never run a whole package suite. The whole auth unit project (4157 tests)
-  left 0.2GB free with Jest's default 3 workers and the stack off, 0.5GB with
-  `--maxWorkers=2`; with the stack up it runs the machine out of memory. Pass
-  `--maxWorkers=2` when you run more than a few auth specs by hand
-  (`/fxa-verify` does). Do not run two auth integration suites at once.
+- Never run a whole package suite: with the stack up, the auth unit project runs
+  the machine out of memory. Pass `--maxWorkers=2` when you run more than a few
+  auth specs by hand (`/fxa-verify` does). Do not run two auth integration suites at once.
 - Auth unit tests need `SNS_TOPIC_ENDPOINT` unset (`env -u
   SNS_TOPIC_ENDPOINT yarn test <spec>`): `/etc/agent-env.sh` sets it for the
   goaws stub, and `config/index.spec.ts` rejects it. `/fxa-verify` does this.
-- payments-next Jest needs `NODE_ENV=test`: `/etc/agent-env.sh` sets
-  `development`, and then every suite fails with "Property declarations[0] of
-  VariableDeclaration expected node". From `apps/payments/next`, run
+- payments-next Jest needs `NODE_ENV=test`, or every suite fails with "Property
+  declarations[0] of VariableDeclaration expected node". From `apps/payments/next`, run
   `NODE_ENV=test npx jest -c jest.config.ts <spec>`. `/fxa-verify` does this.
-  The error is the environment, not your change: do not work around it with another transform.
+  Do not work around the error with another transform.
 - `nx test-unit fxa-settings` runs no tests: it only prints "No unit tests
   present". The real command, from `packages/fxa-settings`, is
   `CI=true SKIP_PREFLIGHT_CHECK=true node scripts/test.js --watchAll=false --findRelatedTests <files>`.
@@ -312,9 +304,8 @@ is complete, and again after a fix. Report the verdict, not the whole log.
   order. Check it against the code first. Fix it when it is right. When it is
   wrong, say why in one line and continue: do not stop the work for it. This
   does not cover a person's words, a host note or a check the host enforces.
-- Keep each wait under 4.5 minutes. After 5 idle minutes the prompt cache
-  expires, and your next call writes it again: about $0.40 each time in a long
-  session. Run a command that ends sooner in the foreground. Start a longer one
+- Keep each wait under 4.5 minutes, because the prompt cache expires after 5 idle
+  minutes. Run a command that ends sooner in the foreground. Start a longer one
   in the background, then wait in steps of `timeout 270`. A Bash call stops at
   10 minutes in any case.
 <!-- fxa-stack:start -->
@@ -326,9 +317,8 @@ is complete, and again after a fix. Report the verdict, not the whole log.
   When the engineer asks you to tell them when a `run.sh --bg` run ends, you can end the
   turn instead: the host sends you the end of its log in a note when it ends.
 <!-- fxa-stack:end -->
-- Never write your own wait loop, such as `until grep -q DONE out; do sleep 5; done`.
-  It does not see the job die, so it waits until the 10-minute timeout. A hook
-  blocks it, and a `sleep` of 30 s or more.
+- Never write your own wait loop, such as `until grep -q DONE out; do sleep 5; done`:
+  it does not see the job die. A hook blocks it, and a `sleep` of 30 s or more.
 - To wait for a server or an app you started (a dev server, Firefox), use a
   bounded loop: `for i in $(seq 1 60); do curl -sf -m2 <url> && break; sleep 2; done`.
   A `for` loop passes the hook.
@@ -375,8 +365,7 @@ fxa-start --stop     # stop the services and nginx
 | mail_helper (captured email) | 9001 | `curl -s localhost:9001/mail/<address>` waits until mail arrives |
 | Cloud Tasks emulator | 8123 | `pm2 describe cloud-tasks-emulator` |
 
-The runner has no Docker, on purpose: the Docker daemon is root, and container
-traffic skips the egress firewall. Each service here is a native process. Do
+The runner has no Docker, on purpose. Each service here is a native process. Do
 not install Docker, and do not ask for it. When the change is to a Dockerfile,
 a compose file or an image tag, verify the same service natively (below for
 Sync). Then say once, in the PR body's risk notes, what you could not run here.
@@ -415,15 +404,14 @@ What is different from production:
 Use `/fxa-functional-local` for one spec. It starts the stack if needed,
 records a video, and its `--bg` and `wait` handle a run longer than 10 minutes.
 
-- While you change one test, give `run.sh` the test title as its filter. A
-  whole spec file took 51 s on average, and most hand runs ran the whole file.
+- While you change one test, give `run.sh` the test title as its filter.
 - Run `npx playwright test` by hand only for more than one spec or project.
   Start it with `run_in_background`, then wait with
   `timeout 270 tail --pid=<pid> -f /dev/null`, again until it ends.
 - The projects are `local` (Firefox), `local-chromium` and
   `local-payments-next`. There is no `sandbox` project.
-- The config defaults to 4 workers. Set `PLAYWRIGHT_WORKERS=2`: with the stack
-  up, 2 workers peaked at 6.85GB of 7.9GB. Stop other jobs first.
+- The config defaults to 4 workers. Set `PLAYWRIGHT_WORKERS=2`, and stop other
+  jobs first.
 - A failed test keeps a trace in
   `/workspace/artifacts/functional/<test>/trace.zip`.
 - Checked on main on 2026-09-27: `signIn.spec.ts` "servicesWithEmailVerification
@@ -513,13 +501,7 @@ To render a Mermaid diagram, run
 ## 9. Skills you have
 
 <!-- fxa-stack:start -->
-Plugins do not load here. These skills are copied in at launch:
-`/fxa-verify`, `/fxa-functional-local`, `/fxa-stack`,
-`/fxa-storybook-capture`, `/fxa-vm-selfcheck`, `/fxa-vm-handoff`,
-`/fxa-test-plan`, `/fxa-unslop`, `/code-simplifier`, `/ponytail-review`,
-`/create-pr-description`, `/humanizer`, `/pr-review-typescript`,
-`/quick-review`, `/fxa-save-investigation`, `/fxa-page-shot`, `/fxa-jira-link` and
-`/fxa-perf` (page speed: builds, timed cold loads, side-by-side video).
+Plugins do not load here. Your skill list has the skills copied in at launch.
 
 Subagents (Agent tool) run on a smaller model with a small context of their own,
 so their work does not fill yours: `fxa-explore` (searching, above),
@@ -527,18 +509,15 @@ so their work does not fill yours: `fxa-explore` (searching, above),
 `fxa-log-triage` (a failed run's log: give it the path, read its summary). `/fxa-vm-selfcheck`
 starts with `check.sh`, which does its mechanical checks in one call.
 
-The FxA repo adds its own in
+The FxA repo adds its own skills in
 `/workspace/.claude/skills`, such as `/fxa-review-quick`, and its rules in
 `/workspace/.claude/rules/`. For FxA code, the repo's rules and skills win.
 
-These repo skills need what the sandbox lacks (`gh`, `git push`, CircleCI,
-Jira or Confluence writes, other MCP servers), so the settings block them:
-`/fxa-pr-open`, `/fxa-pr-status`, `/fxa-pr-debug`, `/fxa-run-functional-tests`,
-`/fxa-dot-release`, `/fxa-issue-verification`, `/fxa-ai-fixme-create-issue`,
-`/fxa-changelog`, `/fxa-docs-sync`, `/fxa-dep-triage` and `/fxa-triage`. Do
-not offer them. To record proof, use `/fxa-functional-local` and the media
-folder. `/fxa-jira-bug-description` and `/fxa-jira-feature-description` can
-draft a ticket, but not file it.
+The settings hide the repo skills that need what the sandbox lacks (`gh`,
+`git push`, CircleCI, Jira or Confluence writes), such as `/fxa-pr-open`. Do not
+offer a skill that is not in your list. To record proof, use
+`/fxa-functional-local` and the media folder. `/fxa-jira-bug-description` and
+`/fxa-jira-feature-description` can draft a ticket, but not file it.
 <!-- fxa-stack:end -->
 <!-- no-stack:start -->
 Plugins do not load here. These skills are copied in at launch:

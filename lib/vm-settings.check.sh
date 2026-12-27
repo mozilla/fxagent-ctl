@@ -18,6 +18,7 @@ check "a mid-turn message is shown after any tool call, failed or not" "*|*" \
   "$(jq -r '[.hooks.PostToolUse, .hooks.PostToolUseFailure | .[] | select(.hooks[0].command | endswith("fxa-steer.sh")) | .matcher] | join("|")' <<< "$out")"
 check "the host's own deny rules are kept" "true" "$(jq '.permissions.deny | index("Bash(rm -rf:*)") != null' <<< "$out")"
 check "a repo skill the runner cannot use is denied" "true" "$(jq '.permissions.deny | index("Skill(fxa-pr-open)") != null' <<< "$out")"
+check "that skill and the bundled skills are not in the prompt's skill list" "off|true" "$(jq -r '"\(.skillOverrides["fxa-pr-open"])|\(.disableBundledSkills)"' <<< "$out")"
 check "the model and concise style come through" "opus|concise" "$(jq -r '"\(.model)|\(.outputStyle)"' <<< "$out")"
 check "no host settings: still denied" "true" "$(_vm_settings_json "$tmp/none.json" | jq '.permissions.deny | index("Skill(fxa-triage)") != null')"
 check "the bash guard group stays first" "Bash|bash /home/agent/.claude/hooks/fxa-bash-guard.sh" "$(jq -r '.hooks.PreToolUse[0] | "\(.matcher)|\(.hooks[0].command)"' <<< "$out")"

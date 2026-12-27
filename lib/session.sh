@@ -158,8 +158,7 @@ Jira unless they linked a ticket.
 
 ${plan}
 Then make the change and verify it; nobody approves the plan first, so use your
-judgement. Stop to ask only when the request is ambiguous or a decision is the
-engineer's to make. A turn that changes no file in the repo needs no test plan,
+judgement. A turn that changes no file in the repo needs no test plan,
 no tests and no review: just do it. Examples are an answer, an investigation, a
 PR comment, a PR body, a Jira description, and a 'host:' line.
 
