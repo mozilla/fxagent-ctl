@@ -2015,6 +2015,13 @@ cmd_freeslots() {
 cmd_alive() {
   local key="${1:-}"; [ -n "$key" ] || { echo "ERROR: alive needs <KEY>" >&2; return 1; }
   local name; name="$(worktree_branch_for "$key")" || return 1
+  # A ticket that runs as a session has no slot VM: its session and its host driver are the run.
+  local uk sk dp; uk="$(printf '%s' "$key" | tr 'a-z' 'A-Z')"; sk="$(cat "${PIPE_STATE_DIR:-/nonexistent}/${uk}.session" 2>/dev/null || true)"
+  if [ -n "$sk" ] && session_exists "$sk"; then
+    dp="$(cat "${PIPE_STATE_DIR}/${uk}.drive.pid" 2>/dev/null || true)"
+    if session_live "$sk" && [ -n "$dp" ] && kill -0 "$dp" 2>/dev/null; then echo "$key alive (session $sk)"; return 0; fi
+    echo "$key dead (session $sk, $(session_get "$sk" state)$([ -n "$dp" ] && kill -0 "$dp" 2>/dev/null || echo ', no driver'))"; return 1
+  fi
   if ! vm_is_running "$name" 2>/dev/null; then echo "$key no-vm"; return 1; fi
   if agent_alive "$name"; then echo "$key alive"; return 0; fi
   echo "$key dead"; return 1

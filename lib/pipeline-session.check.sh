@@ -133,6 +133,14 @@ vm_is_running() { return 1; }; agent_kill_launcher() { echo "killed launcher $1"
 check "the reaper stops the live session of a ticket that is not inflight" "killed launcher FXA-7|FXA-7 session-stopped (agent-fxa7)|stopped" \
   "$(_reap_key FXA-7 | paste -sd'|' -)|$(_reap_key FXA-7 >/dev/null; session_get agent-fxa7 state)"
 check "the reaper leaves a ticket with no live session as before" "killed launcher FXA-7|FXA-7 no-vm" "$(_reap_key FXA-7 | paste -sd'|' -)"
+# alive: the pass asks it for a "watching" ticket. A ticket session is alive while its session and its driver are.
+eval "$(sed -n '/^cmd_alive() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
+echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
+echo $$ > "$PIPE_STATE_DIR/FXA-7.drive.pid"
+check "a ticket session with a live driver is alive" "FXA-7 alive (session agent-fxa7)|0" "$(cmd_alive FXA-7 | tr -d '\n'; echo "|${PIPESTATUS[0]}")"
+rm -f "$PIPE_STATE_DIR/FXA-7.drive.pid"
+check "a ticket session with no driver is dead, for the pass to relaunch" "FXA-7 dead (session agent-fxa7, active, no driver)|1" "$(cmd_alive FXA-7 | tr -d '\n'; echo "|${PIPESTATUS[0]}")"
+check "a ticket with no session answers as before" "FXA-8 no-vm|1" "$(cmd_alive FXA-8 | tr -d '\n'; echo "|${PIPESTATUS[0]}")"
 # The launch cap: a live ticket session holds no slot, so it comes off the cap.
 echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
 cmd_freeslots() { printf 's1\ns2\ns3\n'; }
