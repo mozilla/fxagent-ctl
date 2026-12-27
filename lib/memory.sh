@@ -148,16 +148,16 @@ _memory_blocks() {
 # _memory_top_traps <profile> <slug...>   Hit lines (fxa-mem format) for the most read traps of the
 # team and its repos. A team trap comes before a repo trap with the same count.
 _memory_top_traps() {
-  local tab id c row tbl s dirs=(); tab="$(printf '\t')"
+  local tab s dirs=(); tab="$(printf '\t')"
   [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]] && dirs+=("teams/$1"); shift
   for s in "$@"; do [[ "$s" =~ $_MEMORY_SLUG ]] && dirs+=("repos/$(_memory_dir_of "$s")"); done
   [ "${#dirs[@]}" -gt 0 ] || return 0
-  tbl="$(_memory_blocks "${dirs[@]}")"
-  while read -r c id; do
-    row="$(grep -m1 "^${id}${tab}trap${tab}" <<< "$tbl" || true)"
-    [ -n "$row" ] || continue
-    awk -F"$tab" -v c="$c" '{ printf "%s\t%d\t%s [%s] %s -> %s\n", c, ($6 !~ /^team\//), $1, $2, $5, $6 }' <<< "$row"
-  done < <(_memory_use_counts 30) | sort -t"$tab" -k1,1nr -k2,2n | cut -f3 | sed -n '1,8p'
+  # One awk for all ids: a process for each id held every boot for 3 s.
+  { _memory_blocks "${dirs[@]}"; echo @@counts; _memory_use_counts 30; } | awk -F"$tab" '
+    $0 == "@@counts" { counts = 1; next }
+    !counts { if ($2 == "trap" && !($1 in row)) row[$1] = ($6 !~ /^team\//) "\t" $1 " [" $2 "] " $5 " -> " $6; next }
+    split($0, a, " ") && (a[2] in row) { print a[1] "\t" row[a[2]] }' \
+    | sort -t"$tab" -k1,1nr -k2,2n | cut -f3 | sed -n '1,8p'
 }
 
 # _memory_bad_ratings   One line per id that a run rated wrong or stale recently, with the reason.
