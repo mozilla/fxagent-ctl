@@ -744,8 +744,10 @@ _setup_egress_firewall() {
     iptables -A OUTPUT -d 172.16.0.0/12 -j DROP
     iptables -A OUTPUT -d 192.168.0.0/16 -j DROP
     # Link-local is the metadata server. The guest agent needs it to deliver the
-    # ssh key; only the agent user is cut off.
-    iptables -A OUTPUT -d 169.254.0.0/16 -m owner --uid-owner agent -j DROP
+    # ssh key; only the agent user is cut off. A TCP reset ends a connect at once; a DROP or a plain REJECT
+    # holds it for 1 to 3 s, and the probes below wait for it at each launch.
+    iptables -A OUTPUT -d 169.254.0.0/16 -m owner --uid-owner agent -p tcp -j REJECT --reject-with tcp-reset
+    iptables -A OUTPUT -d 169.254.0.0/16 -m owner --uid-owner agent -j REJECT
     # The rules here are IPv4 only, so over IPv6 the agent user gets loopback alone.
     # A guest without ip6tables has no IPv6 table to hold traffic.
     if ip6tables -S OUTPUT >/dev/null 2>&1; then
@@ -771,6 +773,7 @@ _setup_egress_firewall() {
       # Any unconditional ACCEPT ahead of us (older images appended one at boot)
       # makes every rule below unreachable. Remove them all before the REJECT.
       while iptables -D OUTPUT -j ACCEPT 2>/dev/null; do :; done
+      iptables -A OUTPUT -m owner --uid-owner agent -p tcp -j REJECT --reject-with tcp-reset
       iptables -A OUTPUT -m owner --uid-owner agent -j REJECT --reject-with icmp-port-unreachable
       iptables -A OUTPUT -j ACCEPT
       # The agent drives local services that connect out as their own uid (goaws runs as root):
@@ -799,8 +802,7 @@ _setup_egress_firewall() {
       if sudo -u agent timeout 8 bash -c "exec 3<>/dev/tcp/2606:4700:4700::1111/443" 2>/dev/null; then
         echo "egress: agent user reached a host over IPv6" >&2; exit 1
       fi
-      # The metadata server holds the ssh keys and the service-account token of the VM. A DROP
-      # never answers, so the probe always waits its full timeout: keep it short.
+      # The metadata server holds the ssh keys and the service-account token of the VM.
       if sudo -u agent timeout 3 bash -c "exec 3<>/dev/tcp/169.254.169.254/80" 2>/dev/null; then
         echo "egress: agent user reached the metadata server" >&2; exit 1
       fi

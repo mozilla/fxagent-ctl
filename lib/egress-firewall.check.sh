@@ -126,6 +126,9 @@ check "the remote script passes with fake tools" "0|" "$(fw_run)"
 check "an agent flow that began before the rules gets no pass: only answers, and other users' flows" \
   "-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT|-A OUTPUT -m owner ! --uid-owner agent -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT" \
   "$(grep ESTABLISHED "$fw/iptables.rules" | paste -sd'|' -)"
+check "the agent user gets a TCP reset from the metadata server and from a host off the list, then the full refusal" \
+  "-A OUTPUT -d 169.254.0.0/16 -m owner --uid-owner agent -p tcp -j REJECT --reject-with tcp-reset|-A OUTPUT -d 169.254.0.0/16 -m owner --uid-owner agent -j REJECT|-A OUTPUT -m owner --uid-owner agent -p tcp -j REJECT --reject-with tcp-reset|-A OUTPUT -m owner --uid-owner agent -j REJECT --reject-with icmp-port-unreachable" \
+  "$(grep 'uid-owner agent.*REJECT' "$fw/iptables.rules" | paste -sd'|' -)"
 check "over IPv6 the agent user gets loopback alone" "-A OUTPUT -o lo -j ACCEPT|-A OUTPUT -m owner --uid-owner agent -j REJECT" "$(paste -sd'|' "$fw/ip6tables.rules")"
 check "a reachable metadata server fails the launch" "1|egress: agent user reached the metadata server" "$(META_OPEN=1 fw_run)"
 check "a host reached over IPv6 fails the launch" "1|egress: agent user reached a host over IPv6" "$(V6_OPEN=1 fw_run)"
