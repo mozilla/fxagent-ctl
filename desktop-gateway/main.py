@@ -4,6 +4,7 @@ IAP signs in the person and signs each request with their email. The gateway
 checks that signature. /d/<key> reads the session's record from GCS (owner,
 runner IP, VNC password), serves noVNC from this image, and relays only its WebSocket
 to the runner: a page from a runner would run on the dashboard's origin as the viewer.
+/d/<key>/ssh relays a developer sandbox's ssh to its owner's fxagent CLI.
 /w/<thread> shows what the agent in a Slack thread is doing, read-only, to anyone IAP lets in.
 Every other path goes to the manager VM's dashboard (MANAGER_URL).
 """
@@ -30,6 +31,7 @@ KEY = re.compile(r"agent-[a-z0-9]{4,12}")
 THREAD = re.compile(r"[A-Z0-9]+:\d+\.\d+")
 IAP_KEYS_URL = "https://www.gstatic.com/iap/verify/public_key"
 NOVNC_PORT = 6080
+SSH_PORT = 22
 MANAGER_URL = os.environ.get("MANAGER_URL", "").rstrip("/")
 # Empty: anyone IAP lets in may see the dashboard. Else only these emails, and every email of a domain listed as @domain.
 DASHBOARD_USERS = {e.strip().lower() for e in os.environ.get("DASHBOARD_USERS", "").split(",") if e.strip()}
@@ -202,6 +204,41 @@ async def relay(request, rec, key, email):
         await ws.close()
     finally:
         print(f"desktop close {key} {email} after {time.time() - began:.0f}s code={ws.close_code} {why}", flush=True)
+    return ws
+
+
+async def ssh(request):
+    """A developer sandbox's sshd, for the fxagent CLI of its owner. sshd still asks for the sandbox's own key."""
+    key, rec, email = await authorize(request)
+    # Only a record made for this has ssh, and only its owner gets it: a desktop's viewers do not. A browser always sends an Origin.
+    if not rec.get("ssh") or email != str(rec.get("owner_email") or "").lower() or "Origin" in request.headers:
+        raise error(web.HTTPNotFound, "No such sandbox.")
+    ws = web.WebSocketResponse(heartbeat=30, compress=False)
+    await ws.prepare(request)
+    began, why, out = time.time(), "closed", None
+    print(f"ssh open {key} {email}", flush=True)
+    try:
+        up, out = await asyncio.wait_for(asyncio.open_connection(rec["ip"], SSH_PORT), 5)
+
+        async def down():
+            while data := await up.read(65536):
+                await ws.send_bytes(data)
+            await ws.close()
+
+        async def send():
+            async for msg in ws:
+                if msg.type == aiohttp.WSMsgType.BINARY:
+                    out.write(msg.data)
+                    await out.drain()
+            out.close()
+        await asyncio.gather(down(), send(), return_exceptions=True)
+    except (OSError, asyncio.TimeoutError) as exc:
+        why = f"sandbox unreachable: {type(exc).__name__}"
+        await ws.close(code=1011, message=b"the sandbox did not answer")
+    finally:
+        if out:
+            out.close()
+        print(f"ssh close {key} {email} after {time.time() - began:.0f}s code={ws.close_code} {why}", flush=True)
     return ws
 
 
@@ -412,6 +449,7 @@ def main():
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/d/{key}", start)
     app.router.add_get("/d/{key}/", start)
+    app.router.add_get("/d/{key}/ssh", ssh)
     app.router.add_get("/d/{key}/{tail:.+}", page)
     app.router.add_get("/desktop/{key}", desktop_link)
     app.router.add_get("/w/{thread}", watch)

@@ -268,7 +268,50 @@ async def log_check():
     check("the log has no token, cookie, body or query value", False, "TOPSECRET" in out.getvalue())
 
 
+async def ssh_check():
+    """/d/<key>/ssh: raw bytes both ways, for the owner of a record that has ssh, and for nobody else."""
+    async def echo(rd, wr):
+        while data := await rd.read(65536):
+            wr.write(b"echo:" + data); await wr.drain()
+        wr.close()
+    srv = await asyncio.start_server(echo, "127.0.0.1", 0)
+    who, rec = {"email": "owner@example.com"}, {"owner_email": "Owner@example.com", "ip": "127.0.0.1", "expires": 4e9, "ssh": True}
+    async def fake_email(_):
+        return who["email"]
+    async def fake_record(_, key, fresh=False):
+        return rec if key == "agent-abcd12" else None
+    keep = main.iap_email, main.record, main.SSH_PORT
+    main.iap_email, main.record, main.SSH_PORT = fake_email, fake_record, srv.sockets[0].getsockname()[1]
+    app = web.Application(); app.cleanup_ctx.append(main.session); app.router.add_get("/d/{key}/ssh", main.ssh)
+    r = web.AppRunner(app); await r.setup(); await web.TCPSite(r, "127.0.0.1", 18771).start()
+    url = "http://127.0.0.1:18771/d/agent-abcd12/ssh"
+    async with aiohttp.ClientSession() as c:
+        async def status(u=url, **h):
+            try:
+                async with c.ws_connect(u, headers=h): return 101
+            except aiohttp.WSServerHandshakeError as e: return e.status
+        async with c.ws_connect(url) as w:
+            await w.send_bytes(b"\x00SSH")
+            check("ssh relays raw bytes both ways", b"echo:\x00SSH", (await w.receive()).data)
+        check("a browser page gets no ssh", 404, await status(Origin="http://127.0.0.1:18771"))
+        check("an unknown sandbox: 404", 404, await status(url.replace("abcd12", "zzzz99")))
+        rec["viewers"], who["email"] = ["owner@example.com", "viewer@example.com"], "viewer@example.com"
+        check("a viewer of the desktop gets no ssh", 404, await status())
+        who["email"] = "other@example.com"
+        check("another person gets no ssh", 403, await status())
+        who["email"] = None
+        check("no IAP identity: no ssh", 403, await status())
+        who["email"] = "owner@example.com"; del rec["ssh"]
+        check("a Slack session's record gives no ssh", 404, await status())
+        rec["ssh"] = True; srv.close(); main.SSH_PORT = 1
+        async with c.ws_connect(url) as w:
+            m = await w.receive()
+            check("a sandbox that does not answer closes with 1011", (aiohttp.WSMsgType.CLOSE, 1011), (m.type, m.data))
+    await r.cleanup(); main.iap_email, main.record, main.SSH_PORT = keep
+
+
 async def main_check():
+    await ssh_check()
     await jwt_check()
     await log_check()
     await record_check()

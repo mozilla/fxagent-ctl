@@ -32,6 +32,8 @@ rule() {
 }
 rule allow-manager-ssh tcp:22 10.42.2.0/28 --target-tags "$TAG"
 rule allow-desktop-gw tcp:6080 10.42.1.0/26 --target-tags "$TAG"
+# A developer sandbox (tag fxa-dev) also takes ssh from the gateway, for the fxagent CLI.
+rule allow-gw-ssh tcp:22 10.42.1.0/26 --target-tags fxa-dev
 rule allow-runner-llm-proxy tcp:8788 10.42.0.0/24,10.42.16.0/24 --target-service-accounts "$SA"
 rule allow-runner-mcp-gateway tcp:8789 10.42.0.0/24,10.42.16.0/24 --target-service-accounts "$SA"
 echo "ok: $mode"
