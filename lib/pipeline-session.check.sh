@@ -118,6 +118,14 @@ check "progress reads a waiting ticket session as watching" "FXA-7 watching 0s" 
 check "progress reads the PR of a ticket session" "FXA-7 pr https://github.com/o/r/pull/3" "$(dlog '{"type":"turn_end","status":"ready","text":"x"}' https://github.com/o/r/pull/3)"
 check "progress reads a blocked ticket session as an error" "FXA-7 error ERROR: FXA-7 is blocked: the agent asks: which flag?" \
   "$(dlog '{"type":"turn_end","status":"needs-input","text":"which flag?"}')"
+# Telemetry: a ticket session has no slot worktree, so its run row comes from the session's own turn log.
+eval "$(sed -n '/^_ticket_session_record() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
+echo '{"key":"agent-fxa7","state":"paused","source":"pipeline","ticket":"FXA-7","round":"feedback","booted_at":"100","pr_url":"https://github.com/o/r/pull/3","agent_model":"m1"}' > "$tmp/agent-fxa7.json"
+printf '%s\n' '{"turn":1,"secs":60,"cost_so_far":1.5,"tokens_so_far":10}' '{"turn":2,"secs":30,"cost_so_far":2.25,"tokens_so_far":20}' > "$tmp/agent-fxa7.turns.jsonl"
+PIPE_RUNS_FILE="$tmp/runs.jsonl"; _ticket_session_record FXA-7 agent-fxa7; _ticket_session_record FXA-7 agent-fxa7
+check "a ticket session's run is one row: ticket, kind, cost, time, turns, PR, session" "1|FXA-7|feedback|2.25|90|2|https://github.com/o/r/pull/3|agent-fxa7|100|m1|session" \
+  "$(grep -c . "$tmp/runs.jsonl")|$(jq -r '[.issue, .kind, .cost_usd, .wall_seconds, .messages, .pr, .session, .launched_at, .model, .cost_source] | map(tostring) | join("|")' "$tmp/runs.jsonl")"
+check "a session with no turn writes no row" "none" "$(PIPE_RUNS_FILE="$tmp/r2.jsonl"; _ticket_session_record FXA-7 agent-none; [ -e "$tmp/r2.jsonl" ] || echo none)"
 # The reaper: a ticket that left inflight takes its live session down.
 eval "$(sed -n '/^_reap_key() {/,/^}/p;/^cmd_launchcap() {/,/^}/p;/^_ticket_session_forget() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
 echo '{"key":"agent-fxa7","state":"active","source":"pipeline","ticket":"FXA-7"}' > "$tmp/agent-fxa7.json"
