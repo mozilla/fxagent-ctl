@@ -3731,9 +3731,9 @@ $(grep '^handoff check:' <<<"$chk" | head -20)" || { _session_finish_fail "$key"
   [ "$(session_get "$key" routine_draft)" = false ] && local FXA_PR_DRAFT=""
   rc=0
   local holder; holder="$(session_get "$key" thread)"; holder="${holder:+thread:${holder}}"; holder="${holder:-session:${key}}"
-  # A ticket session ships as a pipeline run does: the ticket's lock, the ship check, the team's reviewers.
+  # A ticket session ships as a pipeline run does: the ticket's lock, the ship check, the team's reviewers, no draft.
   local tk prt="${FXA_SESSION_PR_TEAM-}"; tk="$(session_get "$key" ticket)"
-  [ -z "$tk" ] || { holder="ticket:${tk}"; prt="${FXA_PR_TEAM-fxa-devs}"; }
+  [ -z "$tk" ] || { holder="ticket:${tk}"; prt="${FXA_PR_TEAM-fxa-devs}"; local FXA_PR_DRAFT=""; }
   pr_url="$(FXA_LOCK_HOLDER="$holder" FXA_SHIP_CHECK="$tk" FXA_ALLOW_CI_EDITS="" FXA_WORKTREE_BASE="$base" FXA_PR_DRAFT="${FXA_PR_DRAFT-1}" FXA_PR_TEAM="$prt" FXA_FINISH_PR="$fpr" \
     FXA_APP_COMMIT_FF="$frun" FXA_FIX_HEAD_SHA="$fhead" finish_push_and_pr "$tmp" "$create")" || rc=$?
   session_checkout_remove "$tmp"; rm -rf "$parent"

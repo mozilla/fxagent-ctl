@@ -19,6 +19,8 @@ check "a routine run with branch release-1 opens its draft PR on release-1" "rel
   "$(finish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"routine","base":"release-1"}')"
 check "a routine set to a regular PR opens one that is not a draft" "main regular" \
   "$(finish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"routine","routine_draft":"false"}')"
+check "a ticket session opens a PR that is not a draft" "main regular" \
+  "$(finish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"pipeline","ticket":"FXA-7","branch":"fxa-7"}')"
 check "a Slack session keeps main, whatever its record's base" "main" \
   "$(finish '{"key":"agent-fb1","state":"wrapping","runtime":"claude","source":"slack","base":"trunk"}')"
 check "a routine run with no base falls back to main" "main" \
