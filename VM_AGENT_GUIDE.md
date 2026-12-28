@@ -251,8 +251,8 @@ not run the full `--run` again before the handoff. Run `--stale` once more if a
 file changed after the last run started, for example after a check by hand that
 copies a file away and back: the copy changes the file time, and the handoff
 check then calls the verdict stale.
-To prove that a test catches the bug, use `/fxa-verify --revert <spec>`. Do not
-use `git stash`. To run one spec, use
+To prove that a test catches the bug, use `/fxa-verify --revert <spec>`, or
+`--revert --base HEAD <spec>` in a review or CI round. Do not use `git stash`. To run one spec, use
 `bash ~/.claude/skills/fxa-verify/verify.sh --run --no-lint --no-types <spec>`.
 When a run fails and its output or log is long, give the path to the
 `fxa-log-triage` subagent and read its summary, not the log.
@@ -494,8 +494,8 @@ cannot take a screenshot you planned, write the reason to
 <!-- fxa-stack:start -->
 To render a Mermaid diagram, run
 `PUPPETEER_SKIP_DOWNLOAD=1 npx @mermaid-js/mermaid-cli@11 -p <config>`. In the config, set
-`executablePath` to `~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome` and `args` to
-`["--no-sandbox"]`. The egress allowlist blocks the Puppeteer Chrome download.
+`executablePath` to the path that `ls ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome` prints, and
+`args` to `["--no-sandbox"]`. The egress allowlist blocks the Puppeteer Chrome download.
 
 <!-- fxa-stack:end -->
 ## 9. Skills you have
