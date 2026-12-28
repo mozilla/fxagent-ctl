@@ -20,7 +20,8 @@ printf '%s\n' '#!/bin/bash' 'case " $* " in *" --listTests "*) for i in $(seq 20
 printf '%s\t%s\t%s\n' \
   "FAIL" "pkg-a tests|.|fakejest --findRelatedTests src/a.ts" "FAIL pkg-a tests  1s  log" \
   "FAIL" "pkg-b unit|.|for i in \$(seq 30); do echo line\$i; done; exit 1" "FAIL pkg-b unit  1s  log" \
-  "FAIL" "pkg-d tests|.|fakejest --findRelatedTests src/d.ts" "FAIL pkg-d tests  1s  log" > "$tmp/.fxa-verify-rows.tsv"
+  "FAIL" "pkg-d tests|.|fakejest --findRelatedTests src/d.ts" "FAIL pkg-d tests  1s  log" \
+  "FAIL" "plan check: the script has no unit tests|.|echo ok" "FAIL plan check  1s  log" > "$tmp/.fxa-verify-rows.tsv"
 out="$(PATH="$tmp/bin:$PATH" bash "$tmp/verify.sh" --failed 2>&1)"; rc=$?
 after="$(sed -n '/^Verdict:/,$p' <<<"$out")"
 check "a failed row: exit 1" 1 "$rc"
@@ -31,4 +32,5 @@ check "the failure tail comes after the table, last 15 lines" "1|1|0" "$(grep -c
 check "the next step is --stale" 1 "$(tail -1 <<<"$out" | grep -c 'verify.sh --stale$')"
 check "a run's plan names the rows, not their commands" "2|0" "$(sed -n '/^Plan/,/^Verdict:/p' <<<"$out" | grep -cE '^  pkg-(a tests|b unit) *$')|$(sed -n '/^Plan/,/^Verdict:/p' <<<"$out" | grep -c 'seq 30')"
 check "the row log starts with the command it ran" 1 "$(head -1 "$tmp/fxa-verify-$(id -u)/1.log" | grep -c '^\$ for i in \$(seq 30)')"
+check "a passed plan check whose text ends in tests is PASS, not NONE" 1 "$(grep -c '^ *PASS plan check: the script has no unit tests' <<<"$after")"
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

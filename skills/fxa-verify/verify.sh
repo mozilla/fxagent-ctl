@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Plan, then run, the fastest correct checks for the changed files.
 #   verify.sh [--run] [--no-types] [--no-lint] [--plan <test-plan.json>] [file...]
-#   verify.sh --revert [test file...]   the tests fail without the fix, pass with it
+#   verify.sh --revert [--base <ref>] [test file...]   the tests fail without the fix, pass with it
+#                              (--base HEAD: without this round's edits only, on a branch that has commits)
 #   verify.sh --failed   rerun only the rows that failed or ran nothing last time
 #   verify.sh --stale    as --failed, plus the rows of each file changed after the last verdict
 #   verify.sh --bg <the options above>   start that run in the background
@@ -33,9 +34,9 @@ if [ "${1:-}" = wait ]; then
 fi
 cd "${FXA_WORKSPACE:-/workspace}" || exit 2
 RUN=0 TYPES=1 LINT=1 MAX_RELATED=15 REVERT=0 FAILED=0 STALE=0
-files=() PLAN=""
+files=() PLAN="" BASE=""
 while [ $# -gt 0 ]; do
-  case "$1" in --run) RUN=1 ;; --types) TYPES=1 ;; --no-types) TYPES=0 ;; --no-lint) LINT=0 ;; --plan) PLAN="${2:?--plan needs a file}"; shift ;; --revert) REVERT=1 ;; --failed) FAILED=1 ;; --stale) STALE=1 ;; *) files+=("$1") ;; esac
+  case "$1" in --run) RUN=1 ;; --types) TYPES=1 ;; --no-types) TYPES=0 ;; --no-lint) LINT=0 ;; --plan) PLAN="${2:?--plan needs a file}"; shift ;; --revert) REVERT=1 ;; --base) BASE="${2:?--base needs a ref}"; shift ;; --failed) FAILED=1 ;; --stale) STALE=1 ;; *) files+=("$1") ;; esac
   shift
 done
 given=${#files[@]} VSTART=$(date +%s)
@@ -261,7 +262,8 @@ cap_related() {
 # (the fix removed), then with the fix, and print both verdicts. Never git stash:
 # it fails on a staged file. git show writes the base version and leaves the index alone.
 if [ "$REVERT" = 1 ]; then
-  base="$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)"
+  if [ -n "$BASE" ]; then base="$(git rev-parse -q --verify "$BASE^{commit}")" || { echo "ERROR: --base $BASE is not a commit."; exit 2; }
+  else base="$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)"; fi
   tests=() fix=()
   [ "$given" -gt 0 ] && tests=("${files[@]}")
   while IFS= read -r f; do
@@ -395,7 +397,8 @@ for i in "${!plan[@]}"; do
   start=$(date +%s)
   if (cd "$dir" && printf '$ %s\n' "$cmd" && eval "$cmd") > "$logs/$i.log" 2>&1 9>&-; then v=PASS; else v=FAIL; fail=1; fi
   # Jest can exit 0 having run nothing; that proves nothing, so say so.
-  case "$label" in *tests|*unit|*integration|*scripts|*oauth-api)
+  # A plan check's label ends with free text and its command decides, so it needs no Jest summary.
+  case "$label" in "plan check: "*) ;; *tests|*unit|*integration|*scripts|*oauth-api)
     [ "$v" = PASS ] && ! grep -qE 'Tests: +([0-9]+ [a-z]+, )*[0-9]+ passed|[0-9]+ passing' "$logs/$i.log" && v=NONE
     [ "$v" = NONE ] && grep -q 'No tests found' "$logs/$i.log" && v=NOREL ;;
   esac

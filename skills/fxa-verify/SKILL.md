@@ -67,6 +67,11 @@ for example for the PR body or the self-check:
 
     bash ~/.claude/skills/fxa-verify/verify.sh --revert                  # the test files in the diff
     bash ~/.claude/skills/fxa-verify/verify.sh --revert <spec> [<spec>...]
+    bash ~/.claude/skills/fxa-verify/verify.sh --revert --base HEAD <spec>   # a review or CI round
+
+On a branch that already has commits, use `--base HEAD` to prove a test of this
+round. It takes away only the uncommitted edits. Without it, the files that an
+earlier commit of the branch added go away too, so the test fails for that reason.
 
 Use `--revert` on unit or integration specs, not functional specs: a functional
 `--revert` run took 12 minutes.

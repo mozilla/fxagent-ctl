@@ -63,4 +63,17 @@ run kill; rc=$?
 check "killed during the run without the fix: exit 130" "130" "$rc"
 check "restored after the kill" "$want" "$(snap)"
 
+# A round on a branch that has commits: --base HEAD takes away only the round's edits, so new.js of an earlier commit stays.
+g add packages/app && g commit -qm 'round 1'
+printf 'fixed a, round 2\n' >packages/app/src/a.js; want="$(snap)"
+cat >"$tmp/home/.claude/skills/fxa-functional-local/run.sh" <<EOF
+[ -f packages/app/src/new.js ] || echo "new.js is gone" >>"$tmp/gone"
+grep -q 'round 2' packages/app/src/a.js
+EOF
+run normal --base HEAD packages/functional-tests/tests/x.spec.ts; rc=$?
+check "--base HEAD proves the round's edit and keeps the files of earlier commits" "0|no" "$rc|$([ -f "$tmp/gone" ] && echo yes || echo no)"
+check "--base HEAD restores byte for byte" "$want" "$(snap)"
+run normal --base nosuch; rc=$?
+check "a --base that is not a commit: exit 2, nothing changed" "2|$want" "$rc|$(snap)"
+
 exit "$fail"
