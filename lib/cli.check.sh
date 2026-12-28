@@ -3,6 +3,7 @@
 # git push through the CLI and the real gateway (desktop-gateway/main.py) to a real sshd, with a fake Google and no IAP.
 #   bash lib/cli.check.sh
 set -u
+unset XDG_CONFIG_HOME   # a GitHub runner sets it, and the CLI reads it before HOME
 node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' 2>/dev/null || { echo "skip: needs Node 22 or later"; exit 0; }
 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok   %s\n' "$1"; else printf 'FAIL %s: want [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi; }
