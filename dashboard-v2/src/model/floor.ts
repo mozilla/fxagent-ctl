@@ -1,6 +1,6 @@
 import { short } from '../format';
 
-import { AGENTS, type J, KEY_RE, LANE_ST, LIVE_SESSION, SS, STATE, TEAM_ADMIN, memo } from './base';
+import { AGENTS, type J, KEY_RE, LANE_ST, LIVE_SESSION, SS, STATE, TEAM_ADMIN, holdsSessionPlace, memo } from './base';
 import { SNAP, beltGroups, boardState, merged, pipe, stopName, strayRun, strays } from './pipeline';
 import { ageOf, convTitle, fixLabel, isFix, ownerName, sessHref, sessTabOf, sessUsd } from './sessions';
 import { teamAdmin } from './teams';
@@ -145,7 +145,7 @@ export const sbRows = memo((s) => [floorRows(s), STATE(s), AGENTS(s), pipe(s), s
       { kind: 'slot', target: null, steps: `Run fxa-sandbox-ctl slots on the manager to find the ${t.slot} worktree, and look at git status there. Save or drop the changes, and the slot is free on the next poll.`,
         why: `${t.slot} is not free for a launch. Its last ticket ${k} is not in flight.` }));
   });
-  const nSess = out.live.filter((x: J) => x.src !== 'pipeline' && !x.routine_run && x.state !== 'stopping').length;
+  const nSess = out.live.filter((x: J) => x.src !== 'pipeline' && x.state !== 'stopping' && holdsSessionPlace(byKey.get(x.session))).length;
   out.sessionFree = g.session_cap != null ? Math.max(0, g.session_cap - nSess) : null;
   return out;
 });

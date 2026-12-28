@@ -88,6 +88,10 @@ describe('the list, the slots and the panel', () => {
     expect(freeLine(r, 'slack', slotList)).toBe('3 session slots');
     expect(freeLine({ ...r, stale: true }, 'all', slotList)).toBe('');
   });
+  test('ticket and dev sessions take no session place on the card, the grid or the free line', () => {
+    const st = storeOf('sandboxes', (fx) => { for (const source of ['pipeline', 'dev']) fx['/api/snapshot'].agents.sessions.push({ key: `agent-ex-${source}`, source, state: 'active', boot_backend: 'gce', created: NOW - 60 }); });
+    expect([(sbCards(st, NOW) as J).sess.busy, slotGrid(st).sess!.filter((t) => t.word === 'running').length, sbRows(st).sessionFree]).toEqual([1, 1, 3]);
+  });
   test('the slot grid: running, free, fix and held slots; a GCE session slot, and a routine run takes none', () => {
     const g = slotGrid(storeOf('sandboxes', (fx) => { const x = fx['/api/snapshot'].agents.sessions.find((y: J) => y.routine_run); fx['/api/snapshot'].agents.sessions.push({ ...x, key: 'agent-ex0077', routine_run: undefined }); }));
     expect(g.pool!.map((t) => `${t.name}:${t.word}`)).toEqual(['ex-auto-1:running', 'ex-auto-2:running', 'ex-auto-3:free', 'ex-auto-4:fix', 'ex-auto-5:held']);

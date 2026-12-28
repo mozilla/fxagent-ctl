@@ -19,6 +19,8 @@ export const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 export const BELT_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 export const TEAM_RE = /^[a-z][a-z0-9-]{1,30}$/;
 export const LIVE_SESSION = ['starting', 'active', 'wrapping'];
+// A live session that counts against session_cap, as the controller's _session_live_count: routine, ticket and dev sessions do not.
+export const holdsSessionPlace = (x: J) => LIVE_SESSION.includes(x?.state) && !x.routine_run && !['routine', 'pipeline', 'dev'].includes(x.source);
 export const PIPE_LISTS = ['inflight', 'review', 'blocked', 'open_prs', 'merged_prs'];
 
 // The v1 STATE: the snapshot top level, from the full, agents and stats feeds.
