@@ -248,6 +248,8 @@ fi
 cap_related() {
   local dir="$1" cmd="$2"; capped="$2" capnote=""
   case "$cmd" in *--findRelatedTests*) ;; *) return 0 ;; esac
+  # The whole settings suite runs in about 90 s, less than one CI round. --revert keeps the cap: it runs twice.
+  [ "$dir$REVERT" = packages/fxa-settings0 ] && return 0
   local n; n="$(cd "$dir" && eval "${cmd/--findRelatedTests/--listTests --findRelatedTests}" 2>/dev/null | grep -c '\.\(spec\|test\)\.' || true)"
   [ "${n:-0}" -gt "$MAX_RELATED" ] || return 0
   local sib; sib="$(sed 's/.*--findRelatedTests //' <<<"$cmd" | tr ' ' '\n' | sed -E 's/\.(tsx?|jsx?)$//' | while read -r b; do

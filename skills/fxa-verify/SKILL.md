@@ -103,7 +103,9 @@ For Jest projects it uses Jest's own `--findRelatedTests`, so a source change
 runs every spec that imports it. When more than 15 specs relate (a widely used
 file), it runs the sibling spec only, and the row label gives the count, for
 example `tests (sibling only; 153 related not run)`. With no sibling spec, the
-row is `CI`: all the related specs come near the whole suite. Full logs are in
+row is `CI`: all the related specs come near the whole suite. `fxa-settings` has
+no such limit, except with `--revert`: all its related specs run, in about a
+minute. If one fails, fix it before you push, because CI runs it too. Full logs are in
 `/tmp/fxa-verify-<uid>/` (`--revert`: `/tmp/fxa-verify-revert-<uid>/`).
 
 ## Traps it avoids (do not work around them by hand)
