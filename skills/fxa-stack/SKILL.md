@@ -29,10 +29,10 @@ line of JSON:
 
     {"email":"stack-<hex>@restmail.net","password":"stack-test-password","uid":"...","sessionToken":"...","verified":true}
 
-- `verified`: a verified account and a verified session (`preVerified`).
+- `verified`: a verified account and a verified session.
 - `unverified`: the email is not verified, so the session is not verified.
-- `2fa`: a verified account with TOTP on. The JSON adds `totpSecret` (base32).
-  Any TOTP tool, or `otplib` in `/workspace`, computes codes from it.
+- `2fa`: a verified account with TOTP on. The JSON adds `totpSecret` (hex).
+  `getTotpCode(totpSecret)` in `packages/functional-tests/lib/totp.ts` computes codes. The server takes each code once.
 
 Auth must be up (`ensure`). The script does not delete the account.
 

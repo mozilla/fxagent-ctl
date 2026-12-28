@@ -104,17 +104,31 @@ const client = new AuthClient('http://localhost:9000');
 const state = process.env.STATE;
 const email = `stack-${require('crypto').randomBytes(6).toString('hex')}@restmail.net`;
 const password = 'stack-test-password';
+// A code from the local inbox, by the name of its email header.
+const mailed = async (header) => {
+  for (let i = 0; i < 40; i++) {
+    const mail = await (await fetch(`http://localhost:9001/mail/${email.split('@')[0]}`)).json();
+    const code = mail.map((m) => m.headers[header]).find(Boolean);
+    if (code) return code;
+    await new Promise((ok) => setTimeout(ok, 500));
+  }
+  throw new Error(`no email with ${header} after 20 s`);
+};
 (async () => {
-  const opts = state === 'unverified' ? { lang: 'en' } : { lang: 'en', preVerified: 'true' };
-  const { uid, sessionToken } = await client.signUp(email, password, opts);
+  const { uid, sessionToken } = await client.signUp(email, password, { lang: 'en' });
+  if (state !== 'unverified') await client.verifyCode(uid, await mailed('x-verify-code'));
   const out = { email, password, uid, sessionToken, verified: state !== 'unverified' };
   if (state === '2fa') {
     const { authenticator } = r('otplib');
     const totp = new authenticator.Authenticator();
-    totp.options = { ...authenticator.options, encoding: 'hex' };
-    const { secret } = await client.createTotpToken(sessionToken, {});
-    await client.verifyTotpSetupCode(sessionToken, totp.generate(secret));
-    await client.completeTotpSetup(sessionToken);
+    // The code of the 30 s before now: the server takes each code once, so the current one stays free for a sign-in.
+    totp.options = { ...authenticator.options, encoding: 'hex', epoch: Math.floor(Date.now() / 1000) - 30 };
+    // The TOTP setup routes take an MFA token, and the code for that comes by email.
+    await client.mfaRequestOtp(sessionToken, '2fa');
+    const { accessToken } = await client.mfaOtpVerify(sessionToken, await mailed('x-account-change-verify-code'), '2fa');
+    const { secret } = await client.createTotpTokenWithJwt(accessToken);
+    await client.verifyTotpSetupCodeWithJwt(accessToken, totp.generate(secret));
+    await client.completeTotpSetupWithJwt(accessToken);
     out.totpSecret = secret;
   }
   console.log(JSON.stringify(out));
