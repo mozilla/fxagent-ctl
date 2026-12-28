@@ -427,7 +427,8 @@ finish_diff_only() {
 
 # _finish_scope <worktree> <done file>   Unstage each added or changed file the handoff's files list does not
 # name: only files the agent tied to the issue ship. A deletion stays. A handoff with no list changes nothing.
-# [keep]: the PR head a round started from; an unlisted file goes back to it, so the PR's own commits stay.
+# [keep]: the PR head a round started from, or a rebase round's merge commit; an unlisted file goes back to it,
+# so the PR's own commits stay.
 _finish_scope() {
   local f="" keep="${3:-HEAD}"; jq -e '.files | type == "object"' "$2" >/dev/null 2>&1 || return 0
   while IFS= read -r -d '' f; do
@@ -585,7 +586,7 @@ _finish_push_and_pr() {
 
   # The agent cannot commit: the VM mounts the shared .git read-only, because every slot shares its objects and refs.
   # A rebase round arrives mid-merge with resolved files unmerged in the index: check for markers, then stage them.
-  local merging=""
+  local merging="" scope_keep=""
   if git -C "$worktree" rev-parse --verify -q MERGE_HEAD >/dev/null 2>&1; then
     merging=1
     local f still=""
@@ -614,6 +615,8 @@ _finish_push_and_pr() {
       echo "ERROR: could not close the merge commit." >&2
       return 1
     }
+    # The handoff of a rebase round lists only the conflicted files: the scope keeps the merged version of the others.
+    scope_keep="$(git -C "$worktree" rev-parse HEAD)" || return 1
   fi
 
   # Stage what worktree_filtered_status reports, not `git add -A`, which would
@@ -679,7 +682,6 @@ _finish_push_and_pr() {
   fi
   # After the reset the index holds the whole change, a rebase round's merge included.
   # On a pushed PR the squash goes back to the base, so the scope keeps the PR's own commits.
-  local scope_keep=""
   [ -n "$merging" ] || scope_keep="$(git -C "$worktree" rev-parse -q --verify "refs/remotes/origin/${branch}" 2>/dev/null || true)"
   _finish_scope "$worktree" "$done_file" $scope_keep || return 1
   # A fix run's refusal is its end (why guard:<class>), not an operator error.
