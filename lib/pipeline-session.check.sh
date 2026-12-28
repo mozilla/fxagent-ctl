@@ -120,11 +120,29 @@ check "progress reads a blocked ticket session as an error" "FXA-7 error ERROR: 
   "$(dlog '{"type":"turn_end","status":"needs-input","text":"which flag?"}')"
 # Telemetry: a ticket session has no slot worktree, so its run row comes from the session's own turn log.
 eval "$(sed -n '/^_ticket_session_record() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
+eval "$(sed -n '/^_telemetry_proxy_usage() {/,/^}/p' "$(dirname "$0")/telemetry.sh")"
 echo '{"key":"agent-fxa7","state":"paused","source":"pipeline","ticket":"FXA-7","round":"feedback","booted_at":"100","pr_url":"https://github.com/o/r/pull/3","agent_model":"m1"}' > "$tmp/agent-fxa7.json"
 printf '%s\n' '{"turn":1,"secs":60,"cost_so_far":1.5,"tokens_so_far":10}' '{"turn":2,"secs":30,"cost_so_far":2.25,"tokens_so_far":20}' > "$tmp/agent-fxa7.turns.jsonl"
 PIPE_RUNS_FILE="$tmp/runs.jsonl"; _ticket_session_record FXA-7 agent-fxa7; _ticket_session_record FXA-7 agent-fxa7
 check "a ticket session's run is one row: ticket, kind, cost, time, turns, PR, session" "1|FXA-7|feedback|2.25|90|2|https://github.com/o/r/pull/3|agent-fxa7|100|m1|session" \
   "$(grep -c . "$tmp/runs.jsonl")|$(jq -r '[.issue, .kind, .cost_usd, .wall_seconds, .messages, .pr, .session, .launched_at, .model, .cost_source] | map(tostring) | join("|")' "$tmp/runs.jsonl")"
+# The proxy logged the session's calls: its split by token kind and model wins over the turn log, whose last turn can lack a cost.
+printf '%s\n' '{"turn":1,"secs":60,"cost_so_far":1.5,"tokens_so_far":10}' '{"turn":2,"secs":30,"cost_so_far":null,"tokens_so_far":null}' > "$tmp/agent-fxa7.turns.jsonl"
+PIPE_RUNS_FILE="$tmp/r3.jsonl"; _ticket_session_record FXA-7 agent-fxa7
+check "with no proxy calls, the last turn that has a cost gives the cost" "1.5|10|session" "$(jq -r '"\(.cost_usd)|\(.tokens)|\(.cost_source)"' "$tmp/r3.jsonl")"
+if command -v sqlite3 >/dev/null; then
+  source "$(dirname "$0")/db.sh"; FXA_DB="$tmp/u.db"; db_init >/dev/null
+  for j in '{"at":"2026-10-02T10:00:00Z","run":"agent-fxa7","model":"claude-opus-5-6","usd":0.8393,"input_tokens":30,"output_tokens":7733,"cache_read_input_tokens":711936,"cache_creation_input_tokens":108425}' \
+    '{"at":"2026-10-02T10:01:00Z","run":"agent-fxa7","model":"claude-sonnet-5-6","usd":0.2078,"input_tokens":20,"output_tokens":3152,"cache_read_input_tokens":171020,"cache_creation_input_tokens":63642}' \
+    '{"at":"2026-10-02T10:01:00Z","run":"agent-other","model":"claude-opus-5-6","usd":9,"input_tokens":9,"output_tokens":9}'; do db_ingest llm_calls "$j"; done
+  PIPE_RUNS_FILE="$tmp/r4.jsonl"; _ticket_session_record FXA-7 agent-fxa7
+  eval "$(sed -n '/^telemetry_merge_comment() {/,/^}/p' "$(dirname "$0")/telemetry.sh")"
+  check "the merged comment of a ticket session shows its tokens, cost and models, subagents included" \
+    "- Tokens: in 50, out 10,885, cache write 172k, cache read 883k|- Cost: \$1.05 at Anthropic list prices. Models: claude-opus-5-6, claude-sonnet-5-6" \
+    "$(telemetry_merge_comment FXA-7 '' | grep -E '^- (Tokens|Cost)' | paste -sd'|' -)"
+  check "the row has the main model and the proxy's price, as a launch row has" "claude-opus-5-6|proxy|0.84" "$(jq -r '"\(.model)|\(.cost_source)|\(.cost_models["claude-opus-5-6"])"' "$tmp/r4.jsonl")"
+  FXA_DB="$tmp/none.db"
+else echo "SKIP no sqlite3: the proxy usage of a ticket session"; fi
 check "a session with no turn writes no row" "none" "$(PIPE_RUNS_FILE="$tmp/r2.jsonl"; _ticket_session_record FXA-7 agent-none; [ -e "$tmp/r2.jsonl" ] || echo none)"
 # The reaper: a ticket that left inflight takes its live session down.
 eval "$(sed -n '/^_reap_key() {/,/^}/p;/^cmd_launchcap() {/,/^}/p;/^_ticket_session_forget() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"

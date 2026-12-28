@@ -192,6 +192,18 @@ _telemetry_proxy_cost() {
     | jq -c 'select(length > 0) | {usd: (map(.usd) | add * 100 | round / 100), models: (map({key: .model, value: (.usd * 100 | round / 100)}) | from_entries)}'
 }
 
+# _telemetry_proxy_usage <run>   All that the LLM proxy logged for one run key, subagents included, in the fields of a
+# run row: the four token kinds, the main model, each model and the cost. Nothing when the store has no calls for it.
+_telemetry_proxy_usage() {
+  declare -F db_on >/dev/null && db_on || return 0
+  db_json "SELECT model, sum(input_tokens) AS input, sum(output_tokens) AS output, sum(cache_creation_input_tokens) AS cache_write,
+      sum(cache_read_input_tokens) AS cache_read, sum(usd) AS usd FROM llm_calls WHERE run = $(db_q "$1") GROUP BY model;" \
+    | jq -c 'def cents: . * 100 | round / 100; def total(f): map(f // 0) | add;
+      select(length > 0) | {input: total(.input), output: total(.output), cache_write: total(.cache_write), cache_read: total(.cache_read),
+        model: (max_by(.usd // 0) | .model), models: (map({key: .model, value: {input, output, cache_write, cache_read}}) | from_entries),
+        cost_usd: (total(.usd) | cents), cost_models: (map({key: .model, value: (.usd // 0 | cents)}) | from_entries), cost_source: "proxy"}'
+}
+
 # _telemetry_keep_transcript <KEY> <slot> <launched_at>   Keep each run's transcript for a while:
 # the slot holds only its last run's. Best effort: a failure never fails the record.
 _telemetry_keep_transcript() {

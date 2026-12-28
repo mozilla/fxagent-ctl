@@ -2366,18 +2366,19 @@ ticket_session_drive() {
 }
 
 # _ticket_session_record KEY SESSION   The run's row in the runs file, from the session's turn log (the launch
-# path reads the slot's transcript, which a session does not have). One row per session: a round is a new session.
+# path reads the slot's transcript, which a session does not have), with the tokens, models and cost that the LLM proxy
+# logged for it. One row per session: a round is a new session.
 _ticket_session_record() {
-  local key="$1" sk="$2" tl="${SESSION_DIR}/$2.turns.jsonl" row="" kind=fix
+  local key="$1" sk="$2" tl="${SESSION_DIR}/$2.turns.jsonl" row="" kind=fix usage=""
   [ -s "$tl" ] && [ -n "${PIPE_RUNS_FILE:-}" ] || return 0
   ! grep -qs "\"session\":\"${sk}\"" "$PIPE_RUNS_FILE" || return 0
   [ "$(session_get "$sk" round 2>/dev/null || true)" != feedback ] || kind=feedback
-  # ponytail: one cost figure and no token split by kind; read the proxy's calls for the session when the page needs them.
-  row="$(jq -sc --arg k "$key" --arg sk "$sk" --arg kind "$kind" --arg pr "$(session_get "$sk" pr_url 2>/dev/null || true)" \
+  usage="$(_telemetry_proxy_usage "$sk" 2>/dev/null || true)"
+  row="$(jq -sc --argjson u "${usage:-null}" --arg k "$key" --arg sk "$sk" --arg kind "$kind" --arg pr "$(session_get "$sk" pr_url 2>/dev/null || true)" \
       --arg m "$(session_get "$sk" agent_model 2>/dev/null || true)" --arg b "$(session_get "$sk" booted_at 2>/dev/null || true)" --arg at "$(date -u +%FT%TZ)" \
       '{issue: $k, kind: $kind, pr: $pr, session: $sk, model: $m, messages: length, wall_seconds: (map(.secs // 0) | add),
-        cost_usd: (last | .cost_so_far), tokens: (last | .tokens_so_far), cost_source: "session",
-        launched_at: ($b | tonumber? // 0), recorded_at: $at, billing: "api"}' "$tl" 2>/dev/null)" || return 0
+        cost_usd: (map(.cost_so_far // empty) | last), tokens: (map(.tokens_so_far // empty) | last), cost_source: "session",
+        launched_at: ($b | tonumber? // 0), recorded_at: $at, billing: "api"} + ($u // {})' "$tl" 2>/dev/null)" || return 0
   [ -n "$row" ] || return 0
   mkdir -p "$(dirname "$PIPE_RUNS_FILE")"; printf '%s\n' "$row" >> "$PIPE_RUNS_FILE"
   ! declare -F db_ingest >/dev/null || db_ingest runs "$row" || true
