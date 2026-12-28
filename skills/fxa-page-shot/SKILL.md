@@ -33,6 +33,9 @@ What it does:
 4. It writes `<route>-<account>-<WxH>[-<locale>][-dark][-hc][-forced].png` to
    `/workspace/.fxa-auto-media/` and prints each path. That folder posts to the thread.
 
+The dev server's error cover is hidden, because it blocks the sign-in. A `WARN` line
+gives its text: check whether the error is from your change.
+
 On a failure it saves `<name>-FAILED.png` and prints the current URL. Read
 that screenshot before you change a selector. Open every PNG with Read
 before you describe it.

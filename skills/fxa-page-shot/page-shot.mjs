@@ -87,12 +87,16 @@ function fxaHelpers() {
 async function signIn(page, target, h, o) {
   const email = `pageshot-${crypto.randomBytes(6).toString('hex')}@restmail.net`;
   const password = crypto.randomBytes(10).toString('hex');
-  const creds = await target.createAccount(email, password, { lang: 'en', preVerified: o.account === 'unverified' ? 'false' : 'true' });
+  const creds = await target.createAccount(email, password, { lang: 'en', verified: o.account !== 'unverified' });
   let secret;
   if (o.account === '2fa') {
-    ({ secret } = await target.authClient.createTotpToken(creds.sessionToken, {}));
-    await target.authClient.verifyTotpSetupCode(creds.sessionToken, await h.getTotpCode(secret));
-    await target.authClient.completeTotpSetup(creds.sessionToken);
+    // The TOTP setup routes take an MFA token, and the code for that comes by email.
+    const auth = target.authClient;
+    await auth.mfaRequestOtp(creds.sessionToken, '2fa');
+    const { accessToken } = await auth.mfaOtpVerify(creds.sessionToken, await target.emailClient.getVerifyAccountChangeCode(email), '2fa');
+    ({ secret } = await auth.createTotpTokenWithJwt(accessToken));
+    await auth.verifyTotpSetupCodeWithJwt(accessToken, await h.getTotpCode(secret));
+    await auth.completeTotpSetupWithJwt(accessToken);
   }
   console.log(`account: ${email} / ${password}${secret ? ` / totp secret ${secret}` : ''}`);
 
@@ -124,6 +128,10 @@ async function shot(o) {
   const browser = await h.firefox.launch({ firefoxUserPrefs: h.getFirefoxUserPrefs('local') });
   const context = await browser.newContext({ viewport: o.viewports[0], locale: o.locale, colorScheme: o.dark ? 'dark' : 'light',
     contrast: o.contrast ? 'more' : 'no-preference', forcedColors: o.forced ? 'active' : 'none' });
+  // The dev server covers the page with its errors, also for a type error in a test file, and the cover takes every click.
+  await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    document.head.appendChild(document.createElement('style')).textContent = '#webpack-dev-server-client-overlay { display: none !important }';
+  }));
   const page = await context.newPage();
   fs.mkdirSync(MEDIA, { recursive: true });
   let file = path.join(MEDIA, shotName(o, o.viewports[0]));
@@ -141,6 +149,8 @@ async function shot(o) {
       else await page.screenshot({ path: file, fullPage: true });
       console.log(file);
     }
+    const cover = await page.evaluate(() => document.getElementById('webpack-dev-server-client-overlay')?.contentDocument?.body?.textContent).catch(() => '');
+    if (cover) console.log(`WARN: the dev server reports an error, hidden in the screenshot: ${cover.slice(0, 400)}`);
   } catch (e) {
     const failed = file.replace(/\.png$/, '-FAILED.png');
     await page.screenshot({ path: failed, fullPage: true }).catch(() => {});
