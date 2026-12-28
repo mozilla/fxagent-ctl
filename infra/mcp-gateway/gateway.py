@@ -1043,7 +1043,7 @@ def call_tool(tok, rec, params):
         report("withheld", run, "the gateway withheld an answer by policy",
                ": %s__%s %s" % (conn, tool, json.dumps(args, sort_keys=True)[:200]))
         return tool_error("the answer was withheld by policy")
-    audit(run, conn, tool, "ok", ms, size, args)
+    audit(run, conn, tool, "error:tool" if result.get("isError") else "ok", ms, size, args)
     return capped(scrub(prune(result, up.prune_keys, up.prune_items), up.redact, up.redact_keys), up.max_result, up.max_hint)
 
 

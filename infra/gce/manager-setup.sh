@@ -216,7 +216,7 @@ WantedBy=multi-user.target
 UNIT
 
 say "grafana (yardstick through IAP, read-only, for the gateway's grafana connector)"
-# An operator who disabled grafana-iap (say its credentials expired, so it loops on restart) keeps it off.
+# An operator who disabled grafana-iap (say its credentials expired, so it loops on restart) keeps both units off.
 iap_state="$(systemctl is-enabled fxa-grafana-iap.service 2>/dev/null || true)"
 # mzcld gets the IAP token as this VM's service account, which SRE must allow to
 # impersonate grafana-iap-access. The laptop builds it: its repo is private.
@@ -369,10 +369,15 @@ chmod 700 /usr/local/sbin/fxa-teams-reconcile; /usr/local/sbin/fxa-teams-reconci
 systemctl enable -q fxa-secrets.service
 systemctl enable -q --now fxa-bq-export.timer
 systemctl enable -q fxa-llm-proxy.service
-systemctl enable -q fxa-mcp-gateway.service fxa-grafana-mcp.service
-if [ "$iap_state" = disabled ]; then echo "  grafana-iap stays disabled: systemctl enable --now fxa-grafana-iap turns it back on"
-else systemctl enable -q fxa-grafana-iap.service; systemctl restart fxa-grafana-iap.service; fi
-systemctl restart fxa-grafana-mcp.service
+systemctl enable -q fxa-mcp-gateway.service
+# With no proxy each Grafana call fails, so its MCP server stops too: the gateway then offers no Grafana tools.
+if [ "$iap_state" = disabled ]; then
+  systemctl disable -q --now fxa-grafana-mcp.service
+  echo "  grafana stays off: systemctl enable --now fxa-grafana-iap fxa-grafana-mcp turns it back on"
+else
+  systemctl enable -q fxa-grafana-iap.service; systemctl restart fxa-grafana-iap.service
+  systemctl enable -q fxa-grafana-mcp.service; systemctl restart fxa-grafana-mcp.service
+fi
 
 say "repos (in the background: the FxA clone and yarn install take a while)"
 fput "$C/provision-repos.sh" 700 <<'REPOS'

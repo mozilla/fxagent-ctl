@@ -133,6 +133,9 @@ class Upstream(http.server.BaseHTTPRequestHandler):
                 text = '{"key": "FXA-h1", "fields": {"summary": "Lowercase", "labels": ["hackerone"]}}'
             if args.get("key") == "FXA-S" and "labels" in (args.get("fields") or []):
                 text = '{"key": "FXA-S", "fields": {"labels": ["security"]}}'
+            if args.get("key") == "FXA-ERR":
+                return self.send(200, {"jsonrpc": "2.0", "id": mid, "result": {
+                    "content": [{"type": "text", "text": "connection refused"}], "isError": True}})
             if self.path == "/sentry":
                 return self.send(200, {"jsonrpc": "2.0", "id": mid, "result": {
                     "content": [{"type": "text", "text": SENTRY_TEXT}, {"type": "image", "data": "a+15555550100/203.0.113.7"}],
@@ -415,9 +418,10 @@ class GatewayTest(unittest.TestCase):
         tok = self.token("n")
         self.call(tok, "jira__write_issue", {"key": "FXA-1"})
         self.call(tok, "jira__read_issue", {"key": "FXA-1"})
+        self.assertIn("connection refused", self.call(tok, "jira__read_issue", {"key": "FXA-ERR"})["content"][0]["text"])
         with open(os.path.join(self.dir, "calls.jsonl")) as f:
             mine = [json.loads(l) for l in f if '"run": "n"' in l]
-        self.assertEqual([l["outcome"] for l in mine], ["denied:tool", "ok"])
+        self.assertEqual([l["outcome"] for l in mine], ["denied:tool", "ok", "error:tool"])
 
 
 class Trim(unittest.TestCase):
