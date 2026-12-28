@@ -654,8 +654,9 @@ _finish_push_and_pr() {
   local base_ref merge_base
   base_ref="origin/${FXA_WORKTREE_BASE:-main}"
   if [ -n "$merging" ]; then
-    # After a rebase round's merge, the old merge-base would leave the PR conflicting.
-    merge_base="$(git -C "$worktree" rev-parse "$base_ref" 2>/dev/null)"
+    # After a rebase round's merge, the old merge-base would leave the PR conflicting. The base commit that was merged,
+    # not the ref: a fetch during the round moves the ref, and the squash would undo the commits that came after.
+    merge_base="$(git -C "$worktree" rev-parse "${scope_keep}^2" 2>/dev/null)"
   else
     merge_base="$(git -C "$worktree" merge-base HEAD "$base_ref" 2>/dev/null)"
   fi

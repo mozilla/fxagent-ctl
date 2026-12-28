@@ -123,13 +123,16 @@ g init -q --bare "$tmp/o3.git"; g clone -q "$tmp/o3.git" "$tmp/w3" 2>/dev/null
   g checkout -q -b fxa-1 && echo pr > a.txt && echo pr > b.txt && echo pr > new.txt && g add . && g -c 'user.name=fxa-agent[bot]' commit -qm pr && g push -q origin fxa-1
   g checkout -q main && echo main > a.txt && echo main > c.txt && g commit -qam main2 && g push -q origin main
   g checkout -q fxa-1 && g merge -q --no-commit origin/main; echo both > a.txt; echo stray > c.txt; echo stray >> b.txt
-  echo '{"issue":"FXA-1","branch":"fxa-1","pr_title":"fix(x): y","pr_body":"b","files":{"a.txt":"resolved"}}' > .fxa-auto-done.json ) >/dev/null 2>&1
+  echo '{"issue":"FXA-1","branch":"fxa-1","pr_title":"fix(x): y","pr_body":"b","files":{"a.txt":"resolved"}}' > .fxa-auto-done.json
+  # During the round, main moves and a fetch from another slot moves the ref.
+  g clone -q "$tmp/o3.git" "$tmp/up3" && cd "$tmp/up3" && echo later > c.txt && echo later > late.txt && g add . && g commit -qm main3 && g push -q origin main
+  git -C "$tmp/w3" fetch -q origin ) >/dev/null 2>&1
 ( source "$here/worktree.sh"; source "$here/finish.sh"; export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   worktree_git_ok() { :; }; _finish_hook() { :; }; _finish_pii_guard() { :; }; _finish_tooling_guard() { :; }; _finish_env_gaps() { :; }
   github_app_enabled() { :; }; github_app_token() { echo x; }; gh() { :; }
   github_app_commit() { ( cd "$1" && git diff --cached --name-only "$3" | while read -r f; do printf '%s=%s ' "$f" "$(git show ":$f" | paste -sd, -)"; done ) > "$tmp/shipped"; return 1; }
   _finish_push_and_pr "$tmp/w3" true ) > "$tmp/round.log" 2>&1
-check "a rebase round keeps the PR's files that had no conflict, and drops only the unlisted edits" "a.txt=both b.txt=pr new.txt=pr " \
+check "a rebase round keeps the PR's files that had no conflict, drops the unlisted edits, and undoes no later commit of main" "a.txt=both b.txt=pr new.txt=pr " \
   "$(cat "$tmp/shipped" 2>/dev/null || tail -3 "$tmp/round.log")"
 
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"
