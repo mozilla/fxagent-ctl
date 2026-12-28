@@ -59,10 +59,11 @@ one="$(_routine_file_findings 1 "$tmp/r.md" "$qa" | sed -n 2p)"; k="$(sed -n 's/
 code() { _jira_rest GET "/rest/api/3/issue/$1?fields=summary" -o /dev/null -w '%{http_code}'; }
 # Two comments: the first run gave no screenshot, and the second run found the bug again.
 check "a routine files a ticket, its next run finds it and comments, and a lookup tells a ticket from none" \
-  "Filed $k (HIGH): https://jira.example.com/browse/$k|Found again: $k (HIGH), still open: https://jira.example.com/browse/$k|2|200|404" \
+  "Filed $k (HIGH): https://jira.example.com/browse/$k|Found again: $k (HIGH), still open (To Do): https://jira.example.com/browse/$k|2|200|404" \
   "$one|$(_routine_file_findings 2 "$tmp/r.md" "$qa" | sed -n 2p)|$(_jira_rest GET "/rest/api/3/issue/$k" | jq '.fields.comment.comments | length')|$(code "$k")|$(code FXA-1)"
 acli jira workitem transition --key "$k" --status Done -y
-check "a closed ticket is not filed again" "Already filed: $k (HIGH), closed: https://jira.example.com/browse/$k" "$(_routine_file_findings 3 "$tmp/r.md" "$qa" | sed -n 2p)"
+check "a bug that a QA run finds again after its ticket closed gets a new ticket" "Filed FXA-${k#FXA-}+1 (HIGH), because $k is closed (Done) and the bug still occurs" \
+  "$(_routine_file_findings 3 "$tmp/r.md" "$qa" | sed -n 2p | sed "s/^Filed FXA-$((${k#FXA-} + 1)) /Filed FXA-${k#FXA-}+1 /;s/: https.*//")"
 unset -f curl
 check "neither the real acli nor curl ever ran" "no" "$([ -s "$tmp/real.log" ] && echo yes || echo no)"
 # vm.sh dev turns the fake on unless FXA_DEV_REAL_JIRA=1: the dev bot shares live's Jira login.

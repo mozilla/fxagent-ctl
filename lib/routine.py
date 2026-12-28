@@ -545,7 +545,8 @@ FINDINGS_OUTSIDE = (
 FINDINGS_ONCE = (
     "Give one finding for each cause: when two problems have the same cause, put them in one finding. When you have a Jira tool, "
     "search the team's Jira project before you list a finding, open and closed tickets, by screen, symptom and cause. When a "
-    "ticket covers the same cause, still list the finding and set duplicate_of to its key. Only read Jira.")
+    "ticket covers the same cause, still list the finding and set duplicate_of to its key; an open ticket comes before a closed one. "
+    "Only read Jira.")
 # A QA run's ticket needs the steps, and its security findings get no ticket: the host cannot restrict one.
 QA_FINDINGS_RULE = (
     "Each finding also has steps (the shortest steps or script that repeat it from a clean start, in full, one step a line), "

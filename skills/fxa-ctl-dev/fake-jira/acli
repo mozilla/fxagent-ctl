@@ -5,8 +5,9 @@ set -euo pipefail
 dir="${FAKE_JIRA_DIR:-$HOME/.fxa-fake-jira}"; mkdir -p "$dir"
 printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$*" >> "$dir/calls.log"
 # A ticket as Jira's REST API gives it, with a plain-text description (acli's view --json).
-view='{key, fields: {summary, description, assignee: (if .assignee then {accountId: .assignee, displayName: .assignee} else null end), status: {name: .status, statusCategory: {key: (if (.status | IN("Done", "Cancelled")) then "done" elif (.status | IN("To Do", "New")) then "new" else "indeterminate" end)}}, issuetype: {name: .type}, labels, project: {key: .project}}}'
-# rest <method> <path> [curl args]: _jira_rest's read of one ticket, and the search, create and comment of routine
+view='{key, fields: {summary, description, assignee: (if .assignee then {accountId: .assignee, displayName: .assignee} else null end), status: {name: .status, statusCategory: {key: (if (.status | IN("Done", "QA Verified", "Cancelled")) then "done" elif (.status | IN("To Do", "New")) then "new" else "indeterminate" end)}}, resolution: ((.resolution // {"Done": "Done", "Cancelled": "Won\u0027t Do"}[.status]) | if . then {name: .} else null end), security: (if .security then {name: .security} else null end), issuetype: {name: .type}, labels, project: {key: .project}}}'
+# A test sets .security and .resolution in the store's file.
+# rest <method> <path> [curl args]: _jira_rest's read of one ticket, and the search, create, comment and link of routine
 # filing, as Jira gives them. Any other call, or a missing ticket, is a 404: curl's exit 22.
 if [ "${1:-}" = rest ]; then
   m="${2:-}" p="${3:-}" data="" w="" out="" code=404; shift 3
@@ -17,7 +18,7 @@ if [ "${1:-}" = rest ]; then
     "POST /rest/api/3/search/jql")
       q="$(jq -r .jql <<< "$data")"; [[ "$q" =~ ^project\ =\ ([A-Z][A-Z0-9]*)\ AND\ text\ ~\ \"([A-Za-z0-9]+)\"$ ]] || exit 22
       out="$({ cat "$dir"/*-*.json 2>/dev/null || true; } | jq -s --arg p "${BASH_REMATCH[1]}" --arg t "${BASH_REMATCH[2]}" \
-        '{issues: [.[] | select(.project == $p and ([.summary, .description] + .comments | join("\n") | contains($t))) | '"$view"' | .fields.statusCategory = .fields.status.statusCategory]}')"; code=200 ;;
+        '{issues: [.[] | select(.project == $p and ([.summary, .description] + .comments | join("\n") | test("\\b\($t)\\b"; "i"))) | '"$view"' | .fields.statusCategory = .fields.status.statusCategory]}')"; code=200 ;;
     "POST /rest/api/3/issue")
       out="$("$0" jira workitem create --project "$(jq -r .fields.project.key <<< "$data")" --type "$(jq -r .fields.issuetype.name <<< "$data")" \
         --summary "$(jq -r .fields.summary <<< "$data")" --label "$(jq -r '.fields.labels // [] | join(",")' <<< "$data")" \
@@ -25,6 +26,11 @@ if [ "${1:-}" = rest ]; then
     "POST "*/comment)
       [ -n "$k" ] && [ -f "$dir/$k.json" ] || exit 22
       "$0" jira workitem comment create --key "$k" --body "$(jq -r '[.body.content[]? | [.content[]?.text] | join("")] | join("\n")' <<< "$data")"; out='{"id": "1"}' code=201 ;;
+    "POST /rest/api/3/issueLink")
+      for k in $(jq -r '.inwardIssue.key, .outwardIssue.key' <<< "$data"); do [ -f "$dir/$k.json" ] || exit 22; done
+      for k in $(jq -r '.inwardIssue.key, .outwardIssue.key' <<< "$data"); do
+        jq --argjson l "$data" --arg k "$k" '.links = (.links // []) + [$l.inwardIssue.key, $l.outwardIssue.key | select(. != $k)]' "$dir/$k.json" > "$dir/$k.json.tmp" && mv "$dir/$k.json.tmp" "$dir/$k.json"
+      done; code=201 ;;
     # The file goes to files/<KEY>/<n>-<name>: as in Jira, the same name twice is two attachments.
     "POST "*/attachments)
       [ -n "$k" ] && [ -f "$dir/$k.json" ] && [ -f "$file" ] || exit 22

@@ -1654,10 +1654,49 @@ _routine_attach() {
   echo "Media on ${k}: ${n} attached, $(jq -r '"\(length) missing (\([.[][1]] | unique | join(", ")))"' <<< "$miss").${note}"
 }
 
+# A ticket as "<kind>|<KEY>|<status>": open, done (finished work), decided (people chose not to do it: cancelled, a duplicate,
+# won't do; also each close reason not known here), hidden (restricted) or unread. The status is Jira's text, so it is cleaned.
+_ROUTINE_TICKET_JQ='def clean: tostring | gsub("[^A-Za-z0-9 \u0027()-]"; "") | .[0:40];
+  def ticket: .fields as $f | ($f.status.statusCategory.key // "") as $c | ($f.status.name // "" | clean) as $s | ($f.resolution.name // "" | clean) as $r
+    | (if $f.security != null then "hidden" elif $c == "" then "unread" elif $c != "done" then "open"
+       elif ($s | test("cancel|won.?t|duplicate|invalid|reject|declin|abandon"; "i")) or ($r | test("^(|done|completed?|fixed|resolved)$"; "i") | not) then "decided"
+       else "done" end) + "|\(.key)|\($s)\(if $r == "" or $r == $s then "" else ", \($r)" end)";'
+# _routine_find <word>   The project ticket that has the word in its text: an open one, else the newest. Nothing: none.
+_routine_find() {
+  local a; a="$(_jira_rest_json POST /rest/api/3/search/jql "$(jq -nc --arg q "project = ${PIPE_JIRA_PROJECT} AND text ~ \"$1\"" \
+    '{jql: $q, fields: ["status", "resolution", "security"], maxResults: 50}')" --max-time 10)" || return 1
+  jq -er "$_ROUTINE_TICKET_JQ"' .issues | sort_by(.key | split("-")[1] | tonumber) | reverse | map(ticket)
+    | (map(select(startswith("open|"))) + .)[0] // ""' <<< "$a"
+}
+# _routine_qa_match <finding id> <duplicate_of>   What Jira says about a QA finding, read by the host: nothing (no ticket), again|KEY|status
+# (an open ticket of this finding), or open, decided or done|KEY|status. Exit 2: the search failed. Exit 1: a ticket is
+# there that cannot be read or is restricted; the caller must not tell which.
+_routine_qa_match() {
+  local m d k n
+  m="$(_routine_find "$1")" || return 2
+  case "$m" in open*) echo "again${m#open}"; return ;; decided*) echo "$m"; return ;; hidden*|unread*) return 1 ;; esac
+  if [[ "$2" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && [ "${2%-*}" = "$PIPE_JIRA_PROJECT" ]; then
+    d="$(_jira_rest GET "/rest/api/3/issue/$2?fields=status,resolution,security" --max-time 10)" && d="$(jq -er "$_ROUTINE_TICKET_JQ ticket" <<< "$d" 2>/dev/null)" || return 1
+    case "$d" in done*) m="$d" ;; hidden*|unread*) return 1 ;; *) echo "$d"; return ;; esac
+  fi
+  # The ticket that an earlier run filed after the closed one, and the one after that.
+  while [ -n "$m" ]; do
+    k="${m#*|}"; k="${k%%|*}"; n="$(_routine_find "$(_routine_after "$k")")" || return 2
+    [ -n "$n" ] || break
+    case "$n" in open*) echo "again${n#open}"; return ;; decided*) echo "$n"; return ;; hidden*|unread*) return 1 ;; esac
+    d="${n#*|}"; d="${d%%|*}"; [ "${d##*-}" -gt "${k##*-}" ] || break
+    m="$n"
+  done
+  echo "$m"
+}
+# _routine_after <KEY>   The word in a ticket filed after the closed KEY. One word, so that the text search takes it whole.
+_routine_after() { printf 'fxaafter%s' "$1" | tr -d '-' | tr 'A-Z' 'a-z'; }
+
 # _routine_file_findings <run> <report file> <routine config> [session]   A tickets-mode routine's findings as tickets in the team's
 # Jira project, with no labels, at most the config's tickets_most new ones a run. A finding whose id is already in a
 # ticket is not filed again: an open ticket gets a comment. Nor is one whose duplicate_of names a ticket of the project,
 # which can be a person's, so it gets no comment.
+# A QA run saw the bug happen, so a match that is closed as done gets a new ticket, linked to it.
 # Prints the report to keep and post: the ticket keys and severities, no finding details. Fails when the report has no
 # findings block, or there is no Jira login. ponytail: a create is not retried (it must not repeat), so a
 # failed one is only named in the report; the next run that finds it again files it.
@@ -1667,40 +1706,58 @@ ROUTINE_TICKETS_MOST=5
 # so the run row is still written in time.
 ROUTINE_FILE_BUDGET_S="${ROUTINE_FILE_BUDGET_S:-45}"
 _routine_file_findings() {
-  local run="$1" rf="$2" cfg="$3" sess="${4:-}" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS most x media=""
+  local run="$1" rf="$2" cfg="$3" sess="${4:-}" p="${PIPE_JIRA_PROJECT:-}" t q k sc body out="" listed n=0 tk id sev name made=0 over="" late=0 t0=$SECONDS most x media="" qa="" old was why rc after=" "
   most="$(jq -r '.tickets_most // empty' <<< "$cfg")"; [[ "$most" =~ ^([1-9]|10)$ ]] || most="$ROUTINE_TICKETS_MOST"
   # Each key line ends in its link: no finding text is shown elsewhere, so the ticket is the way in.
   local browse="${PIPE_JIRA_SITE:-${FXA_JIRA_SITE_URL:-https://mozilla-hub.atlassian.net}}/browse"
   [ -n "$p" ] || { echo "ERROR: the team has no Jira project" >&2; return 1; }
   _jira_sa || [ "${FXA_FAKE_JIRA:-}" = 1 ] || { echo "ERROR: tickets need the team's Jira service account" >&2; return 1; }
-  name="$(jq -r .name <<< "$cfg")"
+  name="$(jq -r .name <<< "$cfg")"; [ "$(jq -r '.template // ""' <<< "$cfg")" != qa-explore ] || qa=1
   t="$(_ROUTINE_PY findings "$rf" "$run" "$name" "$(jq -r '.repos | join(", ")' <<< "$cfg")" "$(jq -r '.template // "blank"' <<< "$cfg")")" || return 1
   listed="$(jq -r .listed <<< "$t")"
   while IFS= read -r tk; do
     [ -n "$tk" ] || continue
     n=$((n + 1)); id="$(jq -r .id <<< "$tk")"; sev="$(jq -r .severity <<< "$tk")"
     [ $((SECONDS - t0)) -lt "$ROUTINE_FILE_BUDGET_S" ] || { late=$((late + 1)); continue; }
-    # Any status: a closed ticket (fixed, or not a bug) is not filed again. The open one, if any, comes first.
-    q="$(jq -nc --arg q "project = ${p} AND text ~ \"${id}\"" '{jql: $q, fields: ["statusCategory"], maxResults: 10}')"
-    # Not one pipe: without pipefail, a failed search would read as "no ticket" and file a duplicate.
-    if ! k="$(_jira_rest_json POST /rest/api/3/search/jql "$q")" \
-        || ! k="$(jq -er '.issues | (map(select(.fields.statusCategory.key != "done")) + .)
-            | if length > 0 then "\(.[0].key) \(.[0].fields.statusCategory.key // "")" else "" end' <<< "$k")"; then
-      out+=$'\n'"Not filed: a ${sev} finding (the Jira search failed)"; continue
+    old="" was=""
+    if [ -n "$qa" ]; then
+      k="$(jq -r '.duplicate_of // ""' <<< "$tk")"
+      # Two findings with the same closed ticket: the search may not have the first one's new ticket yet.
+      if [ -n "$k" ] && [[ "$after" == *" $k:"* ]]; then
+        k="${after#* "$k":}"; k="${k%% *}"; out+=$'\n'"Already filed: ${k} (${sev}), by this run: ${browse}/${k}"; continue
+      fi
+      rc=0; x="$(_routine_qa_match "$id" "$k")" || rc=$?
+      case $rc in 0) ;; 2) out+=$'\n'"Not filed: a ${sev} finding (the Jira search failed)"; continue ;;
+        *) out+=$'\n'"Not filed: a ${sev} finding (it matches a ticket that the host cannot read). A team admin can read it in the dashboard History."; continue ;; esac
+      IFS='|' read -r sc k was <<< "$x"
+      case "$sc" in
+        open) out+=$'\n'"Already filed: ${k} (${sev}), found by the run, still open (${was}): ${browse}/${k}"; continue ;;
+        decided) out+=$'\n'"Already filed: ${k} (${sev}), closed (${was}), so not filed again: ${browse}/${k}"; continue ;;
+        done) old="$k" ;;
+      esac
+    else
+      # Any status: a closed ticket (fixed, or not a bug) is not filed again. The open one, if any, comes first.
+      q="$(jq -nc --arg q "project = ${p} AND text ~ \"${id}\"" '{jql: $q, fields: ["statusCategory"], maxResults: 10}')"
+      # Not one pipe: without pipefail, a failed search would read as "no ticket" and file a duplicate.
+      if ! k="$(_jira_rest_json POST /rest/api/3/search/jql "$q")" \
+          || ! k="$(jq -er '.issues | (map(select(.fields.statusCategory.key != "done")) + .)
+              | if length > 0 then "\(.[0].key) \(.[0].fields.statusCategory.key // "")" else "" end' <<< "$k")"; then
+        out+=$'\n'"Not filed: a ${sev} finding (the Jira search failed)"; continue
+      fi
+      sc="${k#* }"; k="${k%% *}"
+      if [ -n "$k" ] && [ "$sc" = done ]; then
+        out+=$'\n'"Already filed: ${k} (${sev}), closed: ${browse}/${k}"; continue
+      fi
     fi
-    sc="${k#* }"; k="${k%% *}"
-    if [ -n "$k" ] && [ "$sc" = done ]; then
-      out+=$'\n'"Already filed: ${k} (${sev}), closed: ${browse}/${k}"; continue
-    fi
-    if [ -n "$k" ]; then
+    if [ -n "$k" ] && [ -z "$old" ]; then
       body="$(jq -nc --arg t "The routine \"${name}\" found this again in run ${run}." '{body: {type: "doc", version: 1, content: [{type: "paragraph", content: [{type: "text", text: $t}]}]}}')"
-      if _jira_rest_json POST "/rest/api/3/issue/${k}/comment" "$body" >/dev/null; then out+=$'\n'"Found again: ${k} (${sev}), still open: ${browse}/${k}"
-      else out+=$'\n'"Found again: ${k} (${sev}), still open; the comment failed: ${browse}/${k}"; fi
+      if _jira_rest_json POST "/rest/api/3/issue/${k}/comment" "$body" >/dev/null; then out+=$'\n'"Found again: ${k} (${sev}), still open${was:+ (${was})}: ${browse}/${k}"
+      else out+=$'\n'"Found again: ${k} (${sev}), still open${was:+ (${was})}; the comment failed: ${browse}/${k}"; fi
       continue
     fi
     # The ticket that the run found for the same cause. A key of another project, or of no ticket, does not count.
     k="$(jq -r '.duplicate_of // ""' <<< "$tk")"
-    if [[ "$k" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && [ "${k%-*}" = "$p" ]; then
+    if [ -z "$qa" ] && [[ "$k" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] && [ "${k%-*}" = "$p" ]; then
       case "$(_jira_rest GET "/rest/api/3/issue/${k}?fields=summary" -o /dev/null -w '%{http_code}' || true)" in
         200) out+=$'\n'"Already filed: ${k} (${sev}), found by the run: ${browse}/${k}"; continue ;;
         404) ;;
@@ -1709,10 +1766,19 @@ _routine_file_findings() {
     fi
     # Over the cap: counted in the summary; a later run files it if it is still there.
     [ "$made" -lt "$most" ] || { over+="${sev}"$'\n'; continue; }
+    [ -z "$old" ] || tk="$(jq -c --arg k "$old" --arg s "$was" --arg w "$(_routine_after "$old")" \
+      '.description += "\nSeen before: \($k), closed (\($s)). This run still found the bug, so this is a new ticket.\nFiled after: \($w)"' <<< "$tk")"
     body="$(jq -c --arg p "$p" '{fields: {project: {key: $p}, issuetype: {name: "Bug"}, summary: .summary,
       description: {type: "doc", version: 1, content: [.description | split("\n")[] | select(length > 0) | {type: "paragraph", content: [{type: "text", text: .}]}]}}}' <<< "$tk")"
     k="$(_jira_rest_json POST /rest/api/3/issue "$body" | jq -r '.key // empty')" || k=""
-    if [[ "$k" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then out+=$'\n'"Filed ${k} (${sev}): ${browse}/${k}"; made=$((made + 1))
+    if [[ "$k" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then made=$((made + 1)); why=""
+      if [ -n "$old" ]; then
+        why=", because ${old} is closed (${was}) and the bug still occurs"
+        after+="${old}:${k} "; x="$(jq -r '.duplicate_of // ""' <<< "$tk")"; [ -z "$x" ] || after+="${x}:${k} "
+        _jira_rest_json POST /rest/api/3/issueLink "$(jq -nc --arg n "$k" --arg o "$old" '{type: {name: "Relates"}, inwardIssue: {key: $n}, outwardIssue: {key: $o}}')" \
+          --max-time 10 >/dev/null || why+="; the link between them failed"
+      fi
+      out+=$'\n'"Filed ${k} (${sev})${why}: ${browse}/${k}"
       media+="$(jq -c --arg k "$k" '.media // empty | . + {key: $k}' <<< "$tk")"$'\n'
     else
       out+=$'\n'"Not filed: a ${sev} finding (Jira refused the ticket)"
