@@ -92,6 +92,14 @@ describe('the list, the slots and the panel', () => {
     const st = storeOf('sandboxes', (fx) => { for (const source of ['pipeline', 'dev']) fx['/api/snapshot'].agents.sessions.push({ key: `agent-ex-${source}`, source, state: 'active', boot_backend: 'gce', created: NOW - 60 }); });
     expect([(sbCards(st, NOW) as J).sess.busy, slotGrid(st).sess!.filter((t) => t.word === 'running').length, sbRows(st).sessionFree]).toEqual([1, 1, 3]);
   });
+  test('a ticket session takes a free pool place on the card and the grid; with none free it adds one', () => {
+    const add = (n: number) => storeOf('sandboxes', (fx) => { for (let i = 0; i < n; i++) fx['/api/snapshot'].agents.sessions.push({ key: `agent-ex90${i}`, ticket: `EX-90${i}`, source: 'pipeline', state: 'active', created: NOW - 60 }); });
+    const pipe = (n: number) => { const p = (sbCards(add(n), NOW) as J).pipe; return [p.busy, p.free, p.total]; }, base = pipe(0);
+    expect(pipe(1)).toEqual([base[0] + 1, base[1] - 1, base[2]]);
+    expect(pipe(2)).toEqual([base[0] + 2, 0, base[2] + 1]);
+    expect(freeLine(sbRows(add(1)), 'pipeline', slotList)).toBe('held for a run in flight: ex-auto-5 (EX-103)');
+    expect(slotGrid(add(1)).pool!.map((t) => `${t.name}:${t.word}`)).toEqual(['ex-auto-1:running', 'ex-auto-2:running', 'EX-900:running', 'ex-auto-4:fix', 'ex-auto-5:held']);
+  });
   test('the slot grid: running, free, fix and held slots; a GCE session slot, and a routine run takes none', () => {
     const g = slotGrid(storeOf('sandboxes', (fx) => { const x = fx['/api/snapshot'].agents.sessions.find((y: J) => y.routine_run); fx['/api/snapshot'].agents.sessions.push({ ...x, key: 'agent-ex0077', routine_run: undefined }); }));
     expect(g.pool!.map((t) => `${t.name}:${t.word}`)).toEqual(['ex-auto-1:running', 'ex-auto-2:running', 'ex-auto-3:free', 'ex-auto-4:fix', 'ex-auto-5:held']);

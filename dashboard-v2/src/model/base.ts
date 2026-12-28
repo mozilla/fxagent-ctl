@@ -21,6 +21,8 @@ export const TEAM_RE = /^[a-z][a-z0-9-]{1,30}$/;
 export const LIVE_SESSION = ['starting', 'active', 'wrapping'];
 // A live session that counts against session_cap, as the controller's _session_live_count: routine, ticket and dev sessions do not.
 export const holdsSessionPlace = (x: J) => LIVE_SESSION.includes(x?.state) && !x.routine_run && !['routine', 'pipeline', 'dev'].includes(x.source);
+// A live ticket session holds no slot but takes a launch, as the controller's cmd_launchcap counts it.
+export const isTicketSession = (x: J) => LIVE_SESSION.includes(x?.state) && x.source === 'pipeline';
 export const PIPE_LISTS = ['inflight', 'review', 'blocked', 'open_prs', 'merged_prs'];
 
 // The v1 STATE: the snapshot top level, from the full, agents and stats feeds.

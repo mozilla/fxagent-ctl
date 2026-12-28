@@ -1,5 +1,5 @@
 import { ago, plural, usd } from '../../format';
-import { AGENTS, LIVE_SESSION, STATE, STATS, TEAM_ADMIN, holdsSessionPlace, type J } from '../../model/base';
+import { AGENTS, LIVE_SESSION, STATE, STATS, TEAM_ADMIN, holdsSessionPlace, isTicketSession, type J } from '../../model/base';
 import { ovFloor, sbRows } from '../../model/floor';
 import { SNAP } from '../../model/pipeline';
 import type { Store } from '../../store/types';
@@ -43,6 +43,16 @@ export type Cards = {
   cost: { unknown: true } | { unknown: false; manager: string; host: string | null; hostUse: string | null; gceNow: string };
 };
 
+// The pool places: a ticket session stands in for a free slot, the last first; with none free it adds a tile.
+export function poolTiles(s: Store): J[] {
+  const out: J[] = ovFloor(s).tiles.filter((t: J) => t.kind === 'pipe' || t.slot);
+  (AGENTS(s)?.sessions ?? []).filter(isTicketSession).forEach((x: J) => {
+    const t = { kind: 'pipe', slot: '', key: x.ticket || x.key }, i = out.map((y) => y.kind !== 'pipe' && y.state === 'free').lastIndexOf(true);
+    if (i < 0) out.push(t); else out[i] = t;
+  });
+  return out;
+}
+
 // The cards: a feed that failed or is old gives '?' or 'unknown', never a 0.
 export function sbCards(s: Store, now = Date.now() / 1000): Cards {
   const g = AGENTS(s), f = ovFloor(s), lo = now - 7 * 86400, st = s.feeds.stats, data = STATS(s), loading = !data && !st?.error;
@@ -51,7 +61,7 @@ export function sbCards(s: Store, now = Date.now() / 1000): Cards {
   const unk = loading ? 'Loading the stats…' : `unknown: ${note.replace(/\.$/, '')}`, hrs = (h: number) => `${+h.toFixed(1)} h`;
   let pipe: Cards['pipe'] = { unknown: true }, sess: Cards['sess'] = { unknown: true }, cost: Cards['cost'] = { unknown: true };
   if (!f.unknown) {
-    const pt: J[] = f.tiles.filter((t: J) => t.kind === 'pipe' || t.slot), busy = pt.filter((t) => t.kind === 'pipe').length;
+    const pt = poolTiles(s), busy = pt.filter((t) => t.kind === 'pipe').length;
     const pr = rows.filter((r) => r.src === 'pipeline');
     pipe = { unknown: false, busy, total: pt.length, free: pt.filter((t) => t.state === 'free').length, held: pt.filter((t) => t.state === 'held').length,
       slotsUnk: pt.some((t) => t.state === 'unknown'), segs: pt.map((t) => ({ cls: t.kind === 'pipe' ? 'busy' : t.state, title: `${t.slot || t.key}: ${t.kind === 'pipe' ? t.key : t.state}` })),
@@ -135,7 +145,7 @@ export function slotGrid(s: Store): { pool: Tile[] | null; sess: Tile[] | null }
   const f = ovFloor(s), r = sbRows(s), g = AGENTS(s);
   if (f.unknown || r.err) return { pool: null, sess: null };
   const fix = new Set(r.fix.map((x: J) => x.slot).filter(Boolean)), unk = new Set(r.unknown.map((u: J) => u.slot));
-  const pool: Tile[] = f.tiles.filter((t: J) => t.kind === 'pipe' || t.slot).map((t: J) => {
+  const pool: Tile[] = poolTiles(s).map((t: J) => {
     const name = t.slot || t.key, word: Word = fix.has(t.slot) || t.fault ? 'fix' : t.kind === 'pipe' ? 'running' : unk.has(t.slot) ? 'unknown' : t.state;
     return { id: `pool:${name}`, name, word, title: `${name}: ${t.kind === 'pipe' ? `${word}, ${t.key}` : word}` };
   });
