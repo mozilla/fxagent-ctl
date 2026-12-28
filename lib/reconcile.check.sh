@@ -14,6 +14,7 @@ jira_inflight_keys() { echo FXA-1; }
 pipeline_progress() { echo "$1 pr 1"; }
 gh_pr_state() { echo "$1 1 OPEN $(cat "$tmp/rollup")"; }
 gh_red_infra() { echo "extract(Bad credentials)"; }
+_drain_red_behind() { [ -e "$tmp/redbase" ]; }
 cmd_label() { echo "$1 $2" >>"$tmp/labels"; }
 _jira_keys_for_jql() { :; }
 pipeline_skip_prune() { cat >/dev/null; }
@@ -23,6 +24,13 @@ check "thin green set is not done" "" "$(run 'ok=9 fail=0 running=0')"
 check "full green set is done" "FXA-1 done" "$(run 'ok=19 fail=0 running=0')"
 check "thin infra-red set is not done" "" "$(run 'ok=8 fail=1 running=0')"
 check "full infra-red set is done" "FXA-1 done" "$(run 'ok=18 fail=1 running=0')"
+# An inflight PR that is red because its base was red gets a branch update, not a label and not a judgment line.
+touch "$tmp/redbase"; echo 'ok=18 fail=1 running=0' > "$tmp/rollup"; : > "$tmp/labels"
+check "red on a red base: branch updated, no label, no RED line" "FXA-1 pr #1 was red on a red main; branch updated|0|" \
+  "$(cmd_reconcile 2>&1 | cut -c1-49)|$(cmd_reconcile 2>&1 | grep -c ' RED ')|$(cat "$tmp/labels")"
+echo 'ok=17 fail=1 running=1' > "$tmp/rollup"
+check "checks still run: no update yet" "0" "$(cmd_reconcile 2>&1 | grep -c 'branch updated')"
+rm -f "$tmp/redbase"
 
 # A thin green set that stays so for 3 h is done: a gate that never reports must not keep it inflight.
 rm -f "$tmp/FXA-1.green-at"

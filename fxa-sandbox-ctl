@@ -1448,7 +1448,9 @@ cmd_reconcile() {
             if [ "${fail#fail=}" = 0 ] && [ "${run#running=}" = 0 ] && [ "$settled" != 0 ]; then
               cmd_label "$key" done >/dev/null && { rm -f "$gf"; echo "$key done #$pr green$([ "$settled" = 2 ] && echo ", ${ok#ok=} checks and no change for 3 h")"; }
             elif [ "${fail#fail=}" -gt 0 ]; then
-              if why="$(gh_red_infra "$key")"; then
+              if [ "${run#running=}" = 0 ] && _drain_red_behind "$key" "$pr"; then
+                echo "$key pr #$pr was red on a red ${PIPE_BASE_BRANCH:-main}; branch updated, so CI runs on the new base"
+              elif why="$(gh_red_infra "$key")"; then
                 # Every red check is repo infra, so green once nothing still runs.
                 if [ "${run#running=}" = 0 ] && [ "$settled" = 1 ]; then
                   cmd_label "$key" done >/dev/null && echo "$key done #$pr green except infra: $why"
@@ -1479,11 +1481,17 @@ cmd_done_keys() { jira_done_keys; }
 
 # _drain_red_behind <key> <num>   A red done PR that is behind its base gets GitHub's update-branch, once for
 # each base commit: a broken base made many PRs red, and a rerun on the old base fails again. True when updated.
-# ponytail: GitHub says BEHIND only where the base requires an up-to-date branch; elsewhere this does nothing.
+# GitHub says BEHIND only where the base requires an up-to-date branch. Elsewhere: the PR is behind, and the base
+# commit it forked from was red itself.
+# ponytail: the base's red is its commit status only; add its check runs if a repo reports CI only as those.
 _drain_red_behind() {
-  local key="$1" num="$2" st="" base="" f="${PIPE_STATE_DIR}/${1}.red-behind"
-  read -r st base <<< "$(gh pr view "$num" --repo "$PIPE_REPO_SLUG" --json mergeStateStatus,baseRefOid -q '"\(.mergeStateStatus) \(.baseRefOid)"' 2>/dev/null || true)"
-  [ "$st" = BEHIND ] && [ -n "$base" ] && [ "$base" != "$(cat "$f" 2>/dev/null || true)" ] || return 1
+  local key="$1" num="$2" st="" base="" head="" behind="" fork="" f="${PIPE_STATE_DIR}/${1}.red-behind"
+  read -r st base head <<< "$(gh pr view "$num" --repo "$PIPE_REPO_SLUG" --json mergeStateStatus,baseRefOid,headRefOid -q '"\(.mergeStateStatus) \(.baseRefOid) \(.headRefOid)"' 2>/dev/null || true)"
+  [ -n "$base" ] && [ "$base" != "$(cat "$f" 2>/dev/null || true)" ] || return 1
+  if [ "$st" != BEHIND ]; then
+    read -r behind fork <<< "$(gh api "repos/${PIPE_REPO_SLUG}/compare/${base}...${head}" -q '"\(.behind_by) \(.merge_base_commit.sha)"' 2>/dev/null || true)"
+    [[ "$behind" =~ ^[1-9] ]] && [ "$(gh api "repos/${PIPE_REPO_SLUG}/commits/${fork}/status" -q .state 2>/dev/null || true)" = failure ] || return 1
+  fi
   gh_update_branch "$num" 2>/dev/null || return 1
   printf '%s\n' "$base" > "$f"
 }

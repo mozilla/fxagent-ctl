@@ -58,6 +58,16 @@ check "red, then green, then the same red again: the pass wakes" "drain:" "$(q)"
   check "red and behind: one update-branch and no wake; the same base again: the pass wakes" "0|1|70" "$a|$b|$(paste -sd' ' "$tmp/upd7")"
   echo "BEHIND base3" > "$tmp/prview"; rm -f "$tmp"/FXA-7.red-noted
   check "the base moved again: one more update-branch" "0|70 70" "$(cmd_precheck 2>&1 | grep -c '^drain: FXA-7')|$(paste -sd' ' "$tmp/upd7")" )
+# Where the base requires no up-to-date branch, GitHub never says BEHIND: the PR is behind and forked from a red base commit.
+( rm -f "$tmp"/FXA-7.red-noted "$tmp"/FXA-7.red-behind; echo "BLOCKED base4 head4" > "$tmp/prview"; echo failure > "$tmp/forkstate"; echo "1 fork4" > "$tmp/cmp"
+  gh() { case "$*" in "pr view"*) cat "$tmp/prview" ;; *compare/base4...head4*) cat "$tmp/cmp" ;; *commits/fork4/status*) cat "$tmp/forkstate" ;; esac; }
+  gh_update_branch() { echo "$1" >> "$tmp/upd7b"; }
+  a="$(cmd_precheck 2>&1 | grep -c '^drain: FXA-7')"; b="$(cmd_precheck 2>&1 | grep -c '^drain: FXA-7')"
+  check "red, behind, and forked from a red base: one update-branch and no wake; the same base again wakes" "0|1|70" "$a|$b|$(paste -sd' ' "$tmp/upd7b")"
+  rm -f "$tmp"/FXA-7.red-noted "$tmp"/FXA-7.red-behind "$tmp/upd7b"; echo success > "$tmp/forkstate"
+  check "forked from a green base: the red is its own, so no update and the pass wakes" "1|" "$(cmd_precheck 2>&1 | grep -c '^drain: FXA-7')|$(cat "$tmp/upd7b" 2>/dev/null)"
+  echo failure > "$tmp/forkstate"; echo "0 fork4" > "$tmp/cmp"; rm -f "$tmp"/FXA-7.red-noted
+  check "not behind: no update" "1|" "$(cmd_precheck 2>&1 | grep -c '^drain: FXA-7')|$(cat "$tmp/upd7b" 2>/dev/null)" )
 # A done PR that is only behind, where the base requires it: GitHub updates the branch, no wake.
 ( cmd_drain() { echo "FXA-10 100 BEHIND"; }; gh_update_branch() { echo "$1" > "$tmp/upd10"; }
   gh_pr_approved() { return 1; }; a="$(cmd_precheck 2>&1 | grep -c '^drain: FXA-10')|$(cat "$tmp/upd10" 2>/dev/null)"
