@@ -51,6 +51,10 @@ ENV
 grep -q '^# Merino: no FxA venv' /etc/agent-env.sh 2>/dev/null \
   || printf '# Merino: no FxA venv (profiles/merino/boot.sh).\nunset VIRTUAL_ENV\n' >> /etc/agent-env.sh || die "could not write /etc/agent-env.sh"
 
+# moon's online check uses DNS, which a runner blocks, so it refuses a plugin download that the firewall allows.
+grep -q '^# Merino: moon is online' /etc/agent-env.sh 2>/dev/null \
+  || printf '# Merino: moon is online (profiles/merino/boot.sh).\nexport PROTO_OFFLINE=false\n' >> /etc/agent-env.sh || die "could not write /etc/agent-env.sh"
+
 step "uv sync (Python from .python-version, and the merino-ext build; a few minutes)"
 sudo -u agent -H bash -c "cd $S && source /etc/agent-env.sh && uv sync --frozen --all-groups --all-packages" < /dev/null > /var/log/merino-sync.log 2>&1 \
   || die "uv sync failed (see /var/log/merino-sync.log)"
