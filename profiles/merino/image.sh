@@ -46,6 +46,8 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/
 ENV
 # The base image's VIRTUAL_ENV is FxA's glean venv.
 grep -q '^# Merino: no FxA venv' /etc/agent-env.sh || printf '# Merino: no FxA venv (profiles/merino/image.sh).\nunset VIRTUAL_ENV\n' >> /etc/agent-env.sh
+# moon 2.6.0 defaults to a plugin registry that closed. A runner cannot download, so its address must match the saved copy.
+grep -q '^# Merino: moon plugins' /etc/agent-env.sh || printf '# Merino: moon plugins (profiles/merino/image.sh).\nexport MOON_BUILTIN_REGISTRY_NAMESPACE=titon\n' >> /etc/agent-env.sh
 sudo -u agent -H bash -c "source /etc/agent-env.sh && dockerd-rootless-setuptool.sh install" < /dev/null
 for _ in $(seq 30); do sudo -u agent -H bash -c "source /etc/agent-env.sh && docker info" > /dev/null 2>&1 && break; sleep 2; done
 sudo -u agent -H bash -c "source /etc/agent-env.sh && docker info --format 'docker {{.ServerVersion}}, rootless: {{.SecurityOptions}}'" < /dev/null
