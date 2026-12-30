@@ -347,6 +347,15 @@ check "a tapped real run starts the host's watcher, which follows it to the smok
   "$(cat "$tmp/chain" 2>/dev/null)|$(ls "$tmp/$k.watch-77" | grep -c .)|$(grep -c 'Do not write a smoke line for it' <<< "$got")"
 rm -f "$tmp/$k.watch-77"
 
+# A new train's run names no train number: the watcher finds the tag by the commit, and the smoke tests start.
+g="$tmp/tags"; git init -q "$g"; gc() { git -C "$g" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
+gc commit -q --allow-empty -m old; gc tag -a v1.352.1 -m x; gc commit -q --allow-empty -m new; gc tag -a v1.353.0 -m x; gc remote add origin "$g"
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-77"
+( gh() { rgh "$@"; }; worktree_repo_root() { echo "$g"; }; sleep() { :; }; _ASKS_NO_JOB=1 session_release_watch "$k" 77 "" "$(gc rev-parse HEAD)" Ana ) > /dev/null 2>&1
+check "a new train's release with no train number starts the smoke tests of its own tag" "1|1" \
+  "$(grep -c 'smoke-stage.yml/dispatches.*inputs\[tag\]=v1.353.0' "$tmp/gh")|$(grep -c 'v1.353.0 is on stage. Smoke tests: done: started' "$tmp/$k.queue")"
+rm -f "$tmp/$k".watch-77
+
 # A smoke run that stopped before CircleCI started: no link in its log, and the watcher still sends the result.
 new; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-77"
 ( set -euo pipefail; gh() { case "$*" in *runs/77/jobs*) echo 5 ;; *runs/77*) echo "completed failure" ;; *jobs/5/logs*) echo '##[error]stage runs v1.351.3, not v1.351.1' ;; esac; }

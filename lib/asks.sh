@@ -994,7 +994,7 @@ session_release_watch() {
     sleep 60
   done
   [ "$st" = "completed success" ] || { rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} ended ${st:-unknown, after 2 hours}, so the host stopped before the smoke tests."; return 0; }
-  [ -z "$train" ] || [ -z "$sha" ] || tag="$(_ask_point_tag "$train" "$sha")"
+  [ -z "$sha" ] || tag="$(_ask_point_tag "$train" "$sha")"
   if [ -z "${PIPE_SMOKE_WORKFLOW:-}" ] || [ -z "$tag" ]; then
     rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} passed: ${tag:-the new tag} is on stage.${PIPE_SMOKE_WORKFLOW:+ The host could not tell the tag, so it did not start the smoke tests: ask for them with the tag.}"; return 0
   fi
@@ -1003,8 +1003,8 @@ session_release_watch() {
   _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} passed: ${tag} is on stage. Smoke tests: ${out}"
 }
 
-# _ask_point_tag <N> <sha>   The v1.N.P tag on a commit, or nothing.
+# _ask_point_tag <N or ""> <sha>   The v1.N.P tag on a commit, or nothing. A new train has no N yet: any train's tag counts.
 _ask_point_tag() {
   local root; root="$(worktree_repo_root 2>/dev/null)" || return 0
-  _retry git -C "$root" ls-remote --tags origin "refs/tags/v1.${1}.*" 2>/dev/null | awk -v s="$2" '$1 == s { sub(/.*refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2; exit }' || true
+  _retry git -C "$root" ls-remote --tags origin "refs/tags/v1.${1:-*}.*" 2>/dev/null | awk -v s="$2" '$1 == s { sub(/.*refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2; exit }' || true
 }
