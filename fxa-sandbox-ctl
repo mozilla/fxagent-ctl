@@ -1469,7 +1469,8 @@ cmd_reconcile() {
         esac ;;
       nolog) cmd_label "$key" public >/dev/null && echo "$key public (inflight with no launch log)" ;;
       watching)
-        if vm_is_running "$(worktree_branch_for "$key")" 2>/dev/null; then echo "$line"
+        # A ticket session's VM has the session's name, so alive answers for it.
+        if vm_is_running "$(worktree_branch_for "$key")" 2>/dev/null || cmd_alive "$key" >/dev/null 2>&1; then echo "$line"
         else echo "$key dead-runner (no VM, no PR); the slot holds the last pulled tree, a relaunch resumes it"; fi ;;
       *) echo "$line" ;;
     esac
@@ -2550,8 +2551,10 @@ _launch_times() {
   local key="${1:?launch-times needs <KEY>}"; pipeline_require || return 1
   local tsv; tsv="$(pipeline_launch_log "$key")"; tsv="${tsv%.log}.tsv"
   [ -f "$tsv" ] || { echo "no timings for ${key} (launched before they were recorded)"; return 0; }
-  grep -E $'^[0-9.]+\t(Creating GCE|Restoring|VM .* ready|Checking out the commit|Applying security|Starting claude|=== handoff file detected|Committing and pushing|PR opened|PR updated|Releasing runner|Agent .* stopped and cleaned up|CI: |ERROR)' "$tsv" \
-    | awk -F'\t' '{ s = int($1); printf "%3dm%02ds  %s\n", s / 60, s % 60, substr($2, 1, 100) }'
+  # || true: a run with no known step yet is not a crash.
+  { grep -E $'^[0-9.]+\t(Creating GCE|Restoring|VM .* ready|Checking out the commit|Applying security|Starting claude|=== handoff file detected|Committing and pushing|PR opened|PR updated|Releasing runner|Agent .* stopped and cleaned up|CI: |ERROR)' "$tsv" || true; } \
+    | awk -F'\t' -v key="$key" '{ s = int($1); printf "%3dm%02ds  %s\n", s / 60, s % 60, substr($2, 1, 100) }
+        END { if (!NR) print "no steps recorded yet for " key }'
 }
 
 # ── Sessions (Slack front door) ────────────────────────────────

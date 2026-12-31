@@ -46,4 +46,17 @@ check "a running check stops the clock" "|0" "$(run 'ok=13 fail=0 running=2')|$(
   check "a 'none - -' read: that key says so, and the next key still merges" "yes|FXA-2 merged" \
     "$(grep -q 'FXA-1 pr none - (could not read the PR)' <<< "$out" && echo yes)|$(cat "$tmp/labels")"
   exit "$fail" ) || fail=1
+# A ticket session has no VM under the ticket's branch: alive answers for it, and only a dead one is a dead runner.
+( pipeline_progress() { echo "$1 watching 0s"; }; worktree_branch_for() { echo fxa-1; }; vm_is_running() { return 1; }
+  cmd_alive() { return "$DEAD"; }
+  check "a live ticket session is watching, not a dead runner" "FXA-1 watching 0s" "$(DEAD=0 cmd_reconcile 2>&1)"
+  check "a dead ticket session is a dead runner" "FXA-1 dead-runner" "$(DEAD=1 cmd_reconcile 2>&1 | cut -c1-17)"
+  exit "$fail" ) || fail=1
+# launch-times with no known step yet must not exit 1: the controller records that as a crash.
+eval "$(sed -n '/^_launch_times() {/,/^}/p' "$(dirname "$0")/../fxa-sandbox-ctl")"
+pipeline_require() { :; }; pipeline_launch_log() { echo "$tmp/$1.launch.log"; }
+printf '1.0\tRun kind: feedback\n' > "$tmp/FXA-1.launch.tsv"
+check "launch-times with no known step says so" "no steps recorded yet for FXA-1|0" "$(set -eo pipefail; o="$(_launch_times FXA-1)"; echo "$o|$?")"
+printf '65.2\tPR opened: https://example.com/1\n' >> "$tmp/FXA-1.launch.tsv"
+check "launch-times prints a known step" "  1m05s  PR opened: https://example.com/1" "$(set -eo pipefail; _launch_times FXA-1)"
 exit "$fail"
